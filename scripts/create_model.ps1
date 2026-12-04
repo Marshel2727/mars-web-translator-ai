@@ -1,9 +1,9 @@
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$ModelName = "mars-translator-qwen3:latest"
+$ModelName = "mars-translator-gemma4:latest"
 $ModelFile = Join-Path $Root "Modelfile"
 
-ollama pull qwen3:8b
+ollama pull gemma4:e4b-it-qat
 ollama create $ModelName -f $ModelFile
 ollama show $ModelName

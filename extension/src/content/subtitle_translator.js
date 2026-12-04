@@ -32,6 +32,7 @@
 
         if (!subtitleToast) {
             subtitleToast = document.createElement("div");
+            subtitleToast.setAttribute("data-mars-ui", "true");
             subtitleToast.style.cssText = `
                 position: fixed;
                 top: 20px;
@@ -211,7 +212,7 @@
 
             try {
                 // Gunakan mode "translate"
-                const response = await api.translateBatch(chunk, "translate");
+                const response = await api.translateBatch(chunk, "subtitle");
                 if (response && response.results) {
                     if (response.translation_profile && response.model) {
                         globalThis.MarsTranslator.updateTranslationProfile?.(

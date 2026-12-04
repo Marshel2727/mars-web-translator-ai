@@ -16,7 +16,10 @@ logger = logging.getLogger(__name__)
 
 BATCH_LINE_RE = re.compile(r"^\s*\[(\d+)\]\s*(.*)")
 CHINESE_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+PLACEHOLDER_TOKEN_RE = re.compile(r"\{\{CODE_\d+\}\}")
+URL_TOKEN_RE = re.compile(r"""https?://[^\s<>"')]+""")
 UNCHANGED_RESULT_FEEDBACK = "Hasil terjemahan sama dengan teks asli."
+MISSING_TECH_TOKEN_FEEDBACK = "Token teknis atau URL penting hilang dari hasil terjemahan."
 
 PROMPT_LEAK_MARKERS = (
     "ATURAN OUTPUT",
@@ -63,7 +66,7 @@ class TranslatorService:
         mode: str,
         options: OllamaOptionsPayload | None = None,
     ) -> str:
-        if mode == "translate" and should_skip_translation(text):
+        if mode in ("translate", "subtitle") and should_skip_translation(text):
             return text
 
         # Check cache before calling Ollama
@@ -96,6 +99,55 @@ class TranslatorService:
 
         return validated or text
 
+    async def _lookup_batch_cache(
+        self,
+        items: list[TranslateItem],
+        mode: str,
+        profile: str,
+    ) -> tuple[dict[str, str], list[TranslateItem]]:
+        """Look up cached translations in one query when supported, with per-item fallback."""
+        cached_results: dict[str, str] = {}
+        uncached_items: list[TranslateItem] = []
+
+        batch_cached: dict[str, str] | None = None
+        if hasattr(self.cache, "get_batch"):
+            try:
+                batch_cached = await self.cache.get_batch(
+                    [item.text for item in items], mode, profile
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Batch cache lookup failed, falling back to per-item lookup: %s",
+                    exc,
+                )
+                batch_cached = None
+
+        if batch_cached is not None:
+            for item in items:
+                cached = batch_cached.get(item.text)
+                if cached is not None:
+                    cached_results[item.id] = cached
+                else:
+                    uncached_items.append(item)
+            return cached_results, uncached_items
+
+        async def _check_cache(item: TranslateItem) -> tuple[str, str | None]:
+            try:
+                cached = await self.cache.get(item.text, mode, profile)
+            except Exception:
+                cached = None
+            return item.id, cached
+
+        cache_results = await asyncio.gather(*[_check_cache(item) for item in items])
+        item_by_id = {item.id: item for item in items}
+        for item_id, cached in cache_results:
+            if cached is not None:
+                cached_results[item_id] = cached
+            else:
+                uncached_items.append(item_by_id[item_id])
+
+        return cached_results, uncached_items
+
     async def translate_batch(
         self,
         items: list[TranslateItem],
@@ -105,7 +157,7 @@ class TranslatorService:
         skipped_translations = {
             item.id: item.text
             for item in items
-            if mode == "translate" and should_skip_translation(item.text)
+            if mode in ("translate", "subtitle") and should_skip_translation(item.text)
         }
         translatable_items = [
             item
@@ -117,28 +169,9 @@ class TranslatorService:
             return skipped_translations
 
         profile = self.translation_profile(options)
-
-        # Check cache for each translatable item (parallel lookups)
-        cached_results: dict[str, str] = {}
-        uncached_items: list[TranslateItem] = []
-
-        async def _check_cache(item: TranslateItem) -> tuple[str, str | None]:
-            try:
-                cached = await self.cache.get(item.text, mode, profile)
-            except Exception:
-                cached = None
-            return item.id, cached
-
-        cache_results = await asyncio.gather(
-            *[_check_cache(item) for item in translatable_items]
+        cached_results, uncached_items = await self._lookup_batch_cache(
+            translatable_items, mode, profile
         )
-        for item_id, cached in cache_results:
-            if cached is not None:
-                cached_results[item_id] = cached
-            else:
-                uncached_items.append(
-                    next(item for item in translatable_items if item.id == item_id)
-                )
 
         cache_hits = len(cached_results)
         if cache_hits:
@@ -151,13 +184,23 @@ class TranslatorService:
             cached_results.update(skipped_translations)
             return cached_results
 
-        chunks = self._chunk_items(uncached_items, settings.MAX_BATCH_CHARS)
+        # Group duplicate uncached texts so identical strings are translated once per batch.
+        norm_groups: dict[str, list[TranslateItem]] = {}
+        unique_items: list[TranslateItem] = []
+        for item in uncached_items:
+            norm = item.text.replace("\r\n", "\n").replace("\r", "\n")
+            if norm not in norm_groups:
+                norm_groups[norm] = []
+                unique_items.append(item)
+            norm_groups[norm].append(item)
+
+        chunks = self._chunk_items(unique_items, settings.MAX_BATCH_CHARS)
         logger.info(
-            "Batch split into %d chunk(s) for %d uncached items",
-            len(chunks), len(uncached_items),
+            "Batch split into %d chunk(s) for %d unique uncached items (%d total uncached)",
+            len(chunks), len(unique_items), len(uncached_items),
         )
 
-        translated_results: dict[str, str] = {}
+        unique_results: dict[str, str] = {}
         all_cache_entries: list[tuple[str, str, str, str]] = []
 
         for chunk in chunks:
@@ -181,7 +224,7 @@ class TranslatorService:
                 fallback = await self._translate_items_individually(
                     items=chunk, mode=mode, options=options,
                 )
-                translated_results.update(fallback)
+                unique_results.update(fallback)
                 continue
 
             for idx, text in parsed_results.items():
@@ -191,12 +234,12 @@ class TranslatorService:
                 )
                 validated, feedback = self._run_qa_pipeline(item.text, sanitized)
                 if validated is not None:
-                    translated_results[item.id] = validated
+                    unique_results[item.id] = validated
                     all_cache_entries.append((item.text, mode, validated, profile))
                 elif feedback == UNCHANGED_RESULT_FEEDBACK:
                     # This is a valid terminal result for code, product names, and terms
                     # that should remain in English. Do not spend another request on fallback.
-                    translated_results[item.id] = item.text
+                    unique_results[item.id] = item.text
                 elif feedback:
                     logger.warning("Batch QA rejected item id=%s: %s", item.id, feedback)
 
@@ -207,13 +250,22 @@ class TranslatorService:
                 logger.warning("Failed to cache batch results: %s", exc)
 
         missing_items = [
-            item for item in uncached_items if item.id not in translated_results
+            item for item in unique_items if item.id not in unique_results
         ]
         if missing_items:
             fallback_results = await self._translate_items_individually(
                 items=missing_items, mode=mode, options=options,
             )
-            translated_results.update(fallback_results)
+            unique_results.update(fallback_results)
+
+        translated_results: dict[str, str] = {}
+        for group in norm_groups.values():
+            rep_item = group[0]
+            rep_translation = unique_results.get(rep_item.id)
+            for dup_item in group:
+                translated_results[dup_item.id] = (
+                    rep_translation if rep_translation is not None else dup_item.text
+                )
 
         translated_results.update(cached_results)
         translated_results.update(skipped_translations)
@@ -295,6 +347,13 @@ class TranslatorService:
         for pattern in leak_patterns:
             cleaned_text = re.sub(pattern, " ", cleaned_text, flags=re.IGNORECASE)
 
+        if "<" in original_text:
+            cleaned_text = cleaned_text.replace("&lt;", "<")
+        if ">" in original_text:
+            cleaned_text = cleaned_text.replace("&gt;", ">")
+        if "&" in original_text:
+            cleaned_text = cleaned_text.replace("&amp;", "&")
+
         cleaned_text = cleaned_text.replace("\r\n", "\n").replace("\r", "\n")
         cleaned_text = re.sub(r"[ \t]+", " ", cleaned_text)
         cleaned_text = re.sub(r" *\n *", "\n", cleaned_text)
@@ -324,6 +383,21 @@ class TranslatorService:
             return "Hasil mengandung karakter Mandarin yang tidak diharapkan."
         return None
 
+    def _check_technical_tokens(
+        self, original_text: str, translated_text: str
+    ) -> str | None:
+        """Ensure code placeholders and URLs from original_text appear in translated_text."""
+        for token in dict.fromkeys(PLACEHOLDER_TOKEN_RE.findall(original_text)):
+            if token not in translated_text:
+                return MISSING_TECH_TOKEN_FEEDBACK
+
+        for url in dict.fromkeys(URL_TOKEN_RE.findall(original_text)):
+            cleaned_url = url.rstrip(".,;:!?")
+            if cleaned_url and cleaned_url not in translated_text:
+                return MISSING_TECH_TOKEN_FEEDBACK
+
+        return None
+
     def _run_qa_pipeline(
         self,
         original_text: str,
@@ -342,6 +416,10 @@ class TranslatorService:
             return None, UNCHANGED_RESULT_FEEDBACK
 
         feedback = self._check_chinese_chars(candidate)
+        if feedback:
+            return None, feedback
+
+        feedback = self._check_technical_tokens(original_text, candidate)
         if feedback:
             return None, feedback
 

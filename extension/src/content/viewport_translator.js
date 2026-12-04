@@ -14,10 +14,11 @@
         function enqueueNodes(nodes, queueType) {
             const queue = queueType === "priority" ? state.priorityQueue : state.backgroundQueue;
             const queueSet = queueType === "priority" ? state.priorityNodeSet : state.backgroundNodeSet;
+            const scanCache = new WeakMap();
             let queuedCount = 0;
 
             for (const node of nodes) {
-                if (!domScanner.isTranslatableNode(node, {}, state.originalTextMap)) continue;
+                if (!domScanner.isTranslatableNode(node, {}, state.originalTextMap, scanCache)) continue;
 
                 const cachedTranslation = textReplacer.getCachedTranslation(node.nodeValue, state.cacheContext);
                 if (cachedTranslation) continue;
@@ -37,6 +38,7 @@
         function dequeueBatch(queueType) {
             const queue = queueType === "priority" ? state.priorityQueue : state.backgroundQueue;
             const queueSet = queueType === "priority" ? state.priorityNodeSet : state.backgroundNodeSet;
+            const scanCache = new WeakMap();
             const batch = [];
             const configuredBatchSize = Number.isFinite(state.maxBatchSize)
                 ? state.maxBatchSize
@@ -47,7 +49,7 @@
                 const node = queue.shift();
                 queueSet.delete(node);
 
-                if (!domScanner.isTranslatableNode(node, {}, state.originalTextMap)) {
+                if (!domScanner.isTranslatableNode(node, {}, state.originalTextMap, scanCache)) {
                     state.queuedNodeSet.delete(node);
                     continue;
                 }
@@ -95,23 +97,38 @@
         }
 
         async function translateNodeBatch(batchNodes, pageToken) {
-            const nodeById = new Map();
-            const items = batchNodes.map((node, index) => {
-                const originalText = node.nodeValue;
-                const id = `mars-${Date.now()}-${index}`;
+            const nodesById = new Map();
+            const idByTrimmedText = new Map();
+            const uniqueItems = [];
+            const timestamp = Date.now();
 
-                nodeById.set(id, {
+            for (const node of batchNodes) {
+                const originalText = node.nodeValue;
+                const trimmedText = originalText?.trim();
+                if (!trimmedText) continue;
+
+                let id = idByTrimmedText.get(trimmedText);
+                if (!id) {
+                    id = `mars-${timestamp}-${uniqueItems.length}`;
+                    idByTrimmedText.set(trimmedText, id);
+                    nodesById.set(id, []);
+                    uniqueItems.push({
+                        id,
+                        text: trimmedText,
+                    });
+                }
+
+                nodesById.get(id).push({
                     node,
                     originalText,
                 });
+            }
 
-                return {
-                    id,
-                    text: originalText.trim(),
-                };
-            });
+            if (uniqueItems.length === 0) {
+                return 0;
+            }
 
-            const data = await api.translateBatch(items);
+            const data = await api.translateBatch(uniqueItems);
 
             if (pageToken !== state.activePageToken) {
                 return 0;
@@ -121,7 +138,7 @@
                 state.activeModel = data.model;
             }
             if (data.translation_profile && data.model) {
-                globalThis.MarsTranslator.updateTranslationProfile?.(
+                globalThis.MarsTranslator?.updateTranslationProfile?.(
                     data.translation_profile,
                     data.model,
                 );
@@ -130,28 +147,32 @@
             let translatedCount = 0;
             state.isApplyingTranslations = true;
 
-            for (const result of data.results) {
-                const saved = nodeById.get(result.id);
+            try {
+                for (const result of data.results || []) {
+                    const entries = nodesById.get(result.id);
+                    if (!entries) continue;
 
-                if (!saved) continue;
-                if (!saved.node.parentElement || !document.body.contains(saved.node.parentElement)) continue;
-                if (saved.node.nodeValue !== saved.originalText) continue;
+                    for (const saved of entries) {
+                        if (!saved.node.parentElement || !document.body.contains(saved.node.parentElement)) continue;
+                        if (saved.node.nodeValue !== saved.originalText) continue;
 
-                const applied = textReplacer.applyTranslation(
-                    saved.node,
-                    saved.originalText,
-                    result.translated_text,
-                    {
-                        cacheContext: state.cacheContext,
-                        markProcessed: true,
-                    },
-                );
-                if (applied) translatedCount += 1;
+                        const applied = textReplacer.applyTranslation(
+                            saved.node,
+                            saved.originalText,
+                            result.translated_text,
+                            {
+                                cacheContext: state.cacheContext,
+                                markProcessed: true,
+                            },
+                        );
+                        if (applied) translatedCount += 1;
+                    }
+                }
+            } finally {
+                setTimeout(() => {
+                    state.isApplyingTranslations = false;
+                }, 0);
             }
-
-            setTimeout(() => {
-                state.isApplyingTranslations = false;
-            }, 0);
 
             return translatedCount;
         }
@@ -330,6 +351,7 @@
             restoreOriginalText,
             scheduleBackgroundTranslate,
             scheduleViewportTranslate,
+            translateNodeBatch,
             translateViewportNow,
         };
     }

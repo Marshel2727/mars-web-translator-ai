@@ -3,9 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <title>Mars Translator</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -16,7 +13,7 @@
         <span class="logo-icon">🪐</span>
         <h1>Mars Translator</h1>
       </div>
-      <span class="version-badge">v1.1</span>
+      <span class="version-badge">v1.2</span>
     </div>
 
     <!-- Server Status -->
@@ -35,7 +32,6 @@
       </div>
     </div>
 
-
     <!-- Action Buttons -->
     <div class="actions-section">
       <button id="translateVisibleBtn" class="btn btn-primary">
@@ -49,6 +45,10 @@
       <button id="restoreBtn" class="btn btn-success">
         <span class="btn-icon">↩️</span>
         <span class="btn-label">Restore Original</span>
+      </button>
+      <button id="toggleSiteBtn" class="btn btn-secondary" style="display:none;">
+        <span class="btn-icon" id="toggleSiteIcon">⏸️</span>
+        <span class="btn-label" id="toggleSiteLabel">Jeda di Situs Ini</span>
       </button>
       <button id="restoreSubtitleBtn" class="btn btn-warning" style="display:none;">
         <span class="btn-icon">⏪</span>

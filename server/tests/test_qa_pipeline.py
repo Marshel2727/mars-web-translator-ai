@@ -113,3 +113,71 @@ class TestQAChecks:
         )
         assert result == "titik akhir API"
         assert feedback is None
+
+    def test_pipeline_preserves_code_placeholder_and_url(self):
+        result, feedback = self.srv._run_qa_pipeline(
+            "Run {{CODE_0}} and visit https://example.com/docs for details",
+            "Jalankan {{CODE_0}} dan kunjungi https://example.com/docs untuk detail",
+        )
+        assert result == "Jalankan {{CODE_0}} dan kunjungi https://example.com/docs untuk detail"
+        assert feedback is None
+
+    def test_pipeline_rejects_dropped_code_placeholder(self):
+        result, feedback = self.srv._run_qa_pipeline(
+            "Run {{CODE_0}} to start the server",
+            "Jalankan untuk memulai server",
+        )
+        assert result is None
+        assert feedback == "Token teknis atau URL penting hilang dari hasil terjemahan."
+
+    def test_pipeline_rejects_dropped_url(self):
+        result, feedback = self.srv._run_qa_pipeline(
+            "Read the guide at https://example.com/docs/api",
+            "Baca panduan di halaman dokumentasi",
+        )
+        assert result is None
+        assert feedback == "Token teknis atau URL penting hilang dari hasil terjemahan."
+
+    def test_pipeline_rejects_mutated_placeholder_index(self):
+        result, feedback = self.srv._run_qa_pipeline(
+            "Check {{CODE_1}} before running",
+            "Periksa {{CODE_10}} sebelum menjalankan",
+        )
+        assert result is None
+        assert feedback == "Token teknis atau URL penting hilang dari hasil terjemahan."
+
+    def test_pipeline_allows_url_with_moved_trailing_period(self):
+        result, feedback = self.srv._run_qa_pipeline(
+            "See https://example.com/docs.",
+            "Lihat https://example.com/docs untuk informasi lengkap.",
+        )
+        assert result == "Lihat https://example.com/docs untuk informasi lengkap."
+        assert feedback is None
+
+    def test_sanitize_unescapes_xml_entities_present_in_original(self):
+        sanitized = self.srv._sanitize_model_output(
+            original_text="Use <div> & <span> when x < y && y > z",
+            translated_text="Gunakan &lt;div&gt; &amp; &lt;span&gt; saat x &lt; y &amp;&amp; y &gt; z",
+        )
+        assert sanitized == "Gunakan <div> & <span> saat x < y && y > z"
+
+    def test_sanitize_preserves_literal_entities_when_angles_not_in_original(self):
+        sanitized = self.srv._sanitize_model_output(
+            original_text="Literal &lt;br&gt; entity",
+            translated_text="Entitas literal &amp;lt;br&amp;gt;",
+        )
+        assert sanitized == "Entitas literal &lt;br&gt;"
+
+    def test_sanitize_does_not_unescape_absent_special_chars(self):
+        sanitized = self.srv._sanitize_model_output(
+            original_text="Plain sentence without symbols",
+            translated_text="Kalimat biasa &amp; &lt;tag&gt;",
+        )
+        assert sanitized == "Kalimat biasa &amp; &lt;tag&gt;"
+
+    def test_sanitize_catches_escaped_prompt_leak(self):
+        sanitized = self.srv._sanitize_model_output(
+            original_text="Use <b>bold</b>",
+            translated_text="Tebal &lt;text_to_translate&gt;",
+        )
+        assert sanitized is None

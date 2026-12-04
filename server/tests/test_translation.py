@@ -197,7 +197,9 @@ async def test_translator_service_applies_glossary(mock_ollama_client):
 
 
 def test_api_health_endpoint(test_client):
-    active = "mars-translator-qwen3:latest"
+    from app.services.model_service import get_active_model
+
+    active = get_active_model()
     with (
         patch(
             "app.api.v1.endpoints.health.list_installed_models",
@@ -305,3 +307,179 @@ def test_api_batch_translate_with_ollama_options(test_client, mock_ollama_client
     assert response.status_code == 200
     res_data = response.json()
     assert res_data["results"][0]["translated_text"] == "Terjemahan dengan opsi"
+
+
+@pytest.mark.asyncio
+async def test_batch_translate_deduplicates_identical_items(mock_ollama_client):
+    mock_ollama_client.generate.return_value = "[1] Buka pintu\n[2] Buka pintu sekarang"
+
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="a", text="Open the door"),
+        TranslateItem(id="b", text="Open the door"),
+        TranslateItem(id="c", text="Open the door\r\nnow"),
+        TranslateItem(id="d", text="Open the door\nnow"),
+    ]
+    results = await service.translate_batch(items, "translate")
+
+    assert results == {
+        "a": "Buka pintu",
+        "b": "Buka pintu",
+        "c": "Buka pintu sekarang",
+        "d": "Buka pintu sekarang",
+    }
+    mock_ollama_client.generate.assert_awaited_once()
+    sent_prompt = mock_ollama_client.generate.call_args.args[0]
+    assert '<item index="1">Open the door</item>' in sent_prompt
+    assert '<item index="2">' in sent_prompt
+    assert '<item index="3">' not in sent_prompt
+
+    stats = await TranslationCacheService().get_stats()
+    assert stats["total_entries"] == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_translate_deduplicates_on_individual_fallback(mock_ollama_client):
+    mock_ollama_client.generate.side_effect = [
+        "unstructured output",
+        "Buka pintu",
+    ]
+
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="a", text="Open the door"),
+        TranslateItem(id="b", text="Open the door"),
+    ]
+    results = await service.translate_batch(items, "translate")
+
+    assert results == {"a": "Buka pintu", "b": "Buka pintu"}
+    assert mock_ollama_client.generate.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_translate_deduplicates_missing_item_fallback(mock_ollama_client):
+    mock_ollama_client.generate.side_effect = [
+        "[1] Satu",
+        "Dua",
+    ]
+
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="1", text="One"),
+        TranslateItem(id="2", text="One"),
+        TranslateItem(id="3", text="Two"),
+        TranslateItem(id="4", text="Two"),
+    ]
+    results = await service.translate_batch(items, "translate")
+
+    assert results == {"1": "Satu", "2": "Satu", "3": "Dua", "4": "Dua"}
+    assert mock_ollama_client.generate.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_translate_uses_cache_get_batch_single_query(mock_ollama_client):
+    mock_ollama_client.generate.return_value = "[1] Tutup jendela"
+
+    service = TranslatorService()
+    profile = service.translation_profile()
+    await service.cache.set("Open the door", "translate", "Buka pintu", profile)
+
+    with (
+        patch.object(service.cache, "get_batch", wraps=service.cache.get_batch) as get_batch_spy,
+        patch.object(service.cache, "get", wraps=service.cache.get) as get_spy,
+    ):
+        results = await service.translate_batch(
+            [
+                TranslateItem(id="1", text="Open the door"),
+                TranslateItem(id="2", text="Open the door"),
+                TranslateItem(id="3", text="Close the window"),
+            ],
+            "translate",
+        )
+
+    assert results == {
+        "1": "Buka pintu",
+        "2": "Buka pintu",
+        "3": "Tutup jendela",
+    }
+    get_batch_spy.assert_awaited_once_with(
+        ["Open the door", "Open the door", "Close the window"],
+        "translate",
+        profile,
+    )
+    get_spy.assert_not_awaited()
+    mock_ollama_client.generate.assert_awaited_once()
+    sent_prompt = mock_ollama_client.generate.call_args.args[0]
+    assert '<item index="1">Close the window</item>' in sent_prompt
+    assert '<item index="2">' not in sent_prompt
+
+
+@pytest.mark.asyncio
+async def test_batch_translate_falls_back_when_get_batch_raises(mock_ollama_client):
+    mock_ollama_client.generate.return_value = "[1] Tutup jendela"
+
+    service = TranslatorService()
+    profile = service.translation_profile()
+    await service.cache.set("Open the door", "translate", "Buka pintu", profile)
+
+    with patch.object(
+        service.cache, "get_batch", new=AsyncMock(side_effect=RuntimeError("db busy"))
+    ):
+        results = await service.translate_batch(
+            [
+                TranslateItem(id="1", text="Open the door"),
+                TranslateItem(id="2", text="Close the window"),
+            ],
+            "translate",
+        )
+
+    assert results == {"1": "Buka pintu", "2": "Tutup jendela"}
+
+
+@pytest.mark.asyncio
+async def test_translator_service_unescapes_xml_entities_and_preserves_tokens(mock_ollama_client):
+    mock_ollama_client.generate.return_value = "Gunakan &lt;code&gt; &amp; &gt; di sini"
+
+    service = TranslatorService()
+    result = await service.translate("Use <code> & > here", "translate")
+    assert result == "Gunakan <code> & > di sini"
+
+    mock_ollama_client.generate.return_value = "Jalankan perintah dan baca panduan"
+    rejected = await service.translate(
+        "Run {{CODE_0}} and read https://example.com/docs", "translate"
+    )
+    assert rejected == "Run {{CODE_0}} and read https://example.com/docs"
+
+
+@pytest.mark.asyncio
+async def test_subtitle_mode_translates_contextually_and_skips_indonesian(mock_ollama_client):
+    mock_ollama_client.generate.return_value = "[1] Kita mulai servernya\n[2] lalu buka browsernya"
+
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="sub-1", text="Let's start the server"),
+        TranslateItem(id="sub-2", text="then open the browser"),
+        TranslateItem(id="sub-3", text="Sekarang kita lihat hasilnya di halaman ini"),
+    ]
+    results = await service.translate_batch(items, "subtitle")
+
+    assert results == {
+        "sub-1": "Kita mulai servernya",
+        "sub-2": "lalu buka browsernya",
+        "sub-3": "Sekarang kita lihat hasilnya di halaman ini",
+    }
+    sent_prompt = mock_ollama_client.generate.call_args.args[0]
+    assert "subtitle video berurutan" in sent_prompt
+    assert '<item index="3">' not in sent_prompt
+
+
+def test_api_batch_translate_accepts_subtitle_mode(test_client, mock_ollama_client):
+    mock_ollama_client.generate.return_value = "[1] Halo semua"
+
+    payload = {
+        "mode": "subtitle",
+        "items": [{"id": "s1", "text": "Hello everyone"}],
+    }
+    response = test_client.post("/api/v1/translate/batch", json=payload)
+    assert response.status_code == 200
+    assert response.json()["results"][0]["translated_text"] == "Halo semua"
