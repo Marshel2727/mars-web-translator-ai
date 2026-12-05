@@ -329,6 +329,10 @@ class TranslatorService:
         flush_current()
 
         if not results:
+            if expected_count == 1:
+                stripped = raw_result.strip()
+                if stripped and not BATCH_LINE_RE.match(stripped):
+                    return {0: stripped}
             raise ValueError("Model tidak mengembalikan format yang valid.")
 
         return results
@@ -353,6 +357,15 @@ class TranslatorService:
             cleaned_text = cleaned_text.replace("&gt;", ">")
         if "&" in original_text:
             cleaned_text = cleaned_text.replace("&amp;", "&")
+
+        orig_lower = original_text.lower()
+        if "<item" not in orig_lower and "</item" not in orig_lower:
+            cleaned_text = re.sub(
+                r"</?item(?:\s+[^>]*)?>|&lt;/?item(?:\s+[^&]*)?&gt;|</item\b",
+                "",
+                cleaned_text,
+                flags=re.IGNORECASE,
+            )
 
         cleaned_text = cleaned_text.replace("\r\n", "\n").replace("\r", "\n")
         cleaned_text = re.sub(r"[ \t]+", " ", cleaned_text)
@@ -464,6 +477,8 @@ class TranslatorService:
                         )
                     except Exception as exc:
                         logger.warning("Failed to cache single item id=%s: %s", item.id, exc)
+                elif feedback == UNCHANGED_RESULT_FEEDBACK:
+                    logger.info("Single item unchanged id=%s; keeping the original text.", item.id)
                 elif feedback:
                     logger.warning("Single item QA rejected id=%s: %s", item.id, feedback)
             except OllamaError:

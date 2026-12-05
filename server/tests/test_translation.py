@@ -343,17 +343,25 @@ async def test_batch_translate_deduplicates_on_individual_fallback(mock_ollama_c
     mock_ollama_client.generate.side_effect = [
         "unstructured output",
         "Buka pintu",
+        "Tutup jendela",
     ]
 
     service = TranslatorService()
     items = [
         TranslateItem(id="a", text="Open the door"),
         TranslateItem(id="b", text="Open the door"),
+        TranslateItem(id="c", text="Close the window"),
+        TranslateItem(id="d", text="Close the window"),
     ]
     results = await service.translate_batch(items, "translate")
 
-    assert results == {"a": "Buka pintu", "b": "Buka pintu"}
-    assert mock_ollama_client.generate.await_count == 2
+    assert results == {
+        "a": "Buka pintu",
+        "b": "Buka pintu",
+        "c": "Tutup jendela",
+        "d": "Tutup jendela",
+    }
+    assert mock_ollama_client.generate.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -483,3 +491,26 @@ def test_api_batch_translate_accepts_subtitle_mode(test_client, mock_ollama_clie
     response = test_client.post("/api/v1/translate/batch", json=payload)
     assert response.status_code == 200
     assert response.json()["results"][0]["translated_text"] == "Halo semua"
+
+
+def test_batch_parser_single_item_without_prefix_and_out_of_range():
+    service = TranslatorService()
+    assert service._parse_batch_result("Tampilkan lebih banyak", expected_count=1) == {
+        0: "Tampilkan lebih banyak"
+    }
+    with pytest.raises(ValueError):
+        service._parse_batch_result("[2] Di luar batas", expected_count=1)
+
+
+@pytest.mark.asyncio
+async def test_batch_translate_single_item_without_prefix_and_strips_item_tag(mock_ollama_client):
+    mock_ollama_client.generate.return_value = "Tampilkan lebih banyak</item>"
+
+    service = TranslatorService()
+    results = await service.translate_batch(
+        [TranslateItem(id="1", text="Show more")],
+        "translate",
+    )
+
+    assert results == {"1": "Tampilkan lebih banyak"}
+    mock_ollama_client.generate.assert_awaited_once()

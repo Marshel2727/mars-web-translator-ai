@@ -181,3 +181,28 @@ class TestQAChecks:
             translated_text="Tebal &lt;text_to_translate&gt;",
         )
         assert sanitized is None
+
+    def test_sanitize_strips_leaked_item_tags(self):
+        assert (
+            self.srv._sanitize_model_output("Show more", "Tampilkan lebih banyak</item>")
+            == "Tampilkan lebih banyak"
+        )
+        assert (
+            self.srv._sanitize_model_output(
+                "Show original", '<item index="1">Tampilkan asli</item>'
+            )
+            == "Tampilkan asli"
+        )
+        assert (
+            self.srv._sanitize_model_output("Show more", "Tampilkan lebih banyak&lt;/item&gt;")
+            == "Tampilkan lebih banyak"
+        )
+        assert self.srv._sanitize_model_output("Show more", "</item>") is None
+
+    def test_sanitize_preserves_literal_item_tag_from_original(self):
+        assert (
+            self.srv._sanitize_model_output(
+                "Use <item> inside XML", "Gunakan <item> di dalam XML"
+            )
+            == "Gunakan <item> di dalam XML"
+        )
