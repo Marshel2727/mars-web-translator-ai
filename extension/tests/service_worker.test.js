@@ -14,8 +14,9 @@ function installChrome({ token = TOKEN, baseUrl = "http://127.0.0.1:8000" } = {}
     };
 }
 
-test("backend operations are fixed and translation timeout is 135 seconds", () => {
+test("backend operations are fixed and translation/model activation timeouts are sufficient", () => {
     assert.equal(worker.OPERATIONS.translate.timeoutMs, 135000);
+    assert.equal(worker.OPERATIONS.activateModel.timeoutMs, 120000);
     assert.equal(worker.OPERATIONS.health.timeoutMs, 8000);
     assert.equal(worker.OPERATIONS.customPath, undefined);
 });

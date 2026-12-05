@@ -6,6 +6,9 @@ const serverCacheCountEl = document.getElementById("serverCacheCount");
 const translateBtn = document.getElementById("translateVisibleBtn");
 const checkSubtitleBtn = document.getElementById("checkSubtitleBtn");
 const restoreBtn = document.getElementById("restoreBtn");
+const toggleSiteBtn = document.getElementById("toggleSiteBtn");
+const toggleSiteIcon = document.getElementById("toggleSiteIcon");
+const toggleSiteLabel = document.getElementById("toggleSiteLabel");
 const restoreSubtitleBtn = document.getElementById("restoreSubtitleBtn");
 const testApiBtn = document.getElementById("testApiBtn");
 const openOptionsLink = document.getElementById("openOptionsLink");
@@ -40,16 +43,30 @@ function describeApiError(error) {
 }
 
 async function getActiveTab() {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    return tab || null;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab || null;
 }
 
 // ===== Health Check =====
 async function checkServerHealth() {
   try {
     const health = await api.getHealth();
-    statusDot.className = "status-dot online";
-    statusText.textContent = health.status === "ok" ? "Server dan GPU siap" : "Server degraded";
+    const gpuPercent = health.active_model?.gpu_percent;
+    if (health.status === "ok") {
+      if (typeof gpuPercent === "number" && gpuPercent > 0 && gpuPercent < 100) {
+        statusDot.className = "status-dot warning";
+        statusText.textContent = `Server siap (${gpuPercent}% GPU — sebagian CPU)`;
+      } else {
+        statusDot.className = "status-dot online";
+        statusText.textContent =
+          typeof gpuPercent === "number"
+            ? `Server & GPU siap (${gpuPercent}% GPU)`
+            : "Server dan GPU siap";
+      }
+    } else {
+      statusDot.className = "status-dot offline";
+      statusText.textContent = "Server degraded";
+    }
   } catch (error) {
     setOffline(describeApiError(error));
   }
@@ -79,35 +96,35 @@ async function loadStats() {
 }
 
 function displayVideoInfo(response) {
-  videoInfoSection.style.display = 'block';
-  viPlatform.textContent = response.platform || '—';
-  viVideoCount.textContent = response.videoCount != null ? response.videoCount + ' <video>' : '—';
+  videoInfoSection.style.display = "block";
+  viPlatform.textContent = response.platform || "—";
+  viVideoCount.textContent = response.videoCount != null ? response.videoCount + " <video>" : "—";
 
   if (response.detected) {
-    viSubtitleDetected.textContent = 'Terdeteksi';
-    viSubtitleDetected.className = 'info-value subtitle-yes';
+    viSubtitleDetected.textContent = "Terdeteksi";
+    viSubtitleDetected.className = "info-value subtitle-yes";
   } else {
-    viSubtitleDetected.textContent = 'Tidak ada';
-    viSubtitleDetected.className = 'info-value subtitle-no';
+    viSubtitleDetected.textContent = "Tidak ada";
+    viSubtitleDetected.className = "info-value subtitle-no";
   }
 
-  viFormat.textContent = response.subtitleFormat || (response.subtitleDetected ? response.type : '—');
-  viLoadMethod.textContent = response.subtitleLoadMethod || '—';
+  viFormat.textContent = response.subtitleFormat || (response.subtitleDetected ? response.type : "—");
+  viLoadMethod.textContent = response.subtitleLoadMethod || "—";
 
-  const statusMap = { 'idle': 'Menganggur', 'translating': 'Menerjemahkan...', 'done': 'Selesai', 'error': 'Gagal' };
-  viStatus.textContent = statusMap[response.subtitleStatus] || response.subtitleStatus || '—';
+  const statusMap = { idle: "Menganggur", translating: "Menerjemahkan...", done: "Selesai", error: "Gagal" };
+  viStatus.textContent = statusMap[response.subtitleStatus] || response.subtitleStatus || "—";
 
   if (response.tracks && response.tracks.length > 0) {
-    viTracksRow.style.display = 'flex';
-    viTracks.textContent = response.tracks.map(t => `${t.lang || '?'} (${t.kind || '?'})`).join(', ');
+    viTracksRow.style.display = "flex";
+    viTracks.textContent = response.tracks.map((t) => `${t.lang || "?"} (${t.kind || "?"})`).join(", ");
   } else {
-    viTracksRow.style.display = 'none';
+    viTracksRow.style.display = "none";
   }
 
   if (response.detected) {
-    restoreSubtitleBtn.style.display = 'flex';
+    restoreSubtitleBtn.style.display = "flex";
   } else {
-    restoreSubtitleBtn.style.display = 'none';
+    restoreSubtitleBtn.style.display = "none";
   }
 }
 
@@ -118,7 +135,10 @@ translateBtn.addEventListener("click", async () => {
 
   try {
     const tab = await getActiveTab();
-    if (!tab) { resultEl.textContent = "Error: Tidak ada tab aktif."; return; }
+    if (!tab) {
+      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      return;
+    }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "TRANSLATE_VISIBLE_TEXT" });
     resultEl.textContent = response.message || response.error || JSON.stringify(response, null, 2);
   } catch (error) {
@@ -136,7 +156,10 @@ checkSubtitleBtn.addEventListener("click", async () => {
 
   try {
     const tab = await getActiveTab();
-    if (!tab) { resultEl.textContent = "Error: Tidak ada tab aktif."; return; }
+    if (!tab) {
+      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      return;
+    }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "CHECK_SUBTITLE_STATUS" });
 
     displayVideoInfo(response || {});
@@ -160,7 +183,10 @@ restoreBtn.addEventListener("click", async () => {
 
   try {
     const tab = await getActiveTab();
-    if (!tab) { resultEl.textContent = "Error: Tidak ada tab aktif."; return; }
+    if (!tab) {
+      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      return;
+    }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "RESTORE_ORIGINAL_TEXT" });
     resultEl.textContent = response.message || response.error || JSON.stringify(response, null, 2);
   } catch (error) {
@@ -177,15 +203,18 @@ restoreSubtitleBtn.addEventListener("click", async () => {
 
   try {
     const tab = await getActiveTab();
-    if (!tab) { resultEl.textContent = "Error: Tidak ada tab aktif."; return; }
+    if (!tab) {
+      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      return;
+    }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "RESTORE_SUBTITLE" });
     if (response && response.ok) {
       resultEl.textContent = "Subtitle asli dipulihkan. Refresh halaman jika masih tampak terjemahan.";
     } else {
-      resultEl.textContent = "Gagal restore subtitle: " + (response?.error || 'unknown');
+      resultEl.textContent = "Gagal restore subtitle: " + (response?.error || "unknown");
     }
-    restoreSubtitleBtn.style.display = 'none';
-    videoInfoSection.style.display = 'none';
+    restoreSubtitleBtn.style.display = "none";
+    videoInfoSection.style.display = "none";
   } catch (error) {
     resultEl.textContent = "Error: " + error.message + "\n\nCoba reload halaman web lalu klik lagi.";
   } finally {
@@ -217,7 +246,7 @@ const modelSelect = document.getElementById("modelSelect");
 async function loadModels() {
   try {
     const data = await api.getModels();
-    
+
     modelSelect.innerHTML = "";
     data.models.forEach((model) => {
       const opt = document.createElement("option");
@@ -245,16 +274,115 @@ modelSelect.addEventListener("change", async () => {
   try {
     const data = await api.setActiveModel(selectedModel);
     resultEl.textContent = `Model aktif berhasil diubah ke: ${data.active_model} ✓`;
-    
-    // Save model choice in settings
-    const settingsData = await chrome.storage.sync.get("marsTranslatorSettings");
-    const currentSettings = settingsData.marsTranslatorSettings || {};
+
+    const settingsData = await chrome.storage.sync.get(SETTINGS_KEY);
+    const currentSettings = settingsData[SETTINGS_KEY] || {};
     currentSettings.selectedModel = data.active_model;
-    await chrome.storage.sync.set({ marsTranslatorSettings: currentSettings });
+    await chrome.storage.sync.set({ [SETTINGS_KEY]: currentSettings });
+
+    try {
+      const tab = await getActiveTab();
+      if (tab?.id) {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: "MODEL_CHANGED",
+          model: data.active_model,
+        });
+      }
+    } catch {
+      // Tab aktif mungkin halaman internal browser tanpa content script.
+    }
+
+    checkServerHealth();
   } catch (error) {
     resultEl.textContent = `Gagal mengubah model: ${describeApiError(error)}`;
   } finally {
     modelSelect.disabled = false;
+  }
+});
+
+// ===== Per-Site Pause Toggle =====
+let activeTabHost = null;
+let isSitePaused = false;
+
+function isHostMatched(hostname, disabledHosts = []) {
+  const host = String(hostname || "").trim().toLowerCase();
+  if (!host) return false;
+  return disabledHosts.some((entry) => {
+    const rule = String(entry || "").trim().toLowerCase();
+    return rule && (host === rule || host.endsWith(`.${rule}`));
+  });
+}
+
+function renderSiteToggle() {
+  if (!activeTabHost) {
+    toggleSiteBtn.style.display = "none";
+    return;
+  }
+  toggleSiteBtn.style.display = "flex";
+  if (isSitePaused) {
+    toggleSiteIcon.textContent = "▶️";
+    toggleSiteLabel.textContent = `Aktifkan di ${activeTabHost}`;
+  } else {
+    toggleSiteIcon.textContent = "⏸️";
+    toggleSiteLabel.textContent = `Jeda di ${activeTabHost}`;
+  }
+}
+
+async function initSiteToggle() {
+  try {
+    const tab = await getActiveTab();
+    if (!tab?.url) return;
+    const parsed = new URL(tab.url);
+    if (!["http:", "https:"].includes(parsed.protocol)) return;
+
+    activeTabHost = parsed.hostname.toLowerCase();
+    const settingsData = await chrome.storage.sync.get(SETTINGS_KEY);
+    const disabledHosts = settingsData[SETTINGS_KEY]?.disabledHosts || [];
+    isSitePaused = isHostMatched(activeTabHost, disabledHosts);
+    renderSiteToggle();
+  } catch {
+    activeTabHost = null;
+  }
+}
+
+toggleSiteBtn.addEventListener("click", async () => {
+  if (!activeTabHost) return;
+  toggleSiteBtn.disabled = true;
+
+  try {
+    const settingsData = await chrome.storage.sync.get(SETTINGS_KEY);
+    const currentSettings = settingsData[SETTINGS_KEY] || {};
+    const currentList = Array.isArray(currentSettings.disabledHosts)
+      ? currentSettings.disabledHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
+      : [];
+
+    let updatedList;
+    if (isSitePaused) {
+      updatedList = currentList.filter(
+        (rule) => !(activeTabHost === rule || activeTabHost.endsWith(`.${rule}`))
+      );
+      isSitePaused = false;
+      resultEl.textContent = `Auto-translate diaktifkan kembali untuk ${activeTabHost}`;
+    } else {
+      updatedList = currentList.includes(activeTabHost) ? currentList : [...currentList, activeTabHost];
+      isSitePaused = true;
+      resultEl.textContent = `Auto-translate dijeda untuk ${activeTabHost}`;
+    }
+
+    currentSettings.disabledHosts = updatedList;
+    await chrome.storage.sync.set({ [SETTINGS_KEY]: currentSettings });
+    renderSiteToggle();
+
+    const tab = await getActiveTab();
+    if (tab?.id && isSitePaused) {
+      try {
+        await chrome.tabs.sendMessage(tab.id, { type: "RESTORE_ORIGINAL_TEXT" });
+      } catch {
+        // Content script tidak tersedia di tab ini.
+      }
+    }
+  } finally {
+    toggleSiteBtn.disabled = false;
   }
 });
 
@@ -269,5 +397,5 @@ openOptionsLink.addEventListener("click", (e) => {
   checkServerHealth();
   loadStats();
   loadModels();
+  initSiteToggle();
 })();
-

@@ -64,6 +64,13 @@ async def ensure_active_model_on_gpu(client: OllamaClient | None = None) -> str:
     return active
 
 
+async def _rollback_model(ollama: OllamaClient, old_model: str) -> None:
+    try:
+        await ollama.load_model(old_model)
+    except Exception as exc:
+        logger.warning("Rollback model lama %s gagal: %s", old_model, exc)
+
+
 async def activate_model(model: str, client: OllamaClient | None = None) -> str:
     ollama = client or OllamaClient()
     requested = canonicalize_model_name(model)
@@ -72,12 +79,27 @@ async def activate_model(model: str, client: OllamaClient | None = None) -> str:
         raise MarsAPIError(404, "MODEL_NOT_FOUND", f"Model '{requested}' tidak ditemukan di Ollama.")
 
     old_model = get_active_model()
-    await ollama.load_model(requested)
-    if not await ollama.is_model_on_gpu(requested):
+    if old_model != requested:
+        try:
+            await ollama.unload_model(old_model)
+        except Exception as exc:
+            logger.warning("Model lama %s gagal dilepas sebelum switch: %s", old_model, exc)
+
+    try:
+        await ollama.load_model(requested)
+        on_gpu = await ollama.is_model_on_gpu(requested)
+    except Exception:
+        if old_model != requested:
+            await _rollback_model(ollama, old_model)
+        raise
+
+    if not on_gpu:
         try:
             await ollama.unload_model(requested)
         except Exception:
             logger.warning("Gagal melepas model %s setelah verifikasi GPU gagal.", requested)
+        if old_model != requested:
+            await _rollback_model(ollama, old_model)
         raise MarsAPIError(
             502,
             "GPU_REQUIRED",
@@ -85,9 +107,4 @@ async def activate_model(model: str, client: OllamaClient | None = None) -> str:
         )
 
     persist_active_model(requested)
-    if old_model != requested:
-        try:
-            await ollama.unload_model(old_model)
-        except Exception as exc:
-            logger.warning("Model lama %s gagal dilepas: %s", old_model, exc)
     return requested

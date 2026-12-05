@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -122,11 +123,31 @@ class OllamaClient:
         response = await self._request("GET", "/api/ps")
         return response.json().get("models", [])
 
-    async def is_model_on_gpu(self, model: str) -> bool:
+    async def get_model_gpu_info(self, model: str) -> dict[str, int | bool | None]:
         for item in await self.running_models():
             if item.get("name") == model or item.get("model") == model:
-                return int(item.get("size_vram") or 0) > 0
-        return False
+                size_bytes = int(item.get("size") or 0)
+                vram_bytes = int(item.get("size_vram") or 0)
+                if size_bytes > 0:
+                    gpu_percent = min(100, max(0, round((vram_bytes / size_bytes) * 100)))
+                else:
+                    gpu_percent = 100 if vram_bytes > 0 else 0
+                return {
+                    "on_gpu": vram_bytes > 0,
+                    "size_bytes": size_bytes or None,
+                    "vram_bytes": vram_bytes if size_bytes > 0 or vram_bytes > 0 else None,
+                    "gpu_percent": gpu_percent,
+                }
+        return {
+            "on_gpu": False,
+            "size_bytes": None,
+            "vram_bytes": None,
+            "gpu_percent": 0,
+        }
+
+    async def is_model_on_gpu(self, model: str) -> bool:
+        info = await self.get_model_gpu_info(model)
+        return bool(info["on_gpu"])
 
     async def load_model(self, model: str) -> None:
         await self._request(
@@ -179,5 +200,24 @@ class OllamaClient:
         if response_format:
             payload["format"] = response_format
 
+        started = time.perf_counter()
         response = await self._request("POST", "/api/generate", json=payload)
-        return response.json().get("response", "").strip()
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        data = response.json()
+        eval_count = data.get("eval_count")
+        eval_duration = data.get("eval_duration")
+        prompt_eval_count = data.get("prompt_eval_count")
+        tok_per_sec = (
+            round(eval_count / (eval_duration / 1_000_000_000), 1)
+            if isinstance(eval_count, int) and isinstance(eval_duration, int) and eval_duration > 0
+            else None
+        )
+        logger.info(
+            "Ollama generate model=%s elapsed_ms=%.1f prompt_tokens=%s eval_tokens=%s tok_per_sec=%s",
+            target_model,
+            elapsed_ms,
+            prompt_eval_count,
+            eval_count,
+            tok_per_sec,
+        )
+        return data.get("response", "").strip()

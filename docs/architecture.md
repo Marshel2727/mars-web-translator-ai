@@ -1,200 +1,71 @@
 # Architecture
 
-Mars Web Translator AI is a local-first browser translation system. It uses a Chromium extension to scan page text, a FastAPI backend to coordinate translation requests, and Ollama to run a local custom translator model.
+Mars Web Translator AI is a local-first browser translation system. It uses a Chromium Manifest V3 extension to scan page text and video subtitles, a FastAPI backend to coordinate caching, QA, and glossary rules, and Ollama to run a local custom translator model on GPU.
 
 ## Goals
 
-- Translate technical documentation pages from English to Indonesian.
-- Prioritize text visible to the user.
-- Continue translating the rest of the page in the background.
-- Preserve technical terms, code, commands, URLs, and package names.
-- Avoid cloud translation services by running locally.
-- Reduce repeated translation work through browser-side caching.
+- Translate technical documentation pages and video subtitles from English to Indonesian.
+- Prioritize text visible in the user's viewport and translate remaining page content in the background.
+- Preserve technical terms, code, commands, URLs, placeholders (`{{CODE_0}}`, `{variable}`), and API identifiers.
+- Keep all inference, UI assets, and caching 100% local without cloud translation APIs.
+- Minimize redundant LLM calls through client/server deduplication and profile-bound caching.
 
 ## High-Level Flow
 
 ```text
-Web Page
+Web Page / Video Player
   |
-  | text nodes
+  | DOM text nodes / intercepted VTT & YouTube subtitles
   v
-Browser Extension Content Script
+Extension Content Scripts + Service Worker (attaches X-Mars-Token)
   |
-  | batch request
+  | Deduplicated batch request (mode: translate | explain | subtitle)
   v
 FastAPI Backend
   |
-  | prompt
+  +--> SQLite Cache V2 (single-query get_batch by translation_profile)
+  |      |
+  |      +--> Hit: return cached translations immediately
+  |      +--> Miss: intra-batch dedup -> Prompt Builder -> Ollama Client
+  |                                                        |
+  |                                                        v
+  |                                         Gemma 4 (GPU, num_ctx=4096)
+  |                                                        |
+  |                                                        v
+  |                                         Sanitizer + QA Pipeline + Glossary
   v
-Ollama
-  |
-  | custom local model
-  v
-Translated text
-  |
-  v
-DOM text replacement
+DOM Text / Subtitle Replacement
 ```
 
 ## Main Components
 
-### Browser Extension
+### Browser Extension (`extension/`)
 
-The extension is responsible for interacting with the active web page.
+- **`src/background/service_worker.js`**: Exclusive holder of `MARS_API_TOKEN` (from `chrome.storage.local`); proxies allowlisted backend requests (`translate`, `health`, `models`, `activateModel`, `cacheStats`, `clearServerCache`) and handles context menu actions.
+- **`src/content/dom_scanner.js`**: Traverses DOM text nodes with `TreeWalker`, using a per-scan `WeakMap` cache for parent visibility/viewport checks to prevent layout thrashing, skipping syntax-highlighted/code blocks and code-like tokens while retaining short inline prose fragments.
+- **`src/content/viewport_translator.js`**: Coordinates priority (viewport) and background queues with client-side intra-batch deduplication.
+- **`src/content/text_replacer.js`**: Applies translations while preserving surrounding whitespace, manages persistent `chrome.storage.local` V2 cache bound to `translation_profile`, and restores original text.
+- **`src/content/subtitle_translator.js` & `src/content/interceptor.js`**: Intercepts WebVTT, HTML5 `<track>`, and YouTube timedtext subtitles and translates them using contextual `mode="subtitle"`.
+- **`src/content/content.js`**: Manages SPA navigation hooks, `MutationObserver` (filtering out internal `[data-mars-ui="true"]` elements), AI chat exclusions, and per-site `disabledHosts`.
+- **`src/popup/` & `src/options/`**: Offline UI (no external font fetches) displaying live GPU percentage telemetry, model switching, per-site pause toggle, and RTX 4060-friendly inference presets (`num_ctx=4096`, `num_predict=512..2048`).
 
-Key responsibilities:
+### FastAPI Backend (`server/`)
 
-- Scan DOM text nodes.
-- Skip code blocks, scripts, form inputs, and non-user-facing content.
-- Translate visible text first.
-- Queue remaining page text for background translation.
-- Detect navigation changes in modern single-page applications.
-- Restore original text when requested.
-- Cache translations using `chrome.storage.local`.
+- **`app/main.py` & `app/core/security.py`**: Enforces `X-Mars-Token`, validates extension/dev origins, verifies GPU residency at startup, and initializes SQLite cache.
+- **`app/services/translator_service.py`**: Orchestrates Indonesian language skipping (`language_detector.py`), single-query batch cache lookup (`get_batch`), intra-batch deduplication, chunking (`MAX_BATCH_CHARS=4000`), numbered-list parsing (`[1]..[N]`), per-item fallback, XML entity unescaping, QA checks (empty, prompt leak, Chinese chars, technical token/URL preservation, untranslated English), and compiled glossary post-processing.
+- **`app/services/cache_service.py`**: Async SQLite WAL cache (`schema_version = 2`) keyed by `(text_hash, mode, translation_profile)`.
+- **`app/services/profile_service.py`**: Computes a 64-char SHA-256 `translation_profile` from profile version, `PROMPT_VERSION`, `GlossaryService.digest()`, model name, and generation options.
+- **`app/services/model_service.py` & `app/clients/ollama_client.py`**: Lists installed models, switches models safely on 8 GB GPUs (unloads old model first, verifies GPU on new model, rolls back on failure), reports `gpu_percent`/`vram_bytes`, and logs token/s telemetry.
 
-Important files:
+### Ollama Model (`Modelfile`)
 
-```text
-extension/manifest.json
-extension/src/content/content.js
-extension/src/content/dom_scanner.js
-extension/src/content/text_replacer.js
-extension/src/content/viewport_translator.js
-extension/src/shared/api.js
-extension/src/shared/constants.js
-extension/src/popup/popup.js
-```
-
-### FastAPI Backend
-
-The backend exposes a local HTTP API for the extension.
-
-Key responsibilities:
-
-- Accept translation requests from the browser extension.
-- Validate request payloads using Pydantic schemas.
-- Build prompts for the local model.
-- Call Ollama using HTTP.
-- Return translated text in a stable response format.
-
-Important files:
-
-```text
-server/app/main.py
-server/app/api/v1/api.py
-server/app/api/v1/endpoints/translate.py
-server/app/clients/ollama_client.py
-server/app/services/translator_service.py
-server/app/core/prompts.py
-server/app/core/config.py
-```
-
-### Ollama Model
-
-The system uses a custom Ollama model:
-
-```text
-mars-translator:qwen2.5-3b
-```
-
-Base model:
-
-```text
-qwen2.5:3b
-```
-
-The custom model is configured with a translation-focused system prompt in `Modelfile`. The goal is to make the model behave more like a technical documentation translator rather than a general chat assistant.
-
-## Translation Strategy
-
-The extension uses two queues:
-
-### Priority Queue
-
-The priority queue contains text nodes currently visible in the viewport.
-
-Purpose:
-
-- Reduce perceived delay.
-- Make the page feel translated quickly.
-- Prioritize what the user can see immediately.
-
-### Background Queue
-
-The background queue contains the rest of the page text.
-
-Purpose:
-
-- Continue translation after the visible section is handled.
-- Prepare content before the user scrolls.
-- Avoid blocking the first visible translation.
-
-## Navigation Handling
-
-Modern documentation sites often use client-side routing. A page can change without a full browser reload.
-
-The extension listens to:
-
-```text
-history.pushState
-history.replaceState
-popstate
-hashchange
-scroll
-MutationObserver
-```
-
-When navigation changes, the extension resets pending queues and prioritizes the new viewport.
-
-## Caching Strategy
-
-The extension uses persistent browser cache through:
-
-```text
-chrome.storage.local
-```
-
-Cache key format:
-
-```text
-translate:id:<normalized source text>
-```
-
-Benefits:
-
-- Repeated navigation labels are translated instantly.
-- Sidebars and headers do not need repeated model calls.
-- Previously translated documentation terms can be reused across pages.
-- Fewer backend and Ollama requests are needed.
-
-## Performance Strategy
-
-The project improves perceived performance through:
-
-- Viewport-first translation.
-- Background translation queue.
-- Batch translation requests.
-- Persistent browser cache.
-- Reuse of a long-lived HTTPX async client.
-- A smaller local model, `qwen2.5:3b`, through a custom translator model.
-
-## Known Reliability Concern
-
-Batch translation asks the model to return structured data. Local LLMs can sometimes return invalid JSON or malformed output.
-
-Recommended future improvement:
-
-- Use Ollama structured output.
-- Validate model output.
-- Add fallback translation for failed batch responses.
-- Return graceful API errors instead of server exceptions.
+- **Official custom model**: `mars-translator-gemma4:latest`
+- **Base model**: `gemma4:e4b-it-qat`
+- **Default parameters**: `num_ctx=4096`, `repeat_penalty=1`, `temperature=0.1`, `top_k=20`, `top_p=0.9`
+- **System prompt**: Structured production prompt enforcing data-vs-instruction boundaries (anti-prompt-injection), strict code/URL/placeholder preservation, Indonesian technical localization, edge-case identity passthrough, and compatibility across `translate`, `subtitle`, and `explain`.
 
 ## Local-First Design
 
-The project is intentionally local-first:
-
-- Page text is sent only to the local backend.
-- The backend calls local Ollama.
-- No cloud translation API is required.
-
-This makes the project useful for learning, privacy-focused workflows, and portfolio demonstration of local AI integration.
+- Page and subtitle text is processed strictly on `127.0.0.1`.
+- UI styles and scripts ship locally in the extension bundle.
+- Model execution is GPU-enforced (`size_vram > 0`) with `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` configured by `scripts/start_all.ps1`.

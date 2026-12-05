@@ -10,16 +10,34 @@
         messageTypes,
     } = globalThis.MarsTranslator;
 
-    function isCurrentPageBlocked() {
-        const isBlockedByHost = constants.BLOCKED_HOSTS.some((host) => {
-            return location.hostname === host || location.hostname.endsWith(`.${host}`);
+    function isHostMatched(hostname, hostList = []) {
+        const host = String(hostname || "").trim().toLowerCase();
+        if (!host) return false;
+        return hostList.some((entry) => {
+            const rule = String(entry || "").trim().toLowerCase();
+            return rule && (host === rule || host.endsWith(`.${rule}`));
         });
+    }
+
+    function isAiChatBlocked() {
+        const isBlockedByHost = isHostMatched(location.hostname, constants.BLOCKED_HOSTS);
         const isBlockedByPath = (constants.BLOCKED_PATHS || []).some((rule) => {
-            const hostMatches = location.hostname === rule.host || location.hostname.endsWith(`.${rule.host}`);
+            const hostMatches =
+                location.hostname === rule.host || location.hostname.endsWith(`.${rule.host}`);
             return hostMatches && location.pathname.startsWith(rule.pathPrefix);
         });
 
         return isBlockedByHost || isBlockedByPath;
+    }
+
+    function isCurrentPageBlocked() {
+        return isAiChatBlocked() || isHostMatched(location.hostname, state.disabledHosts);
+    }
+
+    function isMarsUiNode(node) {
+        if (!node) return false;
+        const element = node.nodeType === 1 ? node : node.parentElement;
+        return Boolean(element?.closest?.('[data-mars-ui="true"], #mars-translator-tooltip'));
     }
 
     const state = {
@@ -32,6 +50,7 @@
         backgroundNodeSet: new Set(),
         autoTranslatePreference: true,
         autoTranslateEnabled: false,
+        disabledHosts: [],
         maxBatchSize: constants.MAX_BATCH_SIZE,
         activeModel: null,
         translationProfile: null,
@@ -40,6 +59,7 @@
         apiBaseUrl: constants.API_BASE_URL,
         priorityTimer: null,
         backgroundTimer: null,
+        navigationRetryTimers: [],
         isProcessingQueue: false,
         isApplyingTranslations: false,
         activePageToken: 0,
@@ -86,6 +106,7 @@
 
         const tooltip = document.createElement("div");
         tooltip.id = "mars-translator-tooltip";
+        tooltip.setAttribute("data-mars-ui", "true");
 
         const modeLabel = mode === "explain" ? "Penjelasan AI" : mode === "error" ? "Error" : "Terjemahan";
         const accentColor = mode === "error" ? "#f87171" : mode === "explain" ? "#34d399" : "#a78bfa";
@@ -104,7 +125,7 @@
                 padding: 0;
                 box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), 0 0 30px rgba(139, 92, 246, 0.1);
                 z-index: 2147483647;
-                font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+                font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
                 color: #e2e0ef;
                 animation: marsTooltipFadeIn 0.3s ease-out;
             ">
@@ -178,7 +199,7 @@
     // ===== Message Listener =====
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (message.type === messageTypes.TRANSLATE_VISIBLE_TEXT) {
-            if (isCurrentPageBlocked()) {
+            if (isAiChatBlocked()) {
                 sendResponse({
                     ok: false,
                     message: "Halaman AI chat dilewati agar tidak diterjemahkan",
@@ -197,6 +218,7 @@
         }
 
         if (message.type === messageTypes.RESTORE_ORIGINAL_TEXT) {
+            clearNavigationRetries();
             viewportTranslator.restoreOriginalText();
             sendResponse({ ok: true, message: "Teks asli telah dipulihkan" });
         }
@@ -222,7 +244,7 @@
     ])
         .finally(() => {
             if (isCurrentPageBlocked()) {
-                console.log("Mars Translator melewati halaman AI:", location.hostname);
+                console.log("Mars Translator melewati halaman:", location.hostname);
             }
 
             setupAutoTranslate();
@@ -243,6 +265,9 @@
         state.maxBatchSize = Number.isFinite(requestedBatchSize)
             ? Math.max(1, Math.min(requestedBatchSize, constants.MAX_BATCH_SIZE))
             : constants.MAX_BATCH_SIZE;
+        state.disabledHosts = Array.isArray(settings.disabledHosts)
+            ? settings.disabledHosts.map((host) => String(host || "").trim().toLowerCase()).filter(Boolean)
+            : [];
         state.autoTranslatePreference = settings.autoTranslate !== false;
         state.autoTranslateEnabled = state.autoTranslatePreference && !isCurrentPageBlocked();
         state.activeModel = settings.selectedModel || state.activeModel;
@@ -262,14 +287,29 @@
         }
 
         const observer = new MutationObserver((mutations) => {
-            if (isCurrentPageBlocked()) return;
+            if (isCurrentPageBlocked() || !state.autoTranslateEnabled) return;
             if (state.isApplyingTranslations) return;
 
+            let hasRelevantMutation = false;
             for (const mutation of mutations) {
-                if (mutation.type === "characterData" && state.originalTextMap.has(mutation.target)) {
-                    state.originalTextMap.delete(mutation.target);
+                if (isMarsUiNode(mutation.target)) continue;
+
+                if (mutation.type === "characterData") {
+                    if (state.originalTextMap.has(mutation.target)) {
+                        state.originalTextMap.delete(mutation.target);
+                    }
+                    hasRelevantMutation = true;
+                } else if (mutation.type === "childList" && mutation.addedNodes?.length) {
+                    for (const added of mutation.addedNodes) {
+                        if (!isMarsUiNode(added)) {
+                            hasRelevantMutation = true;
+                            break;
+                        }
+                    }
                 }
             }
+
+            if (!hasRelevantMutation) return;
 
             viewportTranslator.scheduleViewportTranslate();
             viewportTranslator.scheduleBackgroundTranslate();
@@ -310,14 +350,22 @@
             }
         }, { once: true });
 
-        if (!isCurrentPageBlocked()) {
+        if (!isCurrentPageBlocked() && state.autoTranslateEnabled) {
             viewportTranslator.scheduleViewportTranslate(0);
             viewportTranslator.scheduleBackgroundTranslate();
             scheduleNavigationRetries();
         }
     }
 
+    function clearNavigationRetries() {
+        for (const timerId of state.navigationRetryTimers) {
+            clearTimeout(timerId);
+        }
+        state.navigationRetryTimers = [];
+    }
+
     function handleNavigationChange() {
+        clearNavigationRetries();
         if (isCurrentPageBlocked()) {
             state.autoTranslateEnabled = false;
             viewportTranslator.clearTimers();
@@ -325,17 +373,24 @@
         }
 
         viewportTranslator.handlePageChange();
-        scheduleNavigationRetries();
+        if (state.autoTranslateEnabled) {
+            scheduleNavigationRetries();
+        }
     }
 
     function scheduleNavigationRetries() {
+        clearNavigationRetries();
+        const pageToken = state.activePageToken;
         for (const delay of [0, 250, 800, 1500, 3000]) {
-            setTimeout(() => {
-                if (isCurrentPageBlocked()) return;
+            const timerId = setTimeout(() => {
+                if (pageToken !== state.activePageToken || isCurrentPageBlocked() || !state.autoTranslatePreference) {
+                    return;
+                }
                 state.autoTranslateEnabled = state.autoTranslatePreference;
                 viewportTranslator.scheduleViewportTranslate(0);
                 viewportTranslator.scheduleBackgroundTranslate(250);
             }, delay);
+            state.navigationRetryTimers.push(timerId);
         }
     }
 
@@ -347,6 +402,12 @@
         const previousOptions = state.optionsFingerprint;
         const previousApiBase = state.apiBaseUrl;
         applyRuntimeSettings(settingsChange.newValue || {});
+
+        if (isCurrentPageBlocked()) {
+            clearNavigationRetries();
+            viewportTranslator.restoreOriginalText();
+            return;
+        }
 
         const profileInputsChanged = (
             state.activeModel !== previousModel ||
@@ -362,6 +423,7 @@
             viewportTranslator.scheduleViewportTranslate(0);
             viewportTranslator.scheduleBackgroundTranslate();
         } else {
+            clearNavigationRetries();
             viewportTranslator.clearTimers();
         }
     });
