@@ -1,108 +1,56 @@
 # Roadmap
 
-This roadmap tracks the current state of Mars Web Translator AI and outlines planned improvements before the project is considered portfolio-ready or production-like.
+This roadmap tracks the current state of Mars Web Translator AI and outlines remaining work before the project is considered release-ready.
 
 ## Completed
 
-- Chrome/Brave extension using Manifest V3.
-- Popup UI with translate, restore, and API test actions.
-- FastAPI backend server.
-- Ollama integration through local HTTP API.
-- Custom translator model based on `qwen2.5:3b`.
-- Batch translation endpoint.
-- Viewport-first translation strategy.
-- Background page translation queue.
-- Detection for client-side navigation changes.
-- Persistent browser translation cache with `chrome.storage.local`.
-- CORS support for browser extension requests.
-- Modular extension files for scanner, replacer, API, and viewport translation logic.
+- Chrome/Brave extension using Manifest V3 (`v1.2`) with 100% offline UI (no external font dependencies).
+- Popup UI with translate, restore, subtitle detection/restore, live GPU % telemetry, model switcher, and 1-click per-site pause toggle.
+- Options page with RTX 4060-friendly presets, `numPredict` (`128..2048`), `numCtx` (`512..32768`), `disabledHosts`, token management, and cache clearing.
+- FastAPI backend server with `X-Mars-Token` authentication, Origin validation, structured error handling, and WebSocket endpoints.
+- Ollama integration with custom `mars-translator-gemma4:latest` (`gemma4:e4b-it-qat`, `num_ctx=4096`) and Flash Attention / `q8_0` KV cache support.
+- Safe 8 GB VRAM model switching (unload previous model before loading new model with automatic rollback).
+- Batch translation (`translate`, `explain`, and contextual `subtitle` modes) with intra-batch deduplication and per-item fallback.
+- Output sanitization, XML entity unescaping, QA pipeline (prompt leak, Chinese chars, English detection, technical token/URL preservation), and compiled regex glossary (`GlossaryService`).
+- Dual-layer caching: browser V2 cache and backend SQLite WAL V2 cache with single-query `get_batch()` bound to `translation_profile`.
+- Viewport-first DOM scanner with `WeakMap` parent caching, SPA navigation handling, and filtered `MutationObserver`.
+- Backend unit tests (`pytest`: 95 tests) and extension unit tests (`node --test`: 17 tests).
+- Golden evaluation dataset (`dataset/eval/eval.jsonl`, 200 items) and offline/live eval runner (`scripts/run_eval.py`).
 
 ## In Progress
 
-- Improving model output reliability for batch translation.
-- Making translation behavior more stable across different documentation websites.
-- Improving setup scripts for Windows and Unix-like environments.
-- Preparing project documentation for GitHub and portfolio usage.
+- Running full live benchmark evaluations (`scripts/run_eval.py --live`) comparing `mars-translator-gemma4:latest` against prior models and logging p50/p95 latencies.
+- Real-browser end-to-end verification across diverse technical documentation websites and video platforms.
 
 ## Planned Improvements
 
-### Backend Reliability
+### Evaluation & Model Tuning
+- Automate side-by-side comparison reports across model versions, prompt revisions, and glossary updates.
+- Fine-tune QLoRA adapter on `dataset/clean/train.jsonl` if domain gaps remain after Gemma 4 evaluation.
 
-- Add Ollama structured output support.
-- Add JSON schema validation for batch translation responses.
-- Add fallback behavior when the model returns invalid batch output.
-- Return clean API errors instead of unhandled server exceptions.
-- Add retry logic for transient Ollama failures.
-
-### Backend Performance
-
-- Add backend-side translation cache using SQLite.
-- Cache repeated translations by normalized source text.
-- Warm up the Ollama model when the backend starts.
-- Add timing logs for request duration and Ollama response time.
-- Add configurable batch size.
-
-### Extension UX
-
-- Add an options/settings page.
-- Add auto-translate toggle.
-- Add clear cache button.
-- Add target language selector.
-- Add status indicator for background translation progress.
-- Add per-site enable/disable settings.
-- Improve handling of pages with dynamic content.
-
-### Developer Experience
-
-- Add `.env.example`.
-- Fill `scripts/start_server.ps1`.
-- Fill `scripts/start_server.sh`.
-- Add setup instructions for Windows.
-- Add setup instructions for Linux/macOS.
-- Add a one-click local start option.
-
-### Testing
-
-- Add backend tests for health endpoint.
-- Add backend tests for request validation.
-- Add tests for invalid model output handling.
-- Add tests for fallback translation behavior.
-- Add lightweight tests for extension utility functions.
-
-### Documentation
-
-- Add screenshots.
-- Add demo GIF or video.
-- Add troubleshooting guide.
-- Add explanation of local Ollama requirements.
-- Add extension permission explanation.
-- Add architecture diagram image.
-
-### Packaging
-
-- Add release-ready extension packaging.
-- Add Docker support for the FastAPI backend.
-- Add optional Docker Compose configuration.
-- Add license file.
+### Extension UX & Packaging
+- Add release-ready extension packaging (`.zip` build script and icons).
+- Add inline block-level HTML tag placeholder wrapping (`<code>`, `<strong>`, `<a>`) for long multi-segment sentences.
+- Add screenshots, architecture diagram image, and demo GIF/video to docs.
+- Add `LICENSE` file and optional Docker support for the FastAPI backend.
 
 ## Known Limitations
 
-- Translation speed depends on local hardware and model size.
-- Local LLM output can be inconsistent for strict structured responses.
-- The system is optimized for technical documentation pages, not every type of website.
-- The browser extension requires broad host permissions to translate arbitrary web pages.
-- Ollama must be running locally for translation to work.
+- Translation speed and context window depend on local GPU VRAM (tuned for 8 GB GPUs with `num_ctx=4096`).
+- Very small or ambiguous isolated UI labels (<4 chars) are intentionally skipped to avoid breaking layout icons/badges.
+- Ollama must be running locally with a GPU (`size_vram > 0`) for translation to work.
 
 ## Portfolio Readiness Checklist
 
-- [ ] README completed.
-- [ ] `.gitignore` completed.
-- [ ] `.env.example` added.
-- [ ] Start scripts completed.
-- [ ] API docs completed.
-- [ ] Architecture docs completed.
-- [ ] Roadmap completed.
-- [ ] Screenshots added.
-- [ ] Demo video or GIF added.
-- [ ] Backend error handling improved.
+- [x] README completed.
+- [x] `.gitignore` completed.
+- [x] `.env.example` added.
+- [x] Start scripts completed.
+- [x] API docs completed.
+- [x] Architecture docs completed.
+- [x] Roadmap updated.
+- [x] Backend error handling and GPU verification improved.
+- [x] Automated backend & extension test suites passing.
+- [ ] Live Gemma 4 golden eval benchmark recorded.
+- [ ] Screenshots & demo video/GIF added.
 - [ ] License added.

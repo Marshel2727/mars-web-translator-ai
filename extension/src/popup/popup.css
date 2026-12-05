@@ -7,7 +7,7 @@
 
 body {
   width: 380px;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background: linear-gradient(145deg, #0f0b1e 0%, #1a1035 50%, #0d1b2a 100%);
   color: #e2e0ef;
   -webkit-font-smoothing: antialiased;
@@ -87,6 +87,11 @@ body {
 .status-dot.online {
   background: #34d399;
   box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
+}
+
+.status-dot.warning {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.5);
 }
 
 .status-dot.offline {

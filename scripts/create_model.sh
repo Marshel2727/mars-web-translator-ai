@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODEL_NAME="mars-translator-qwen3:latest"
+MODEL_NAME="mars-translator-gemma4:latest"
 
-ollama pull qwen3:8b
+ollama pull gemma4:e4b-it-qat
 ollama create "$MODEL_NAME" -f "$ROOT/Modelfile"
-ollama list
+ollama show "$MODEL_NAME"

@@ -8,7 +8,7 @@ const OPERATIONS = Object.freeze({
     translate: { method: "POST", path: "/api/v1/translate/batch", timeoutMs: 135000 },
     health: { method: "GET", path: "/api/v1/health/", timeoutMs: 8000 },
     models: { method: "GET", path: "/api/v1/models/", timeoutMs: 10000 },
-    activateModel: { method: "POST", path: "/api/v1/models/active", timeoutMs: 10000 },
+    activateModel: { method: "POST", path: "/api/v1/models/active", timeoutMs: 120000 },
     cacheStats: { method: "GET", path: "/api/v1/cache/stats", timeoutMs: 8000 },
     clearServerCache: { method: "DELETE", path: "/api/v1/cache/clear", timeoutMs: 10000 },
 });
@@ -21,6 +21,51 @@ class WorkerApiError extends Error {
         this.status = status;
         this.data = data;
     }
+}
+
+let cachedSyncRef = null;
+let cachedLocalRef = null;
+let cachedOnChangedRef = null;
+let cachedBaseUrl = null;
+let cachedToken = null;
+let syncCacheEpoch = 0;
+let localCacheEpoch = 0;
+
+function invalidateSyncConfig() {
+    cachedBaseUrl = null;
+    syncCacheEpoch += 1;
+}
+
+function invalidateLocalToken() {
+    cachedToken = null;
+    localCacheEpoch += 1;
+}
+
+function ensureStorageListener(storage) {
+    const onChanged = storage?.onChanged;
+    if (typeof onChanged?.addListener !== "function") {
+        cachedOnChangedRef = null;
+        return false;
+    }
+
+    if (cachedOnChangedRef !== onChanged) {
+        cachedOnChangedRef = onChanged;
+        invalidateSyncConfig();
+        invalidateLocalToken();
+        onChanged.addListener((changes, areaName) => {
+            if (areaName === "sync") {
+                if (!changes || Object.prototype.hasOwnProperty.call(changes, SETTINGS_KEY)) {
+                    invalidateSyncConfig();
+                }
+            } else if (areaName === "local") {
+                if (!changes || Object.prototype.hasOwnProperty.call(changes, TOKEN_KEY)) {
+                    invalidateLocalToken();
+                }
+            }
+        });
+    }
+
+    return true;
 }
 
 function normalizeApiBase(value) {
@@ -41,20 +86,63 @@ function normalizeApiBase(value) {
 }
 
 async function getConnectionConfig() {
-    const [syncData, localData] = await Promise.all([
-        chrome.storage.sync.get(SETTINGS_KEY),
-        chrome.storage.local.get(TOKEN_KEY),
-    ]);
-    const settings = syncData[SETTINGS_KEY] || {};
-    const token = String(localData[TOKEN_KEY] || "").trim();
-    if (token.length < 32) {
-        throw new WorkerApiError(
-            "AUTH_MISSING",
-            "Token API belum diisi. Buka Pengaturan ekstensi dan masukkan MARS_API_TOKEN.",
-            401,
-        );
+    const storage = globalThis.chrome?.storage;
+    const syncStorage = storage?.sync;
+    const localStorage = storage?.local;
+    const canCache = ensureStorageListener(storage);
+
+    if (!canCache || cachedSyncRef !== syncStorage) {
+        cachedSyncRef = canCache ? syncStorage : null;
+        invalidateSyncConfig();
     }
-    return { baseUrl: normalizeApiBase(settings.apiBaseUrl), token };
+    if (!canCache || cachedLocalRef !== localStorage) {
+        cachedLocalRef = canCache ? localStorage : null;
+        invalidateLocalToken();
+    }
+
+    const needBaseUrl = !canCache || cachedBaseUrl === null;
+    const needToken = !canCache || cachedToken === null;
+    const readSyncEpoch = syncCacheEpoch;
+    const readLocalEpoch = localCacheEpoch;
+
+    const [syncData, localData] = await Promise.all([
+        needBaseUrl ? syncStorage.get(SETTINGS_KEY) : null,
+        needToken ? localStorage.get(TOKEN_KEY) : null,
+    ]);
+
+    let token = cachedToken;
+    if (needToken) {
+        token = String(localData?.[TOKEN_KEY] || "").trim();
+        if (token.length < 32) {
+            throw new WorkerApiError(
+                "AUTH_MISSING",
+                "Token API belum diisi. Buka Pengaturan ekstensi dan masukkan MARS_API_TOKEN.",
+                401,
+            );
+        }
+        if (
+            canCache &&
+            globalThis.chrome?.storage?.local === localStorage &&
+            readLocalEpoch === localCacheEpoch
+        ) {
+            cachedToken = token;
+        }
+    }
+
+    let baseUrl = cachedBaseUrl;
+    if (needBaseUrl) {
+        const settings = syncData?.[SETTINGS_KEY] || {};
+        baseUrl = normalizeApiBase(settings.apiBaseUrl);
+        if (
+            canCache &&
+            globalThis.chrome?.storage?.sync === syncStorage &&
+            readSyncEpoch === syncCacheEpoch
+        ) {
+            cachedBaseUrl = baseUrl;
+        }
+    }
+
+    return { baseUrl, token };
 }
 
 async function requestBackend(operationName, payload = undefined) {
@@ -133,6 +221,8 @@ async function initializeExtension() {
 }
 
 if (globalThis.chrome?.runtime) {
+    ensureStorageListener(globalThis.chrome.storage);
+
     chrome.runtime.onInstalled.addListener(() => {
         initializeExtension().catch((error) => console.error("Mars init error:", error));
     });

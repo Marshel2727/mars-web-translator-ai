@@ -1,3 +1,5 @@
+import inspect
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
@@ -15,11 +17,25 @@ async def get_health_payload() -> tuple[dict, bool]:
     ollama_state: dict[str, str] = {"status": "ok"}
     installed = False
     on_gpu = False
+    gpu_percent: int | None = None
+    vram_bytes: int | None = None
+    size_bytes: int | None = None
 
     try:
         models = await list_installed_models(client)
         installed = active in models
-        on_gpu = installed and await client.is_model_on_gpu(active)
+        if installed:
+            on_gpu = await client.is_model_on_gpu(active)
+            try:
+                gpu_info = client.get_model_gpu_info(active)
+                if inspect.isawaitable(gpu_info):
+                    gpu_info = await gpu_info
+                if isinstance(gpu_info, dict):
+                    gpu_percent = gpu_info.get("gpu_percent")
+                    vram_bytes = gpu_info.get("vram_bytes")
+                    size_bytes = gpu_info.get("size_bytes")
+            except Exception:
+                pass
     except OllamaError as exc:
         ollama_state = {"status": "unavailable", "detail": str(exc)}
 
@@ -36,6 +52,9 @@ async def get_health_payload() -> tuple[dict, bool]:
             "name": active,
             "installed": installed,
             "gpu": on_gpu,
+            "gpu_percent": gpu_percent,
+            "vram_bytes": vram_bytes,
+            "size_bytes": size_bytes,
         },
         "translation_profile": get_translation_profile(active),
         "app_name": settings.APP_NAME,

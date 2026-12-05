@@ -123,16 +123,18 @@ async def test_model_activation_verifies_gpu_then_persists(tmp_path, monkeypatch
     active_file = tmp_path / "active_model.json"
     active_file.write_text('{"model":"old:latest"}', encoding="utf-8")
     monkeypatch.setattr("app.services.model_service._ACTIVE_MODEL_FILE", active_file)
+    events: list[str] = []
     client = AsyncMock(spec=OllamaClient)
     client.list_models.return_value = ["new"]
     client.is_model_on_gpu.return_value = True
+    client.unload_model.side_effect = lambda m: events.append(f"unload:{m}")
+    client.load_model.side_effect = lambda m: events.append(f"load:{m}")
 
     result = await activate_model("new", client)
 
     assert result == "new:latest"
-    client.load_model.assert_awaited_once_with("new:latest")
+    assert events == ["unload:old:latest", "load:new:latest"]
     client.is_model_on_gpu.assert_awaited_once_with("new:latest")
-    client.unload_model.assert_awaited_once_with("old:latest")
     assert json.loads(active_file.read_text(encoding="utf-8"))["model"] == "new:latest"
 
 
@@ -141,16 +143,24 @@ async def test_model_activation_does_not_persist_cpu_model(tmp_path, monkeypatch
     active_file = tmp_path / "active_model.json"
     active_file.write_text('{"model":"old:latest"}', encoding="utf-8")
     monkeypatch.setattr("app.services.model_service._ACTIVE_MODEL_FILE", active_file)
+    events: list[str] = []
     client = AsyncMock(spec=OllamaClient)
     client.list_models.return_value = ["cpu-model:latest"]
     client.is_model_on_gpu.return_value = False
+    client.unload_model.side_effect = lambda m: events.append(f"unload:{m}")
+    client.load_model.side_effect = lambda m: events.append(f"load:{m}")
 
     with pytest.raises(MarsAPIError) as caught:
         await activate_model("cpu-model", client)
 
     assert caught.value.code == "GPU_REQUIRED"
     assert get_active_model() == "old:latest"
-    client.unload_model.assert_awaited_once_with("cpu-model:latest")
+    assert events == [
+        "unload:old:latest",
+        "load:cpu-model:latest",
+        "unload:cpu-model:latest",
+        "load:old:latest",
+    ]
 
 
 @pytest.mark.asyncio
@@ -239,6 +249,33 @@ def test_health_reports_degraded_when_ollama_unavailable(test_client):
     assert response.status_code == 503
     assert response.json()["status"] == "degraded"
     assert response.json()["ollama"]["status"] == "unavailable"
+
+
+def test_health_includes_gpu_telemetry_when_available(test_client):
+    active = get_active_model()
+    with (
+        patch(
+            "app.api.v1.endpoints.health.list_installed_models",
+            new=AsyncMock(return_value=[active]),
+        ),
+        patch("app.api.v1.endpoints.health.OllamaClient") as client_class,
+    ):
+        client_class.return_value.is_model_on_gpu = AsyncMock(return_value=True)
+        client_class.return_value.get_model_gpu_info = AsyncMock(
+            return_value={
+                "on_gpu": True,
+                "size_bytes": 6_000_000_000,
+                "vram_bytes": 6_000_000_000,
+                "gpu_percent": 100,
+            }
+        )
+        response = test_client.get("/api/v1/health/")
+    assert response.status_code == 200
+    active_info = response.json()["active_model"]
+    assert active_info["gpu"] is True
+    assert active_info["gpu_percent"] == 100
+    assert active_info["vram_bytes"] == 6_000_000_000
+    assert active_info["size_bytes"] == 6_000_000_000
 
 
 class _FakeHttpClient:

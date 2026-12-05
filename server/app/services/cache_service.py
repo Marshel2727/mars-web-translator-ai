@@ -84,6 +84,41 @@ class TranslationCacheService:
         row = await cursor.fetchone()
         return row[0] if row else None
 
+    async def get_batch(
+        self,
+        texts: list[str],
+        mode: str,
+        translation_profile: str = "",
+    ) -> dict[str, str]:
+        if not texts:
+            return {}
+
+        hash_to_texts: dict[str, list[str]] = {}
+        for t in texts:
+            text_hash = self._hash(t)
+            hash_to_texts.setdefault(text_hash, []).append(t)
+
+        hashes = list(hash_to_texts.keys())
+        results: dict[str, str] = {}
+        chunk_size = 900
+        conn = self._conn()
+        for start in range(0, len(hashes), chunk_size):
+            batch_hashes = hashes[start : start + chunk_size]
+            placeholders = ", ".join("?" for _ in batch_hashes)
+            query = (
+                "SELECT text_hash, translated_text FROM translation_cache "
+                "WHERE mode = ? AND translation_profile = ? "
+                f"AND text_hash IN ({placeholders})"
+            )
+            cursor = await conn.execute(
+                query, (mode, translation_profile, *batch_hashes)
+            )
+            rows = await cursor.fetchall()
+            for text_hash, translated_text in rows:
+                for original_text in hash_to_texts.get(text_hash, ()):
+                    results[original_text] = translated_text
+        return results
+
     async def set(
         self,
         text: str,

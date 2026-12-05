@@ -6,7 +6,7 @@ $Python = Join-Path $ServerDir "venv\Scripts\python.exe"
 $EnvFile = Join-Path $ServerDir ".env"
 $ActiveModelFile = Join-Path $ServerDir "app\data\active_model.json"
 $OllamaBaseUrl = "http://127.0.0.1:11434"
-$OllamaModel = "mars-translator-qwen3:latest"
+$OllamaModel = "mars-translator-gemma4:latest"
 $StartedOllama = $false
 $OllamaProcess = $null
 $ModelLoaded = $false
@@ -143,7 +143,13 @@ function Stop-OllamaModel {
 try {
     Write-Host "Checking Ollama..."
     if (-not (Test-OllamaReady)) {
-        Write-Host "Ollama is not running. Starting Ollama..."
+        if (-not $env:OLLAMA_FLASH_ATTENTION) {
+            $env:OLLAMA_FLASH_ATTENTION = "1"
+        }
+        if (-not $env:OLLAMA_KV_CACHE_TYPE) {
+            $env:OLLAMA_KV_CACHE_TYPE = "q8_0"
+        }
+        Write-Host "Ollama is not running. Starting Ollama (Flash Attention + KV Cache q8_0)..."
         $OllamaProcess = Start-Process -FilePath "ollama" -ArgumentList "serve" `
             -WindowStyle Hidden -PassThru
         $StartedOllama = $true

@@ -5,23 +5,29 @@
     const languageDetector = globalThis.MarsTranslator.languageDetector;
 
     const SYNTAX_HIGHLIGHT_PATTERN = /\b(hljs|highlight|prism|shiki|CodeMirror|monaco|code-block|syntax|token|language-)\b/i;
+    const PROSE_PARENT_TAGS = new Set([
+        "P", "LI", "TD", "TH", "DD", "DT", "BLOCKQUOTE",
+        "H1", "H2", "H3", "H4", "H5", "H6",
+    ]);
+    const INLINE_CHILD_TAGS = new Set([
+        "CODE", "A", "STRONG", "EM", "SPAN", "B", "I",
+    ]);
+    const ALPHA_WORD_PATTERN = /[a-zA-Z]{3,}/;
+    const PURE_NON_WORD_PATTERN = /^[\d\s\p{P}\p{S}]+$/u;
 
-    function isVisibleElement(element) {
-        const style = window.getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-
+    function isVisibleStyle(style) {
         return (
             style.display !== "none" &&
             style.visibility !== "hidden" &&
-            style.opacity !== "0" &&
-            rect.width > 0 &&
-            rect.height > 0
+            style.opacity !== "0"
         );
     }
 
-    function isElementInViewport(element) {
-        const rect = element.getBoundingClientRect();
+    function isRectVisible(rect) {
+        return rect.width > 0 && rect.height > 0;
+    }
 
+    function isRectInViewport(rect) {
         return (
             rect.bottom > 0 &&
             rect.right > 0 &&
@@ -30,15 +36,57 @@
         );
     }
 
-    function isGoodText(text) {
+    function isCodeLikeToken(cleanText) {
+        if (/\s/.test(cleanText)) return false;
+        if (/^-/.test(cleanText)) return true;
+        if (/[_\/\\]/.test(cleanText)) return true;
+        if (/[a-z][A-Z]/.test(cleanText)) return true;
+        if (/[a-zA-Z0-9]\.[a-zA-Z0-9]/.test(cleanText)) return true;
+        if (/[a-zA-Z0-9]:[a-zA-Z0-9]/.test(cleanText)) return true;
+        if (/[a-zA-Z0-9_]\(/.test(cleanText)) return true;
+        if (/^0x[0-9a-f]+$/i.test(cleanText)) return true;
+        if (/^\d+[a-zA-Z]+$/.test(cleanText)) return true;
+        if (/^[@#$~]|::|->|=>|[={}[\]<>`]/.test(cleanText)) return true;
+        return false;
+    }
+
+    function hasProseParentWithInlineChildren(parent) {
+        if (!parent) return false;
+        const tagName = String(parent.tagName || "").toUpperCase();
+        if (!PROSE_PARENT_TAGS.has(tagName)) return false;
+
+        const children = parent.children || (parent.childNodes
+            ? Array.from(parent.childNodes).filter((child) => child && child.nodeType === 1)
+            : null);
+        if (!children) return false;
+
+        for (let i = 0; i < children.length; i += 1) {
+            const childTag = String(children[i]?.tagName || "").toUpperCase();
+            if (INLINE_CHILD_TAGS.has(childTag)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    function isGoodText(text, parent = null) {
         if (!text) return false;
 
-        const cleanText = text.trim();
+        const cleanText = String(text).trim();
+        if (!cleanText) return false;
+        if (PURE_NON_WORD_PATTERN.test(cleanText)) return false;
+        if (isCodeLikeToken(cleanText)) return false;
 
-        if (cleanText.length < 10) return false;
-        if (/^[{}[\]();.,:<>/\\|`'"-]+$/.test(cleanText)) return false;
+        if (cleanText.length >= 10) return true;
 
-        return true;
+        if (cleanText.length >= 4 && ALPHA_WORD_PATTERN.test(cleanText)) {
+            if (/\s/.test(cleanText) || hasProseParentWithInlineChildren(parent)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     function hasSyntaxHighlightAncestor(element) {
@@ -55,33 +103,69 @@
         return false;
     }
 
-    function isTranslatableNode(node, options = {}, originalTextMap = new Map()) {
+    function computeParentScanState(parent) {
+        if (!document.body.contains(parent)) {
+            return { allowedParent: false, inViewport: false };
+        }
+        if (parent.closest(SKIP_SELECTOR)) {
+            return { allowedParent: false, inViewport: false };
+        }
+        if (hasSyntaxHighlightAncestor(parent)) {
+            return { allowedParent: false, inViewport: false };
+        }
+
+        const style = window.getComputedStyle(parent);
+        if (!isVisibleStyle(style)) {
+            return { allowedParent: false, inViewport: false };
+        }
+
+        const rect = parent.getBoundingClientRect();
+        if (!isRectVisible(rect)) {
+            return { allowedParent: false, inViewport: false };
+        }
+
+        return {
+            allowedParent: true,
+            inViewport: isRectInViewport(rect),
+        };
+    }
+
+    function isTranslatableNode(node, options = {}, originalTextMap = new Map(), scanCache = null) {
         const parent = node.parentElement;
         const text = node.nodeValue?.trim();
 
         if (languageDetector.isIndonesianPage()) return false;
         if (!parent) return false;
-        if (!document.body.contains(parent)) return false;
-        if (parent.closest(SKIP_SELECTOR)) return false;
-        if (hasSyntaxHighlightAncestor(parent)) return false;
         if (originalTextMap.has(node)) return false;
-        if (!isVisibleElement(parent)) return false;
-        if (options.visibleOnly && !isElementInViewport(parent)) return false;
-        if (!isGoodText(text)) return false;
+        if (!isGoodText(text, parent)) return false;
+
+        let parentState = scanCache ? scanCache.get(parent) : undefined;
+        if (!parentState) {
+            parentState = computeParentScanState(parent);
+            if (scanCache) {
+                scanCache.set(parent, parentState);
+            }
+        }
+
+        if (!parentState.allowedParent) return false;
+        if (options.visibleOnly && !parentState.inViewport) return false;
         if (languageDetector.shouldSkipTranslation(text)) return false;
 
         return true;
     }
 
     function collectTextNodes(options = {}, originalTextMap = new Map()) {
+        if (!document.body || languageDetector.isIndonesianPage()) return [];
+
         const nodes = [];
         const limit = options.limit ?? Infinity;
+        const scanCache = new WeakMap();
         const walker = document.createTreeWalker(
             document.body,
             NodeFilter.SHOW_TEXT,
             {
                 acceptNode(node) {
-                    if (!isTranslatableNode(node, options, originalTextMap)) {
+                    if (!isTranslatableNode(node, options, originalTextMap, scanCache)) {
                         return NodeFilter.FILTER_REJECT;
                     }
 
@@ -118,6 +202,7 @@
     globalThis.MarsTranslator.domScanner = {
         collectTextNodes,
         cleanupState,
+        isGoodText,
         isTranslatableNode,
     };
 })();
