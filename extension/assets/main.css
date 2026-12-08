@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: linear-gradient(155deg, #0d0a1a 0%, #15102c 55%, #0c1424 100%);
+    color: #e4e2f2;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@keyframes marsFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-mars-fade-in {
+  animation: marsFadeIn 0.25s ease-out;
+}
