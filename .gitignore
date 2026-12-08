@@ -60,3 +60,7 @@ build/
 # Codex/local agent metadata
 .agents/
 .codex/
+
+# WXT
+.wxt/
+.output/
