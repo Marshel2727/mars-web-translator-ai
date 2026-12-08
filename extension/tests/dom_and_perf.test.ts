@@ -1,0 +1,624 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  invalidateLocalToken,
+  invalidateSyncConfig,
+  requestBackend,
+  resetWorkerStateForTests,
+} from '~/lib/background/worker_logic';
+import { domScanner } from '~/lib/content/dom_scanner';
+import { createTextReplacer } from '~/lib/content/text_replacer';
+import {
+  createViewportTranslator,
+  type ContentTranslationState,
+  type ViewportTranslatorApi,
+} from '~/lib/content/viewport_translator';
+import { api, invalidateOptionsCache } from '~/utils/api';
+import { MAX_BATCH_SIZE, SETTINGS_STORAGE_KEY, TOKEN_STORAGE_KEY } from '~/utils/constants';
+import { detectLanguage, shouldSkipTranslation } from '~/utils/language_detector';
+import { DEFAULT_SETTINGS, parseDisabledHosts, PRESETS } from '~/utils/settings';
+import type { TranslateItem } from '~/utils/types';
+
+interface MockCounters {
+  closest: number;
+  getBoundingClientRect: number;
+}
+
+interface MockStyle {
+  display: string;
+  visibility: string;
+  opacity: string;
+}
+
+interface MockRect {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+  width: number;
+  height: number;
+}
+
+interface MockElement {
+  nodeType: 1;
+  tagName: string;
+  className: string;
+  dataset: Record<string, string>;
+  children: MockElement[];
+  parentElement: MockElement | null;
+  _style: MockStyle;
+  _rect: MockRect;
+  closest: (selector: string) => MockElement | null;
+  getBoundingClientRect: () => MockRect;
+  contains: (target: unknown) => boolean;
+}
+
+interface MockTextNode {
+  nodeType: 3;
+  nodeValue: string;
+  parentElement: MockElement | null;
+}
+
+function createMockElement({
+  tagName = 'DIV',
+  className = '',
+  dataset = {},
+  children = [],
+  parentElement = null,
+  style = { display: 'block', visibility: 'visible', opacity: '1' },
+  rect = { top: 10, left: 10, bottom: 30, right: 200, width: 190, height: 20 },
+  closestMatch = null,
+  counters = null,
+}: {
+  tagName?: string;
+  className?: string;
+  dataset?: Record<string, string>;
+  children?: MockElement[];
+  parentElement?: MockElement | null;
+  style?: MockStyle;
+  rect?: MockRect;
+  closestMatch?: ((selector: string) => MockElement | null) | MockElement | null;
+  counters?: MockCounters | null;
+} = {}): MockElement {
+  const element: MockElement = {
+    nodeType: 1,
+    tagName,
+    className,
+    dataset,
+    children,
+    parentElement,
+    _style: style,
+    _rect: rect,
+    closest(selector: string) {
+      if (counters) counters.closest += 1;
+      if (typeof closestMatch === 'function') return closestMatch(selector);
+      return closestMatch;
+    },
+    getBoundingClientRect() {
+      if (counters) counters.getBoundingClientRect += 1;
+      return this._rect;
+    },
+    contains(target: unknown) {
+      let current = target as MockElement | null;
+      while (current) {
+        if (current === this) return true;
+        current = current.parentElement;
+      }
+      return false;
+    },
+  };
+
+  for (const child of children) {
+    if (child && !child.parentElement) {
+      child.parentElement = element;
+    }
+  }
+
+  return element;
+}
+
+function createTextNode(nodeValue: string, parentElement: MockElement | null): Text {
+  const node: MockTextNode = {
+    nodeType: 3,
+    nodeValue,
+    parentElement,
+  };
+  return node as unknown as Text;
+}
+
+async function withDomEnvironment<T>(
+  {
+    lang = 'en',
+    textNodes = [],
+    getComputedStyleSpy,
+  }: {
+    lang?: string;
+    textNodes?: Text[];
+    getComputedStyleSpy?: (el: MockElement) => void;
+  },
+  fn: (ctx: { body: MockElement }) => Promise<T> | T,
+): Promise<T> {
+  const g = globalThis as Record<string, unknown>;
+  const prev = {
+    chrome: g.chrome,
+    browser: g.browser,
+    document: g.document,
+    window: g.window,
+    NodeFilter: g.NodeFilter,
+    fetch: g.fetch,
+  };
+
+  const body = createMockElement({ tagName: 'BODY' });
+  const nodeFilter = {
+    SHOW_TEXT: 4,
+    FILTER_ACCEPT: 1,
+    FILTER_REJECT: 2,
+  };
+
+  g.NodeFilter = nodeFilter;
+  g.window = {
+    innerHeight: 800,
+    innerWidth: 1200,
+    getComputedStyle(el: MockElement) {
+      if (getComputedStyleSpy) getComputedStyleSpy(el);
+      return el._style || { display: 'block', visibility: 'visible', opacity: '1' };
+    },
+  };
+  g.document = {
+    documentElement: { lang },
+    body,
+    createTreeWalker(
+      _root: unknown,
+      _whatToShow: unknown,
+      filter?: { acceptNode: (node: Node) => number },
+    ) {
+      let index = 0;
+      return {
+        nextNode() {
+          while (index < textNodes.length) {
+            const candidate = textNodes[index++];
+            if (
+              candidate &&
+              (!filter || filter.acceptNode(candidate) === nodeFilter.FILTER_ACCEPT)
+            ) {
+              return candidate;
+            }
+          }
+          return null;
+        },
+      };
+    },
+  };
+
+  try {
+    return await fn({ body });
+  } finally {
+    for (const [key, value] of Object.entries(prev)) {
+      if (value === undefined) {
+        delete g[key];
+      } else {
+        g[key] = value;
+      }
+    }
+  }
+}
+
+describe('DOM, language detection, perf caching, and settings', () => {
+  afterEach(() => {
+    invalidateOptionsCache();
+    resetWorkerStateForTests();
+  });
+
+  it('languageDetector strips URLs, inline code, and placeholders and detects technical ID/EN', () => {
+    const techId =
+      'Pastikan berkas konfigurasi di https://example.com/docs/setup/guide/index.html dan perintah `npm run build` serta {{CODE_0}} tersedia untuk pengguna.';
+    const idResult = detectLanguage(techId);
+    expect(idResult.language).toBe('id');
+    expect(shouldSkipTranslation(techId)).toBe(true);
+
+    const techEn =
+      'Before you configure `my_service` at https://example.com/api/v1/docs with {{CODE_0}}, each step should ensure these values will work without errors.';
+    const enResult = detectLanguage(techEn);
+    expect(enResult.language).toBe('en');
+    expect(shouldSkipTranslation(techEn)).toBe(false);
+
+    const onlyTechTokens = 'See https://example.com/a/b/c `fooBarBaz` {{CODE_12}}';
+    expect(detectLanguage(onlyTechTokens).language).toBe('unknown');
+  });
+
+  it('domScanner caches per-parent visibility and viewport checks within a scan', async () => {
+    const styleCalls: MockElement[] = [];
+    const counters: MockCounters = { closest: 0, getBoundingClientRect: 0 };
+    const textNodes: Text[] = [];
+
+    await withDomEnvironment(
+      {
+        textNodes,
+        getComputedStyleSpy: (el) => {
+          styleCalls.push(el);
+        },
+      },
+      ({ body }) => {
+        const paragraph = createMockElement({
+          tagName: 'P',
+          parentElement: body,
+          counters,
+        });
+        const hiddenCounters: MockCounters = { closest: 0, getBoundingClientRect: 0 };
+        const hiddenDiv = createMockElement({
+          tagName: 'DIV',
+          parentElement: body,
+          style: { display: 'none', visibility: 'visible', opacity: '1' },
+          counters: hiddenCounters,
+        });
+        const codeCounters: MockCounters = { closest: 0, getBoundingClientRect: 0 };
+        const codeBlock = createMockElement({
+          tagName: 'CODE',
+          parentElement: body,
+          closestMatch: () => createMockElement({ tagName: 'CODE' }),
+          counters: codeCounters,
+        });
+
+        const visibleSiblings = [
+          createTextNode('First sibling prose sentence.', paragraph),
+          createTextNode('Second sibling prose sentence.', paragraph),
+          createTextNode('Third sibling prose sentence.', paragraph),
+          createTextNode('Fourth sibling prose sentence.', paragraph),
+        ];
+        const hiddenSiblings = [
+          createTextNode('Hidden sibling text one.', hiddenDiv),
+          createTextNode('Hidden sibling text two.', hiddenDiv),
+        ];
+        const skippedSiblings = [
+          createTextNode('Skipped code prose one.', codeBlock),
+          createTextNode('Skipped code prose two.', codeBlock),
+        ];
+
+        textNodes.push(...visibleSiblings, ...hiddenSiblings, ...skippedSiblings);
+
+        const collected = domScanner.collectTextNodes({ visibleOnly: true }, new Map());
+
+        expect(collected).toHaveLength(4);
+        expect(collected).toEqual(visibleSiblings);
+        expect(styleCalls.filter((el) => el === paragraph)).toHaveLength(1);
+        expect(counters.getBoundingClientRect).toBe(1);
+        expect(counters.closest).toBe(1);
+
+        expect(styleCalls.filter((el) => el === hiddenDiv)).toHaveLength(1);
+        expect(hiddenCounters.getBoundingClientRect).toBe(0);
+        expect(hiddenCounters.closest).toBe(1);
+
+        expect(codeCounters.closest).toBe(1);
+        expect(styleCalls.filter((el) => el === codeBlock)).toHaveLength(0);
+
+        // Direct single-node call without scanCache remains backward compatible
+        expect(
+          domScanner.isTranslatableNode(visibleSiblings[0]!, { visibleOnly: true }, new Map()),
+        ).toBe(true);
+        expect(counters.getBoundingClientRect).toBe(2);
+        expect(counters.closest).toBe(2);
+      },
+    );
+  });
+
+  it('domScanner accepts short prose fragments and rejects code-like tokens', async () => {
+    await withDomEnvironment({}, ({ body }) => {
+      const inlineCodeChild = createMockElement({ tagName: 'CODE' });
+      const proseWithInline = createMockElement({
+        tagName: 'P',
+        parentElement: body,
+        children: [inlineCodeChild],
+      });
+      const headingWithSpan = createMockElement({
+        tagName: 'H2',
+        parentElement: body,
+        children: [createMockElement({ tagName: 'SPAN' })],
+      });
+      const plainParagraph = createMockElement({
+        tagName: 'P',
+        parentElement: body,
+      });
+      const plainButton = createMockElement({
+        tagName: 'BUTTON',
+        parentElement: body,
+      });
+      const plainDiv = createMockElement({
+        tagName: 'DIV',
+        parentElement: body,
+      });
+
+      for (const bad of [
+        '',
+        '   ',
+        '--- === ***',
+        '1234567890',
+        'camelCaseIdentifier',
+        'snake_case_identifier',
+        '--verbose-flag',
+        'v1.2.3',
+        '/path/to/file',
+        'src/content/dom_scanner.js',
+        'runTask()',
+      ]) {
+        expect(
+          domScanner.isTranslatableNode(createTextNode(bad, plainDiv), {}, new Map()),
+          `Expected token to be rejected: ${bad}`,
+        ).toBe(false);
+      }
+
+      // Accepted >= 10 char prose
+      expect(
+        domScanner.isTranslatableNode(createTextNode('Configuration', plainDiv), {}, new Map()),
+      ).toBe(true);
+
+      // Accepted 4 <= len < 10 with space and alphabetic word
+      expect(
+        domScanner.isTranslatableNode(createTextNode('See also', plainDiv), {}, new Map()),
+      ).toBe(true);
+
+      // Accepted 4 <= len < 10 inside prose element with inline child element
+      expect(
+        domScanner.isTranslatableNode(createTextNode('Call ', proseWithInline), {}, new Map()),
+      ).toBe(true);
+      expect(
+        domScanner.isTranslatableNode(createTextNode('Setup', headingWithSpan), {}, new Map()),
+      ).toBe(true);
+
+      // Rejected < 10 single words without spaces outside inline-child prose parents, or < 4 chars
+      expect(
+        domScanner.isTranslatableNode(createTextNode('Save', plainButton), {}, new Map()),
+      ).toBe(false);
+      expect(
+        domScanner.isTranslatableNode(createTextNode('Click', plainParagraph), {}, new Map()),
+      ).toBe(false);
+      expect(
+        domScanner.isTranslatableNode(createTextNode('For ', proseWithInline), {}, new Map()),
+      ).toBe(false);
+    });
+  });
+
+  it('viewportTranslator deduplicates identical trimmed text in translateNodeBatch', async () => {
+    const textNodes: Text[] = [];
+
+    await withDomEnvironment({ textNodes }, async ({ body }) => {
+      const container = createMockElement({ tagName: 'DIV', parentElement: body });
+      const node1 = createTextNode('Submit form', container);
+      const node2 = createTextNode('  Submit form  ', container);
+      const node3 = createTextNode('Cancel order', container);
+      const node4 = createTextNode('Submit form', container);
+      textNodes.push(node1, node2, node3, node4);
+
+      const state: ContentTranslationState = {
+        originalTextMap: new Map(),
+        translationCache: new Map(),
+        priorityQueue: [],
+        backgroundQueue: [],
+        queuedNodeSet: new Set(),
+        priorityNodeSet: new Set(),
+        backgroundNodeSet: new Set(),
+        autoTranslatePreference: true,
+        autoTranslateEnabled: true,
+        maxBatchSize: MAX_BATCH_SIZE,
+        activeModel: 'test-model',
+        translationProfile: 'profile-1',
+        optionsFingerprint: '',
+        cacheContext: {
+          translationProfile: 'profile-1',
+          model: 'test-model',
+          optionsFingerprint: '',
+        },
+        priorityTimer: null,
+        backgroundTimer: null,
+        isProcessingQueue: false,
+        isApplyingTranslations: false,
+        activePageToken: 1,
+      };
+
+      const textReplacer = createTextReplacer({
+        originalTextMap: state.originalTextMap,
+        translationCache: state.translationCache,
+        isTranslatableNode: (node, options = {}) =>
+          domScanner.isTranslatableNode(node, options, state.originalTextMap),
+        getApplyingState: () => state.isApplyingTranslations,
+        setApplyingState: (val) => {
+          state.isApplyingTranslations = val;
+        },
+        getCacheContext: () => state.cacheContext,
+      });
+
+      const apiCalls: TranslateItem[][] = [];
+      const mockApi: ViewportTranslatorApi = {
+        async translateBatch(items) {
+          apiCalls.push(items);
+          return {
+            model: 'test-model',
+            translation_profile: 'profile-1',
+            results: items.map((item) => ({
+              id: item.id,
+              translated_text:
+                item.text === 'Submit form' ? 'Kirim formulir' : 'Batalkan pesanan',
+            })),
+          };
+        },
+      };
+
+      const viewportTranslator = createViewportTranslator({
+        state,
+        domScanner,
+        textReplacer,
+        api: mockApi,
+      });
+
+      const response = await viewportTranslator.translateViewportNow();
+      expect(response.ok).toBe(true);
+      expect(apiCalls).toHaveLength(1);
+      expect(apiCalls[0]).toHaveLength(2);
+      expect(apiCalls[0]?.map((item) => item.text)).toEqual(['Submit form', 'Cancel order']);
+
+      expect(node1.nodeValue).toBe('Kirim formulir');
+      expect(node2.nodeValue).toBe('  Kirim formulir  ');
+      expect(node3.nodeValue).toBe('Batalkan pesanan');
+      expect(node4.nodeValue).toBe('Kirim formulir');
+    });
+  });
+
+  it('api and worker_logic cache storage reads when onChanged exists and invalidate cleanly', async () => {
+    await withDomEnvironment({}, async () => {
+      invalidateOptionsCache();
+      resetWorkerStateForTests();
+
+      const g = globalThis as Record<string, unknown>;
+      type StorageListener = (
+        changes: Record<string, { newValue?: unknown }>,
+        areaName: string,
+      ) => void;
+
+      const listeners: StorageListener[] = [];
+      let syncReads = 0;
+      let currentSettings = { numCtx: 1024, apiBaseUrl: 'http://127.0.0.1:8000' };
+      const sendCalls: Array<{ payload?: { options?: { num_ctx?: number } } }> = [];
+
+      const syncRef1 = {
+        get: async () => {
+          syncReads += 1;
+          return { [SETTINGS_STORAGE_KEY]: { ...currentSettings } };
+        },
+      };
+      const onChanged = {
+        addListener(fn: StorageListener) {
+          listeners.push(fn);
+        },
+      };
+
+      const mockChrome: Record<string, unknown> = {
+        runtime: {
+          sendMessage: async (msg: { payload?: { options?: { num_ctx?: number } } }) => {
+            sendCalls.push(msg);
+            return { ok: true, data: { results: [] } };
+          },
+        },
+        storage: {
+          sync: syncRef1,
+          onChanged,
+        },
+      };
+      g.chrome = mockChrome;
+
+      await api.translateBatch([{ id: '1', text: 'First' }]);
+      await api.translateBatch([{ id: '2', text: 'Second' }]);
+      expect(syncReads).toBe(1);
+      expect(sendCalls[0]?.payload?.options?.num_ctx).toBe(1024);
+      expect(sendCalls[1]?.payload?.options?.num_ctx).toBe(1024);
+
+      // Fire storage.onChanged to invalidate cache
+      currentSettings = { numCtx: 2048, apiBaseUrl: 'http://127.0.0.1:8000' };
+      listeners.forEach((fn) =>
+        fn({ [SETTINGS_STORAGE_KEY]: { newValue: currentSettings } }, 'sync'),
+      );
+
+      await api.translateBatch([{ id: '3', text: 'Third' }]);
+      expect(syncReads).toBe(2);
+      expect(sendCalls[2]?.payload?.options?.num_ctx).toBe(2048);
+
+      // Replace chrome.storage.sync reference directly
+      let sync2Reads = 0;
+      (mockChrome.storage as Record<string, unknown>).sync = {
+        get: async () => {
+          sync2Reads += 1;
+          return { [SETTINGS_STORAGE_KEY]: { numCtx: 4096 } };
+        },
+      };
+      await api.translateBatch([{ id: '4', text: 'Fourth' }]);
+      expect(sync2Reads).toBe(1);
+      expect(sendCalls[3]?.payload?.options?.num_ctx).toBe(4096);
+
+      // Remove onChanged -> caching must stay disabled
+      let uncachedReads = 0;
+      g.chrome = {
+        runtime: mockChrome.runtime,
+        storage: {
+          sync: {
+            get: async () => {
+              uncachedReads += 1;
+              return { [SETTINGS_STORAGE_KEY]: { numCtx: uncachedReads * 100 } };
+            },
+          },
+        },
+      };
+      await api.translateBatch([{ id: '5', text: 'Fifth' }]);
+      await api.translateBatch([{ id: '6', text: 'Sixth' }]);
+      expect(uncachedReads).toBe(2);
+      expect(sendCalls[4]?.payload?.options?.num_ctx).toBe(100);
+      expect(sendCalls[5]?.payload?.options?.num_ctx).toBe(200);
+
+      // Verify worker_logic caching with onChanged + selective invalidation
+      resetWorkerStateForTests();
+      const swListeners: StorageListener[] = [];
+      let swSyncReads = 0;
+      let swLocalReads = 0;
+      let swBaseUrl = 'http://127.0.0.1:8000';
+      const swToken = 'abcdefghijklmnopqrstuvwxyz-0123456789-token';
+
+      g.chrome = {
+        storage: {
+          sync: {
+            get: async () => {
+              swSyncReads += 1;
+              return { [SETTINGS_STORAGE_KEY]: { apiBaseUrl: swBaseUrl } };
+            },
+          },
+          local: {
+            get: async () => {
+              swLocalReads += 1;
+              return { [TOKEN_STORAGE_KEY]: swToken };
+            },
+          },
+          onChanged: {
+            addListener(fn: StorageListener) {
+              swListeners.push(fn);
+            },
+          },
+        },
+      };
+
+      const fetchedUrls: string[] = [];
+      g.fetch = async (url: RequestInfo | URL) => {
+        fetchedUrls.push(String(url));
+        return { ok: true, status: 200, json: async () => ({ status: 'ok' }) } as Response;
+      };
+
+      await requestBackend('health');
+      await requestBackend('health');
+      expect(swSyncReads).toBe(1);
+      expect(swLocalReads).toBe(1);
+
+      // Invalidate only sync
+      swBaseUrl = 'http://localhost:9000';
+      swListeners.forEach((fn) =>
+        fn({ [SETTINGS_STORAGE_KEY]: { newValue: { apiBaseUrl: swBaseUrl } } }, 'sync'),
+      );
+      await requestBackend('health');
+      expect(swSyncReads).toBe(2);
+      expect(swLocalReads).toBe(1);
+      expect(fetchedUrls[2]).toBe('http://localhost:9000/api/v1/health/');
+
+      // Also verify direct invalidation helpers work cleanly
+      invalidateSyncConfig();
+      invalidateLocalToken();
+    });
+  });
+
+  it('options presets and disabledHosts parser prevent batch truncation and normalize host rules', () => {
+    expect(DEFAULT_SETTINGS.numCtx).toBe(4096);
+    expect(DEFAULT_SETTINGS.numPredict).toBeGreaterThanOrEqual(1024);
+    expect(PRESETS.subtitle.numPredict).toBeGreaterThanOrEqual(512);
+    expect(PRESETS.balanced.numPredict).toBeGreaterThanOrEqual(1024);
+    expect(PRESETS.quality.numPredict).toBeGreaterThanOrEqual(2048);
+    expect(PRESETS.balanced.numCtx).toBeLessThanOrEqual(4096);
+    expect(PRESETS.quality.numCtx).toBeLessThanOrEqual(4096);
+
+    const parsed = parseDisabledHosts(
+      'https://docs.github.com/en/actions\nGITHUB.COM\nlocalhost:3000, docs.github.com\n',
+    );
+    expect(parsed).toEqual(['docs.github.com', 'github.com', 'localhost']);
+  });
+});

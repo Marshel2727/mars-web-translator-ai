@@ -1,0 +1,98 @@
+import type { BackendOperationName, BlockedPathRule } from './types';
+
+export const DEFAULT_API_BASE = 'http://127.0.0.1:8000';
+export const API_BASE_URL = DEFAULT_API_BASE;
+
+export const SETTINGS_STORAGE_KEY = 'marsTranslatorSettings';
+export const TOKEN_STORAGE_KEY = 'marsApiToken';
+export const CACHE_STORAGE_KEY = 'marsTranslationCacheV2';
+export const LEGACY_CACHE_STORAGE_KEY = 'marsTranslationCacheV1';
+
+export const REQUEST_MESSAGE = 'MARS_BACKEND_REQUEST';
+export const BADGE_MESSAGE = 'MARS_UPDATE_BADGE';
+
+export interface BackendOperationSpec {
+  readonly method: 'GET' | 'POST' | 'DELETE';
+  readonly path: string;
+  readonly timeoutMs: number;
+}
+
+export const OPERATIONS: Readonly<Record<BackendOperationName, BackendOperationSpec>> = Object.freeze({
+  translate: { method: 'POST', path: '/api/v1/translate/batch', timeoutMs: 135000 },
+  health: { method: 'GET', path: '/api/v1/health/', timeoutMs: 8000 },
+  models: { method: 'GET', path: '/api/v1/models/', timeoutMs: 10000 },
+  activateModel: { method: 'POST', path: '/api/v1/models/active', timeoutMs: 120000 },
+  cacheStats: { method: 'GET', path: '/api/v1/cache/stats', timeoutMs: 8000 },
+  clearServerCache: { method: 'DELETE', path: '/api/v1/cache/clear', timeoutMs: 10000 },
+});
+
+export const SKIP_SELECTOR = [
+  'script',
+  'style',
+  'noscript',
+  'code',
+  'pre',
+  'kbd',
+  'samp',
+  'textarea',
+  'input',
+  'select',
+  'option',
+  'svg',
+  '.highlight',
+  '.hljs',
+  '.prism-code',
+  '.shiki',
+  '.code-block',
+  '.CodeMirror',
+  '.monaco-editor',
+  '[data-language]',
+  '[data-lang]',
+  '.token',
+  '.language-markup',
+  '.language-javascript',
+  '.language-python',
+  '.language-typescript',
+  '.language-css',
+  '.language-html',
+  '.language-json',
+  '.language-bash',
+  '.language-shell',
+  '.language-yaml',
+  '.language-xml',
+].join(', ');
+
+export const BLOCKED_HOSTS: readonly string[] = [
+  'chat.openai.com',
+  'chatgpt.com',
+  'claude.ai',
+  'gemini.google.com',
+  'bard.google.com',
+  'aistudio.google.com',
+  'copilot.microsoft.com',
+  'perplexity.ai',
+  'poe.com',
+  'you.com',
+  'phind.com',
+  'grok.com',
+  'x.ai',
+  'character.ai',
+  'meta.ai',
+  'notebooklm.google.com',
+];
+
+export const BLOCKED_PATHS: readonly BlockedPathRule[] = [
+  {
+    host: 'huggingface.co',
+    pathPrefix: '/chat',
+  },
+];
+
+export const MAX_BATCH_SIZE = 20;
+export const MAX_PRIORITY_NODES_PER_SCAN = 40;
+export const MAX_BACKGROUND_NODES_PER_SCAN = 500;
+export const PRIORITY_TRANSLATE_DELAY_MS = 250;
+export const BACKGROUND_TRANSLATE_DELAY_MS = 1500;
+export const BACKGROUND_BATCH_PAUSE_MS = 250;
+export const MAX_PERSISTENT_CACHE_ITEMS = 3000;
+export const CACHE_SAVE_DELAY_MS = 700;
