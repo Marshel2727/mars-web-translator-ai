@@ -3,6 +3,7 @@ const SETTINGS_KEY = "marsTranslatorSettings";
 const TOKEN_KEY = "marsApiToken";
 const LEGACY_CACHE_KEY = "marsTranslationCacheV1";
 const REQUEST_MESSAGE = "MARS_BACKEND_REQUEST";
+const BADGE_MESSAGE = "MARS_UPDATE_BADGE";
 
 const OPERATIONS = Object.freeze({
     translate: { method: "POST", path: "/api/v1/translate/batch", timeoutMs: 135000 },
@@ -205,6 +206,32 @@ function serializeError(error) {
     };
 }
 
+function callBadgeMethod(action, methodName, payload) {
+    if (typeof action?.[methodName] !== "function") return;
+    try {
+        Promise.resolve(action[methodName](payload)).catch(() => {});
+    } catch {
+        // Abaikan error jika tab sudah ditutup.
+    }
+}
+
+function updateTabBadge(tabId, badgeState) {
+    const action = globalThis.chrome?.action;
+    if (!action?.setBadgeText || tabId == null) return;
+
+    if (badgeState === "active") {
+        callBadgeMethod(action, "setBadgeText", { tabId, text: "ON" });
+        callBadgeMethod(action, "setBadgeBackgroundColor", { tabId, color: "#10b981" });
+        callBadgeMethod(action, "setBadgeTextColor", { tabId, color: "#ffffff" });
+    } else if (badgeState === "paused") {
+        callBadgeMethod(action, "setBadgeText", { tabId, text: "OFF" });
+        callBadgeMethod(action, "setBadgeBackgroundColor", { tabId, color: "#64748b" });
+        callBadgeMethod(action, "setBadgeTextColor", { tabId, color: "#ffffff" });
+    } else {
+        callBadgeMethod(action, "setBadgeText", { tabId, text: "" });
+    }
+}
+
 async function initializeExtension() {
     await chrome.storage.local.remove(LEGACY_CACHE_KEY);
     await chrome.contextMenus.removeAll();
@@ -227,7 +254,11 @@ if (globalThis.chrome?.runtime) {
         initializeExtension().catch((error) => console.error("Mars init error:", error));
     });
 
-    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+        if (message?.type === BADGE_MESSAGE) {
+            updateTabBadge(sender?.tab?.id, message.state);
+            return false;
+        }
         if (message?.type !== REQUEST_MESSAGE) return false;
         requestBackend(message.operation, message.payload)
             .then((data) => sendResponse({ ok: true, data }))
@@ -273,5 +304,6 @@ if (typeof module !== "undefined" && module.exports) {
         normalizeApiBase,
         requestBackend,
         serializeError,
+        updateTabBadge,
     };
 }

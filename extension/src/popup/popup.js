@@ -1,6 +1,9 @@
+const resultSection = document.getElementById("resultSection");
 const resultEl = document.getElementById("result");
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
+const gpuPill = document.getElementById("gpuPill");
+const autoTranslateToggle = document.getElementById("autoTranslateToggle");
 const cacheCountEl = document.getElementById("cacheCount");
 const serverCacheCountEl = document.getElementById("serverCacheCount");
 const translateBtn = document.getElementById("translateVisibleBtn");
@@ -13,6 +16,7 @@ const restoreSubtitleBtn = document.getElementById("restoreSubtitleBtn");
 const testApiBtn = document.getElementById("testApiBtn");
 const openOptionsLink = document.getElementById("openOptionsLink");
 const videoInfoSection = document.getElementById("videoInfoSection");
+const modelSelect = document.getElementById("modelSelect");
 
 const viPlatform = document.getElementById("viPlatform");
 const viVideoCount = document.getElementById("viVideoCount");
@@ -26,6 +30,41 @@ const viTracks = document.getElementById("viTracks");
 const SETTINGS_KEY = "marsTranslatorSettings";
 const CACHE_KEY = "marsTranslationCacheV2";
 const api = globalThis.MarsTranslator.api;
+
+const PAUSE_SVG = `
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="6" y="4" width="4" height="16" rx="1" />
+    <rect x="14" y="4" width="4" height="16" rx="1" />
+  </svg>
+`;
+
+const PLAY_SVG = `
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="6 3 20 12 6 21 6 3" />
+  </svg>
+`;
+
+function showResult(message, tone = "info") {
+  resultSection.style.display = "block";
+  resultEl.textContent = message;
+  resultEl.className = "result-box";
+  if (tone === "success") {
+    resultEl.classList.add("result-success");
+  } else if (tone === "error") {
+    resultEl.classList.add("result-error");
+  }
+}
+
+function formatVram(vramBytes) {
+  if (typeof vramBytes !== "number" || !Number.isFinite(vramBytes) || vramBytes <= 0) {
+    return null;
+  }
+  const gb = vramBytes / (1024 ** 3);
+  if (gb >= 1) {
+    return `${gb.toFixed(1).replace(".", ",")} GB`;
+  }
+  return `${Math.round(vramBytes / (1024 ** 2))} MB`;
+}
 
 function describeApiError(error) {
   const messages = {
@@ -47,25 +86,68 @@ async function getActiveTab() {
   return tab || null;
 }
 
+// ===== Auto-Translate Toggle =====
+async function loadAutoTranslateToggle() {
+  try {
+    const data = await chrome.storage.sync.get(SETTINGS_KEY);
+    const settings = data[SETTINGS_KEY] || {};
+    autoTranslateToggle.checked = settings.autoTranslate !== false;
+  } catch {
+    autoTranslateToggle.checked = true;
+  }
+}
+
+autoTranslateToggle.addEventListener("change", async () => {
+  const enabled = autoTranslateToggle.checked;
+  autoTranslateToggle.disabled = true;
+  try {
+    const data = await chrome.storage.sync.get(SETTINGS_KEY);
+    const currentSettings = data[SETTINGS_KEY] || {};
+    currentSettings.autoTranslate = enabled;
+    await chrome.storage.sync.set({ [SETTINGS_KEY]: currentSettings });
+    showResult(
+      enabled ? "Terjemahan otomatis diaktifkan." : "Terjemahan otomatis dimatikan.",
+      "success",
+    );
+  } catch (error) {
+    autoTranslateToggle.checked = !enabled;
+    showResult(`Gagal menyimpan pengaturan otomatis: ${error.message}`, "error");
+  } finally {
+    autoTranslateToggle.disabled = false;
+  }
+});
+
 // ===== Health Check =====
 async function checkServerHealth() {
   try {
     const health = await api.getHealth();
     const gpuPercent = health.active_model?.gpu_percent;
+    const vramText = formatVram(health.active_model?.vram_bytes);
+
     if (health.status === "ok") {
-      if (typeof gpuPercent === "number" && gpuPercent > 0 && gpuPercent < 100) {
-        statusDot.className = "status-dot warning";
-        statusText.textContent = `Server siap (${gpuPercent}% GPU — sebagian CPU)`;
+      const hasGpuPercent = typeof gpuPercent === "number" && Number.isFinite(gpuPercent);
+      const isPartialGpu = hasGpuPercent && gpuPercent < 100;
+
+      statusDot.className = isPartialGpu ? "status-dot warning" : "status-dot online";
+      statusText.textContent = isPartialGpu
+        ? gpuPercent > 0
+          ? "Server aktif (sebagian CPU)"
+          : "Server aktif (tanpa GPU)"
+        : "Server & GPU siap";
+
+      const pillParts = [];
+      if (vramText) pillParts.push(vramText);
+      if (hasGpuPercent) pillParts.push(`${gpuPercent}% GPU`);
+
+      if (pillParts.length > 0) {
+        gpuPill.textContent = pillParts.join(" · ");
+        gpuPill.className = `gpu-pill ${isPartialGpu ? "gpu-pill--warning" : "gpu-pill--online"}`;
+        gpuPill.style.display = "inline-flex";
       } else {
-        statusDot.className = "status-dot online";
-        statusText.textContent =
-          typeof gpuPercent === "number"
-            ? `Server & GPU siap (${gpuPercent}% GPU)`
-            : "Server dan GPU siap";
+        gpuPill.style.display = "none";
       }
     } else {
-      statusDot.className = "status-dot offline";
-      statusText.textContent = "Server degraded";
+      setOffline("Server terdegradasi");
     }
   } catch (error) {
     setOffline(describeApiError(error));
@@ -75,6 +157,7 @@ async function checkServerHealth() {
 function setOffline(message = "Server tidak terhubung") {
   statusDot.className = "status-dot offline";
   statusText.textContent = message;
+  gpuPill.style.display = "none";
 }
 
 // ===== Stats =====
@@ -95,10 +178,16 @@ async function loadStats() {
   }
 }
 
+function syncSecondaryGridSpan() {
+  const siteVisible = toggleSiteBtn.style.display !== "none";
+  const restoreSubVisible = restoreSubtitleBtn.style.display !== "none";
+  toggleSiteBtn.classList.toggle("btn-card--span2", siteVisible && !restoreSubVisible);
+}
+
 function displayVideoInfo(response) {
   videoInfoSection.style.display = "block";
   viPlatform.textContent = response.platform || "—";
-  viVideoCount.textContent = response.videoCount != null ? response.videoCount + " <video>" : "—";
+  viVideoCount.textContent = response.videoCount != null ? `${response.videoCount} video` : "—";
 
   if (response.detected) {
     viSubtitleDetected.textContent = "Terdeteksi";
@@ -111,7 +200,12 @@ function displayVideoInfo(response) {
   viFormat.textContent = response.subtitleFormat || (response.subtitleDetected ? response.type : "—");
   viLoadMethod.textContent = response.subtitleLoadMethod || "—";
 
-  const statusMap = { idle: "Menganggur", translating: "Menerjemahkan...", done: "Selesai", error: "Gagal" };
+  const statusMap = {
+    idle: "Siap",
+    translating: "Menerjemahkan...",
+    done: "Selesai",
+    error: "Gagal",
+  };
   viStatus.textContent = statusMap[response.subtitleStatus] || response.subtitleStatus || "—";
 
   if (response.tracks && response.tracks.length > 0) {
@@ -121,28 +215,29 @@ function displayVideoInfo(response) {
     viTracksRow.style.display = "none";
   }
 
-  if (response.detected) {
-    restoreSubtitleBtn.style.display = "flex";
-  } else {
-    restoreSubtitleBtn.style.display = "none";
-  }
+  restoreSubtitleBtn.style.display = response.detected ? "flex" : "none";
+  syncSecondaryGridSpan();
 }
 
 // ===== Translate Visible =====
 translateBtn.addEventListener("click", async () => {
   translateBtn.classList.add("loading");
-  resultEl.textContent = "Menerjemahkan teks yang terlihat...";
+  showResult("Menerjemahkan teks yang terlihat...");
 
   try {
     const tab = await getActiveTab();
     if (!tab) {
-      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      showResult("Tidak ada tab aktif.", "error");
       return;
     }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "TRANSLATE_VISIBLE_TEXT" });
-    resultEl.textContent = response.message || response.error || JSON.stringify(response, null, 2);
+    if (response?.error) {
+      showResult(response.error, "error");
+    } else {
+      showResult(response?.message || "Halaman berhasil diterjemahkan.", "success");
+    }
   } catch (error) {
-    resultEl.textContent = "Error: " + error.message + "\n\nCoba reload halaman web lalu klik lagi.";
+    showResult(`Gagal: ${error.message}\nMuat ulang halaman web lalu coba lagi.`, "error");
   } finally {
     translateBtn.classList.remove("loading");
     loadStats();
@@ -152,25 +247,24 @@ translateBtn.addEventListener("click", async () => {
 // ===== Check Subtitle =====
 checkSubtitleBtn.addEventListener("click", async () => {
   checkSubtitleBtn.classList.add("loading");
-  resultEl.textContent = "Memeriksa subtitle...";
+  showResult("Memeriksa subtitle video...");
 
   try {
     const tab = await getActiveTab();
     if (!tab) {
-      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      showResult("Tidak ada tab aktif.", "error");
       return;
     }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "CHECK_SUBTITLE_STATUS" });
-
     displayVideoInfo(response || {});
 
     if (response && response.detected) {
-      resultEl.textContent = `Subtitle ditemukan! Format: ${response.subtitleFormat || response.type}`;
+      showResult(`Subtitle ditemukan (${response.subtitleFormat || response.type}).`, "success");
     } else {
-      resultEl.textContent = "Tidak ada subtitle terdeteksi di halaman ini.";
+      showResult("Tidak ada subtitle terdeteksi di halaman ini.");
     }
   } catch (error) {
-    resultEl.textContent = "Error: " + error.message + "\n\nCoba reload halaman web lalu klik lagi.";
+    showResult(`Gagal: ${error.message}\nMuat ulang halaman web lalu coba lagi.`, "error");
   } finally {
     checkSubtitleBtn.classList.remove("loading");
   }
@@ -179,18 +273,22 @@ checkSubtitleBtn.addEventListener("click", async () => {
 // ===== Restore =====
 restoreBtn.addEventListener("click", async () => {
   restoreBtn.classList.add("loading");
-  resultEl.textContent = "Mengembalikan teks asli...";
+  showResult("Mengembalikan teks asli...");
 
   try {
     const tab = await getActiveTab();
     if (!tab) {
-      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      showResult("Tidak ada tab aktif.", "error");
       return;
     }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "RESTORE_ORIGINAL_TEXT" });
-    resultEl.textContent = response.message || response.error || JSON.stringify(response, null, 2);
+    if (response?.error) {
+      showResult(response.error, "error");
+    } else {
+      showResult(response?.message || "Teks asli halaman dipulihkan.", "success");
+    }
   } catch (error) {
-    resultEl.textContent = "Error: " + error.message + "\n\nCoba reload halaman web lalu klik lagi.";
+    showResult(`Gagal: ${error.message}\nMuat ulang halaman web lalu coba lagi.`, "error");
   } finally {
     restoreBtn.classList.remove("loading");
   }
@@ -199,24 +297,25 @@ restoreBtn.addEventListener("click", async () => {
 // ===== Restore Subtitle =====
 restoreSubtitleBtn.addEventListener("click", async () => {
   restoreSubtitleBtn.classList.add("loading");
-  resultEl.textContent = "Mengembalikan subtitle asli...";
+  showResult("Mengembalikan subtitle asli...");
 
   try {
     const tab = await getActiveTab();
     if (!tab) {
-      resultEl.textContent = "Error: Tidak ada tab aktif.";
+      showResult("Tidak ada tab aktif.", "error");
       return;
     }
     const response = await chrome.tabs.sendMessage(tab.id, { type: "RESTORE_SUBTITLE" });
     if (response && response.ok) {
-      resultEl.textContent = "Subtitle asli dipulihkan. Refresh halaman jika masih tampak terjemahan.";
+      showResult("Subtitle asli dipulihkan. Muat ulang halaman jika masih tampak terjemahan.", "success");
     } else {
-      resultEl.textContent = "Gagal restore subtitle: " + (response?.error || "unknown");
+      showResult(`Gagal memulihkan subtitle: ${response?.error || "tidak diketahui"}`, "error");
     }
     restoreSubtitleBtn.style.display = "none";
     videoInfoSection.style.display = "none";
+    syncSecondaryGridSpan();
   } catch (error) {
-    resultEl.textContent = "Error: " + error.message + "\n\nCoba reload halaman web lalu klik lagi.";
+    showResult(`Gagal: ${error.message}\nMuat ulang halaman web lalu coba lagi.`, "error");
   } finally {
     restoreSubtitleBtn.classList.remove("loading");
   }
@@ -225,22 +324,27 @@ restoreSubtitleBtn.addEventListener("click", async () => {
 // ===== Test API =====
 testApiBtn.addEventListener("click", async () => {
   testApiBtn.classList.add("loading");
-  resultEl.textContent = "Mengirim request ke FastAPI...";
+  showResult("Menguji koneksi ke FastAPI & Ollama...");
+  const startedAt = Date.now();
 
   try {
     const data = await api.translateBatch([
       { id: "1", text: "FastAPI is a modern web framework for building APIs with Python." },
     ]);
-    resultEl.textContent = JSON.stringify(data, null, 2);
+    const elapsedMs = Date.now() - startedAt;
+    const translated = data?.results?.[0]?.translated_text;
+    if (translated) {
+      showResult(`Tes API berhasil (${elapsedMs} ms)\n"${translated}"`, "success");
+    } else {
+      showResult(`Tes API selesai (${elapsedMs} ms), namun hasil kosong.`, "info");
+    }
   } catch (error) {
-    resultEl.textContent = "Error: " + describeApiError(error);
+    showResult(`Tes API gagal: ${describeApiError(error)}`, "error");
   } finally {
     testApiBtn.classList.remove("loading");
     loadStats();
   }
 });
-
-const modelSelect = document.getElementById("modelSelect");
 
 // ===== Models =====
 async function loadModels() {
@@ -269,11 +373,11 @@ modelSelect.addEventListener("change", async () => {
   if (!selectedModel) return;
 
   modelSelect.disabled = true;
-  resultEl.textContent = `Mengubah model aktif ke "${selectedModel}"...`;
+  showResult(`Mengubah model aktif ke "${selectedModel}"...`);
 
   try {
     const data = await api.setActiveModel(selectedModel);
-    resultEl.textContent = `Model aktif berhasil diubah ke: ${data.active_model} ✓`;
+    showResult(`Model aktif diubah ke ${data.active_model}.`, "success");
 
     const settingsData = await chrome.storage.sync.get(SETTINGS_KEY);
     const currentSettings = settingsData[SETTINGS_KEY] || {};
@@ -294,7 +398,7 @@ modelSelect.addEventListener("change", async () => {
 
     checkServerHealth();
   } catch (error) {
-    resultEl.textContent = `Gagal mengubah model: ${describeApiError(error)}`;
+    showResult(`Gagal mengubah model: ${describeApiError(error)}`, "error");
   } finally {
     modelSelect.disabled = false;
   }
@@ -316,16 +420,21 @@ function isHostMatched(hostname, disabledHosts = []) {
 function renderSiteToggle() {
   if (!activeTabHost) {
     toggleSiteBtn.style.display = "none";
+    syncSecondaryGridSpan();
     return;
   }
   toggleSiteBtn.style.display = "flex";
+  toggleSiteBtn.classList.toggle("is-paused", isSitePaused);
   if (isSitePaused) {
-    toggleSiteIcon.textContent = "▶️";
-    toggleSiteLabel.textContent = `Aktifkan di ${activeTabHost}`;
+    toggleSiteIcon.innerHTML = PLAY_SVG;
+    toggleSiteLabel.textContent = "Aktifkan Situs";
+    toggleSiteBtn.title = `Aktifkan kembali di ${activeTabHost}`;
   } else {
-    toggleSiteIcon.textContent = "⏸️";
-    toggleSiteLabel.textContent = `Jeda di ${activeTabHost}`;
+    toggleSiteIcon.innerHTML = PAUSE_SVG;
+    toggleSiteLabel.textContent = "Jeda Situs";
+    toggleSiteBtn.title = `Jeda terjemahan di ${activeTabHost}`;
   }
+  syncSecondaryGridSpan();
 }
 
 async function initSiteToggle() {
@@ -362,11 +471,11 @@ toggleSiteBtn.addEventListener("click", async () => {
         (rule) => !(activeTabHost === rule || activeTabHost.endsWith(`.${rule}`))
       );
       isSitePaused = false;
-      resultEl.textContent = `Auto-translate diaktifkan kembali untuk ${activeTabHost}`;
+      showResult(`Terjemahan otomatis diaktifkan kembali untuk ${activeTabHost}.`, "success");
     } else {
       updatedList = currentList.includes(activeTabHost) ? currentList : [...currentList, activeTabHost];
       isSitePaused = true;
-      resultEl.textContent = `Auto-translate dijeda untuk ${activeTabHost}`;
+      showResult(`Terjemahan otomatis dijeda untuk ${activeTabHost}.`, "info");
     }
 
     currentSettings.disabledHosts = updatedList;
@@ -394,6 +503,7 @@ openOptionsLink.addEventListener("click", (e) => {
 
 // ===== Init =====
 (async () => {
+  loadAutoTranslateToggle();
   checkServerHealth();
   loadStats();
   loadModels();

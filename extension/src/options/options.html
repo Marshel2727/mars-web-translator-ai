@@ -8,17 +8,29 @@
 <body>
   <div class="options-container">
     <div class="options-header">
-      <span class="logo-icon">🪐</span>
+      <span class="logo-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="7"></circle>
+          <ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-24 12 12)"></ellipse>
+        </svg>
+      </span>
       <div>
         <h1>Mars Translator — Pengaturan</h1>
-        <p class="header-subtitle">Konfigurasikan model, performa, dan cache terjemahan</p>
+        <p class="header-subtitle">Konfigurasikan koneksi server, model, performa, dan cache terjemahan</p>
       </div>
     </div>
 
     <!-- === Koneksi Server === -->
     <div class="options-card">
       <div class="card-title-row">
-        <span class="card-icon">🔌</span>
+        <span class="card-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="8" rx="2"></rect>
+            <rect x="2" y="13" width="20" height="8" rx="2"></rect>
+            <line x1="6" y1="7" x2="6.01" y2="7"></line>
+            <line x1="6" y1="17" x2="6.01" y2="17"></line>
+          </svg>
+        </span>
         <h2>Koneksi Server</h2>
       </div>
       <div class="form-group">
@@ -28,18 +40,60 @@
       </div>
       <div class="form-group">
         <label for="apiToken">Token API</label>
-        <input type="password" id="apiToken" autocomplete="new-password" placeholder="Masukkan MARS_API_TOKEN" />
+        <div class="input-with-action">
+          <input type="password" id="apiToken" autocomplete="new-password" placeholder="Masukkan MARS_API_TOKEN" />
+          <button
+            type="button"
+            id="toggleTokenVisibilityBtn"
+            class="btn-icon-toggle"
+            aria-label="Tampilkan token"
+            aria-pressed="false"
+            title="Tampilkan token"
+          >
+            <svg class="icon-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <svg class="icon-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+              <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+              <line x1="1" y1="1" x2="23" y2="23"></line>
+            </svg>
+          </button>
+        </div>
         <span class="form-hint">Disimpan hanya di perangkat ini melalui chrome.storage.local dan tidak disinkronkan.</span>
       </div>
       <div class="button-group">
-        <button id="clearTokenBtn" class="btn btn-warning">Hapus Token Tersimpan</button>
+        <button type="button" id="testConnectionBtn" class="btn btn-secondary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>Tes Koneksi Server</span>
+        </button>
+        <button type="button" id="clearTokenBtn" class="btn btn-warning">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+          </svg>
+          <span>Hapus Token Tersimpan</span>
+        </button>
       </div>
+      <div id="connectionStatus" class="connection-status" hidden aria-live="polite"></div>
     </div>
 
     <!-- === Terjemahan === -->
     <div class="options-card">
       <div class="card-title-row">
-        <span class="card-icon">🌐</span>
+        <span class="card-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+        </span>
         <h2>Terjemahan</h2>
       </div>
       <div class="form-group">
@@ -65,16 +119,39 @@
         </label>
       </div>
       <div class="form-group">
-        <label for="disabledHosts">Situs yang Dikecualikan (Auto-Translate Dijeda)</label>
-        <textarea id="disabledHosts" rows="4" placeholder="github.com&#10;mail.google.com"></textarea>
-        <span class="form-hint">Satu domain per baris. Subdomain ikut dijeda (mis. <code>github.com</code> juga menjeda <code>docs.github.com</code>).</span>
+        <label for="addHostInput">Situs yang Dikecualikan (Auto-Translate Dijeda)</label>
+        <div class="host-add-row">
+          <input type="text" id="addHostInput" placeholder="Tambah domain, mis. github.com atau mail.google.com" aria-label="Tambah domain yang dikecualikan" />
+          <button type="button" id="addHostBtn" class="btn btn-secondary btn-compact">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Tambah</span>
+          </button>
+        </div>
+        <div id="disabledHostsChips" class="chips-container" aria-live="polite"></div>
+        <textarea id="disabledHosts" class="sr-only" rows="4" aria-hidden="true" tabindex="-1"></textarea>
+        <span class="form-hint">Tekan Enter atau klik Tambah untuk memasukkan domain. Subdomain ikut dijeda (mis. <code>github.com</code> juga menjeda <code>docs.github.com</code>).</span>
       </div>
     </div>
 
     <!-- === Parameter Model AI (Ollama Options) === -->
     <div class="options-card">
       <div class="card-title-row">
-        <span class="card-icon">⚙️</span>
+        <span class="card-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+        </span>
         <h2>Parameter Model AI</h2>
       </div>
       <p class="card-description">
@@ -160,32 +237,80 @@
 
       <!-- Preset Quick-Pick -->
       <div class="presets-bar">
-        <span class="presets-label">⚡ Quick Preset:</span>
-        <button class="preset-btn" data-preset="subtitle" id="presetSubtitle">Subtitle Video</button>
-        <button class="preset-btn" data-preset="balanced" id="presetBalanced">Seimbang</button>
-        <button class="preset-btn" data-preset="quality" id="presetQuality">Kualitas Tinggi</button>
+        <span class="presets-label">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>Quick Preset:</span>
+        </span>
+        <button type="button" class="preset-btn" data-preset="subtitle" id="presetSubtitle">Subtitle Video</button>
+        <button type="button" class="preset-btn" data-preset="balanced" id="presetBalanced">Seimbang</button>
+        <button type="button" class="preset-btn" data-preset="quality" id="presetQuality">Kualitas Tinggi</button>
       </div>
     </div>
 
     <!-- === Cache === -->
     <div class="options-card">
       <div class="card-title-row">
-        <span class="card-icon">🗄️</span>
+        <span class="card-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+          </svg>
+        </span>
         <h2>Cache</h2>
       </div>
       <p class="card-description">Cache browser menyimpan hasil terjemahan di perangkat ini agar halaman yang sama tidak perlu diterjemahkan ulang.</p>
       <div class="button-group">
-        <button id="clearBrowserCacheBtn" class="btn btn-warning">Hapus Cache Browser</button>
-        <button id="clearServerCacheBtn" class="btn btn-warning">Hapus Cache Server</button>
+        <button type="button" id="clearBrowserCacheBtn" class="btn btn-warning">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+          </svg>
+          <span>Hapus Cache Browser</span>
+        </button>
+        <button type="button" id="clearServerCacheBtn" class="btn btn-warning">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+          </svg>
+          <span>Hapus Cache Server</span>
+        </button>
       </div>
     </div>
 
-    <div class="actions-bar">
-      <button id="saveBtn" class="btn btn-primary">💾 Simpan Pengaturan</button>
-      <button id="resetBtn" class="btn btn-secondary">↺ Reset ke Default</button>
+    <div class="actions-bar" id="actionsBar">
+      <div class="actions-bar-inner">
+        <span id="unsavedBadge" class="unsaved-badge" hidden>
+          <span class="unsaved-dot" aria-hidden="true"></span>
+          <span>Perubahan belum disimpan</span>
+        </span>
+        <div class="actions-buttons">
+          <button type="button" id="saveBtn" class="btn btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+              <polyline points="17 21 17 13 7 13 7 21"></polyline>
+              <polyline points="7 3 7 8 15 8"></polyline>
+            </svg>
+            <span>Simpan Pengaturan</span>
+          </button>
+          <button type="button" id="resetBtn" class="btn btn-secondary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="1 4 1 10 7 10"></polyline>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+            </svg>
+            <span>Reset ke Default</span>
+          </button>
+        </div>
+      </div>
     </div>
 
-    <div class="toast" id="toast"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </div>
 
   <script src="../shared/api.js"></script>

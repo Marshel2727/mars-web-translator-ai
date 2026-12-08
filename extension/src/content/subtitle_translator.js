@@ -22,82 +22,204 @@
 
     // --- Floating UI Status ---
     let subtitleToast = null;
+    let toastShadow = null;
     let toastSafetyTimer = null;
+    let toastHideTimer = null;
+    let toastRemoveTimer = null;
 
-    function showSubtitleStatus(text, progress = null, isSuccess = false, isError = false) {
+    const TOAST_ICONS = {
+        spinner: `<svg class="mars-svg mars-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`,
+        success: `<svg class="mars-svg mars-success" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
+        error: `<svg class="mars-svg mars-error" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>`,
+    };
+
+    function clearToastTimers() {
         if (toastSafetyTimer) {
             clearTimeout(toastSafetyTimer);
             toastSafetyTimer = null;
         }
+        if (toastHideTimer) {
+            clearTimeout(toastHideTimer);
+            toastHideTimer = null;
+        }
+        if (toastRemoveTimer) {
+            clearTimeout(toastRemoveTimer);
+            toastRemoveTimer = null;
+        }
+    }
 
-        if (!subtitleToast) {
-            subtitleToast = document.createElement("div");
-            subtitleToast.setAttribute("data-mars-ui", "true");
-            subtitleToast.style.cssText = `
-                position: fixed;
-                top: 20px;
-                left: 50%;
-                transform: translateX(-50%);
-                background: linear-gradient(145deg, rgba(15, 11, 30, 0.95), rgba(26, 16, 53, 0.95));
-                backdrop-filter: blur(8px);
-                border: 1px solid rgba(139, 92, 246, 0.3);
-                border-radius: 20px;
-                padding: 8px 16px;
-                color: #e2e0ef;
-                font-family: 'Inter', sans-serif;
-                font-size: 13px;
-                font-weight: 500;
-                z-index: 2147483647;
-                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                transition: opacity 0.3s;
-                cursor: pointer;
-            `;
-            subtitleToast.title = "Klik untuk menutup notifikasi ini";
-            subtitleToast.onclick = () => {
-                if (subtitleToast) {
-                    subtitleToast.style.opacity = "0";
-                    setTimeout(() => {
-                        subtitleToast?.remove();
-                        subtitleToast = null;
-                    }, 300);
-                }
-            };
-            document.documentElement.appendChild(subtitleToast);
+    function dismissSubtitleToast(immediate = false) {
+        clearToastTimers();
+        if (!subtitleToast) return;
+
+        const pill = toastShadow?.querySelector(".mars-toast");
+        if (immediate || !pill) {
+            subtitleToast.remove();
+            subtitleToast = null;
+            toastShadow = null;
+            return;
         }
 
-        let icon = "⏳";
-        if (isSuccess) icon = "✅";
-        if (isError) icon = "❌";
+        pill.classList.add("is-hiding");
+        toastRemoveTimer = setTimeout(() => {
+            subtitleToast?.remove();
+            subtitleToast = null;
+            toastShadow = null;
+            toastRemoveTimer = null;
+        }, 300);
+    }
 
-        let progressText = progress !== null ? `(${progress}%)` : "";
-        subtitleToast.innerHTML = `<span>${icon}</span> <span>${text} ${progressText}</span>`;
+    function ensureSubtitleToast() {
+        if (subtitleToast && toastShadow) {
+            const existingPill = toastShadow.querySelector(".mars-toast");
+            if (existingPill) existingPill.classList.remove("is-hiding");
+            return;
+        }
+
+        subtitleToast = document.createElement("div");
+        subtitleToast.id = "mars-subtitle-toast";
+        subtitleToast.setAttribute("data-mars-ui", "true");
+        subtitleToast.style.cssText = [
+            "all: initial",
+            "position: fixed",
+            "top: 20px",
+            "left: 50%",
+            "transform: translateX(-50%)",
+            "z-index: 2147483647",
+            "display: block",
+        ].join(";");
+
+        toastShadow = subtitleToast.attachShadow({ mode: "open" });
+        toastShadow.innerHTML = `
+            <style>
+                :host {
+                    all: initial;
+                    position: fixed;
+                    top: 20px;
+                    left: 50%;
+                    transform: translateX(-50%);
+                    z-index: 2147483647;
+                    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+                }
+                @keyframes marsSpin {
+                    from { transform: rotate(0deg); }
+                    to { transform: rotate(360deg); }
+                }
+                .mars-toast {
+                    position: relative;
+                    overflow: hidden;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 9px;
+                    padding: 9px 16px 11px;
+                    border-radius: 999px;
+                    background: linear-gradient(145deg, rgba(15, 11, 30, 0.96), rgba(26, 16, 53, 0.96));
+                    backdrop-filter: blur(10px);
+                    border: 1px solid rgba(139, 92, 246, 0.35);
+                    color: #e2e0ef;
+                    font-size: 13px;
+                    font-weight: 500;
+                    line-height: 1.3;
+                    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+                    cursor: pointer;
+                    transition: opacity 0.3s ease;
+                    white-space: nowrap;
+                    user-select: none;
+                }
+                .mars-toast.is-hiding {
+                    opacity: 0;
+                }
+                .mars-icon {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex-shrink: 0;
+                }
+                .mars-svg {
+                    display: block;
+                }
+                .mars-spin {
+                    color: #a78bfa;
+                    animation: marsSpin 0.9s linear infinite;
+                }
+                .mars-success {
+                    color: #34d399;
+                }
+                .mars-error {
+                    color: #f87171;
+                }
+                .mars-label {
+                    color: #e2e0ef;
+                }
+                .mars-progress-track {
+                    position: absolute;
+                    left: 0;
+                    right: 0;
+                    bottom: 0;
+                    height: 3px;
+                    background: rgba(255, 255, 255, 0.08);
+                }
+                .mars-progress-bar {
+                    height: 100%;
+                    width: 0%;
+                    background: linear-gradient(90deg, #8b5cf6, #34d399);
+                    transition: width 0.25s ease;
+                }
+            </style>
+            <div class="mars-toast" title="Klik untuk menutup notifikasi ini">
+                <span class="mars-icon" id="mars-toast-icon"></span>
+                <span class="mars-label" id="mars-toast-label"></span>
+                <div class="mars-progress-track" id="mars-toast-progress-track">
+                    <div class="mars-progress-bar" id="mars-toast-progress-bar"></div>
+                </div>
+            </div>
+        `;
+
+        const pill = toastShadow.querySelector(".mars-toast");
+        pill.addEventListener("click", () => dismissSubtitleToast(false));
+        document.documentElement.appendChild(subtitleToast);
+    }
+
+    function showSubtitleStatus(text, progress = null, isSuccess = false, isError = false) {
+        clearToastTimers();
+        ensureSubtitleToast();
+
+        const iconEl = toastShadow.getElementById("mars-toast-icon");
+        const labelEl = toastShadow.getElementById("mars-toast-label");
+        const progressTrackEl = toastShadow.getElementById("mars-toast-progress-track");
+        const progressBarEl = toastShadow.getElementById("mars-toast-progress-bar");
+
+        iconEl.innerHTML = isError
+            ? TOAST_ICONS.error
+            : isSuccess
+                ? TOAST_ICONS.success
+                : TOAST_ICONS.spinner;
+
+        const hasProgress = progress !== null && progress !== undefined && Number.isFinite(Number(progress));
+        if (hasProgress) {
+            const clamped = Math.max(0, Math.min(100, Math.round(Number(progress))));
+            labelEl.textContent = `${text} (${clamped}%)`;
+            progressTrackEl.style.display = "block";
+            progressBarEl.style.width = `${clamped}%`;
+        } else {
+            labelEl.textContent = String(text ?? "");
+            progressTrackEl.style.display = "none";
+            progressBarEl.style.width = "0%";
+        }
 
         if (isSuccess || isError) {
-            setTimeout(() => {
-                if (subtitleToast) {
-                    subtitleToast.style.opacity = "0";
-                    setTimeout(() => {
-                        subtitleToast?.remove();
-                        subtitleToast = null;
-                    }, 300);
-                }
+            toastHideTimer = setTimeout(() => {
+                dismissSubtitleToast(false);
             }, 3000);
         } else {
             // Safety timer: Jika lebih dari 40 detik tidak ada update, otomatis tutup toast
             toastSafetyTimer = setTimeout(() => {
-                if (subtitleToast) {
-                    subtitleToast.style.opacity = "0";
-                    setTimeout(() => {
-                        subtitleToast?.remove();
-                        subtitleToast = null;
-                    }, 300);
-                }
+                dismissSubtitleToast(false);
             }, 40000);
         }
     }
+
+    globalThis.MarsTranslator.showSubtitleStatus = showSubtitleStatus;
 
     // --- Parsing & Reconstruct ---
 

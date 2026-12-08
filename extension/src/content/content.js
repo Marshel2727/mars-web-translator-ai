@@ -1,4 +1,86 @@
 (() => {
+    globalThis.MarsTranslator = globalThis.MarsTranslator || {};
+
+    function escapeHtml(text) {
+        return String(text ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    function formatInlineMarkdown(escapedLine) {
+        const codeTokens = [];
+        let formatted = escapedLine.replace(/`([^`\n]+)`/g, (_match, code) => {
+            const token = `\u0000MARS_CODE_${codeTokens.length}\u0000`;
+            codeTokens.push(`<code>${code}</code>`);
+            return token;
+        });
+
+        formatted = formatted.replace(
+            /\*\*([^\n*]+(?:\*(?!\*)[^\n*]*)*)\*\*/g,
+            "<strong>$1</strong>",
+        );
+
+        return formatted.replace(
+            /\u0000MARS_CODE_(\d+)\u0000/g,
+            (_match, idx) => codeTokens[Number(idx)] || "",
+        );
+    }
+
+    function formatTooltipHtml(text) {
+        const raw = String(text ?? "");
+        if (!raw) return "";
+
+        const escaped = escapeHtml(raw);
+        const lines = escaped.split(/\r?\n/);
+
+        return lines
+            .map((line) => {
+                const formatted = formatInlineMarkdown(line);
+                const headingMatch = formatted.match(/^\s*(\d+\.)\s+(.+)$/);
+                if (headingMatch) {
+                    const num = headingMatch[1];
+                    const rest = headingMatch[2];
+                    const colonIdx = rest.indexOf(":");
+                    if (colonIdx > 0 && colonIdx <= 44) {
+                        const titlePart = rest.slice(0, colonIdx + 1);
+                        const bodyPart = rest.slice(colonIdx + 1);
+                        return `<div class="mars-section-item"><span class="mars-heading">${num} ${titlePart}</span>${bodyPart}</div>`;
+                    }
+                    return `<div class="mars-section-heading">${num} ${rest}</div>`;
+                }
+
+                if (formatted.trim() === "") {
+                    return `<div class="mars-spacer"></div>`;
+                }
+
+                return `<div class="mars-line">${formatted}</div>`;
+            })
+            .join("");
+    }
+
+    globalThis.MarsTranslator.escapeHtml = escapeHtml;
+    globalThis.MarsTranslator.formatTooltipHtml = formatTooltipHtml;
+
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = {
+            escapeHtml,
+            formatTooltipHtml,
+        };
+    }
+
+    const hasBrowserRuntime = (
+        typeof document !== "undefined" &&
+        typeof window !== "undefined" &&
+        typeof location !== "undefined" &&
+        Boolean(globalThis.chrome?.runtime?.onMessage) &&
+        Boolean(globalThis.MarsTranslator?.createTextReplacer) &&
+        Boolean(globalThis.MarsTranslator?.createViewportTranslator)
+    );
+    if (!hasBrowserRuntime) return;
+
     console.log("Mars Translator content script aktif");
 
     const {
@@ -100,6 +182,52 @@
 
     // ===== Tooltip for Context Menu =====
     let activeTooltip = null;
+    let tooltipDismissTimer = null;
+    let tooltipCopyFeedbackTimer = null;
+    let tooltipKeydownHandler = null;
+
+    const TOOLTIP_ICONS = {
+        planet: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M3 16c3.5 2 14.5-2 18-8"/><path d="M18.5 5.5c2 0 3.5.8 3.5 2 0 2.5-4.5 6.5-10 8.5S2 18 2 16c0-1 .8-2 2.2-2.7"/></svg>`,
+        copy: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+        check: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
+    };
+
+    function clearTooltipDismissTimer() {
+        if (tooltipDismissTimer) {
+            clearTimeout(tooltipDismissTimer);
+            tooltipDismissTimer = null;
+        }
+    }
+
+    function scheduleTooltipDismiss(delayMs) {
+        clearTooltipDismissTimer();
+        tooltipDismissTimer = setTimeout(removeTooltip, delayMs);
+    }
+
+    async function copyTooltipText(text) {
+        const value = String(text ?? "");
+        if (globalThis.navigator?.clipboard?.writeText) {
+            try {
+                await navigator.clipboard.writeText(value);
+                return true;
+            } catch {
+                // Fallback ke execCommand bila Clipboard API dibatasi.
+            }
+        }
+        try {
+            const textarea = document.createElement("textarea");
+            textarea.value = value;
+            textarea.setAttribute("readonly", "");
+            textarea.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0;";
+            (document.body || document.documentElement).appendChild(textarea);
+            textarea.select();
+            const ok = document.execCommand?.("copy");
+            textarea.remove();
+            return Boolean(ok);
+        } catch {
+            return false;
+        }
+    }
 
     function showTranslationTooltip(text, mode) {
         removeTooltip();
@@ -107,99 +235,262 @@
         const tooltip = document.createElement("div");
         tooltip.id = "mars-translator-tooltip";
         tooltip.setAttribute("data-mars-ui", "true");
+        tooltip.style.cssText = [
+            "all: initial",
+            "position: fixed",
+            "bottom: 20px",
+            "right: 20px",
+            "z-index: 2147483647",
+            "display: block",
+        ].join(";");
 
         const modeLabel = mode === "explain" ? "Penjelasan AI" : mode === "error" ? "Error" : "Terjemahan";
         const accentColor = mode === "error" ? "#f87171" : mode === "explain" ? "#34d399" : "#a78bfa";
 
-        tooltip.innerHTML = `
-            <div style="
-                position: fixed;
-                bottom: 20px;
-                right: 20px;
-                max-width: 420px;
-                min-width: 280px;
-                background: linear-gradient(145deg, rgba(15, 11, 30, 0.97), rgba(26, 16, 53, 0.97));
-                backdrop-filter: blur(16px);
-                border: 1px solid rgba(139, 92, 246, 0.2);
-                border-radius: 14px;
-                padding: 0;
-                box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), 0 0 30px rgba(139, 92, 246, 0.1);
-                z-index: 2147483647;
-                font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-                color: #e2e0ef;
-                animation: marsTooltipFadeIn 0.3s ease-out;
-            ">
-                <div style="
+        const shadow = tooltip.attachShadow({ mode: "open" });
+        shadow.innerHTML = `
+            <style>
+                :host {
+                    all: initial;
+                    position: fixed;
+                    bottom: 20px;
+                    right: 20px;
+                    z-index: 2147483647;
+                    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+                }
+                @keyframes marsTooltipFadeIn {
+                    from { opacity: 0; transform: translateY(10px); }
+                    to { opacity: 1; transform: translateY(0); }
+                }
+                .mars-card {
+                    max-width: min(440px, calc(100vw - 40px));
+                    min-width: 290px;
+                    background: linear-gradient(145deg, rgba(15, 11, 30, 0.97), rgba(26, 16, 53, 0.97));
+                    backdrop-filter: blur(16px);
+                    border: 1px solid rgba(139, 92, 246, 0.28);
+                    border-radius: 14px;
+                    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55), 0 0 30px rgba(139, 92, 246, 0.12);
+                    color: #e2e0ef;
+                    overflow: hidden;
+                    animation: marsTooltipFadeIn 0.24s ease-out;
+                }
+                .mars-header {
                     display: flex;
                     align-items: center;
                     justify-content: space-between;
-                    padding: 12px 16px;
-                    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-                ">
-                    <span style="
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: ${accentColor};
-                        text-transform: uppercase;
-                        letter-spacing: 0.5px;
-                    ">🪐 ${modeLabel}</span>
-                    <button id="mars-tooltip-close" style="
-                        background: none;
-                        border: none;
-                        color: #7c7a8e;
-                        cursor: pointer;
-                        font-size: 18px;
-                        padding: 0 4px;
-                        line-height: 1;
-                    ">✕</button>
-                </div>
-                <div style="
+                    gap: 12px;
+                    padding: 11px 14px;
+                    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                    background: rgba(255, 255, 255, 0.02);
+                }
+                .mars-title {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 7px;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: ${accentColor};
+                    text-transform: uppercase;
+                    letter-spacing: 0.5px;
+                }
+                .mars-actions {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                }
+                .mars-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    border: 1px solid rgba(255, 255, 255, 0.12);
+                    background: rgba(255, 255, 255, 0.05);
+                    color: #d4d2e5;
+                    border-radius: 7px;
+                    font-family: inherit;
+                    font-size: 11.5px;
+                    font-weight: 500;
+                    padding: 4px 9px;
+                    cursor: pointer;
+                    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+                }
+                .mars-btn:hover {
+                    background: rgba(139, 92, 246, 0.2);
+                    border-color: rgba(167, 139, 250, 0.45);
+                    color: #ffffff;
+                }
+                .mars-btn.is-copied {
+                    background: rgba(16, 185, 129, 0.18);
+                    border-color: rgba(52, 211, 153, 0.5);
+                    color: #6ee7b7;
+                }
+                .mars-close {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 26px;
+                    height: 26px;
+                    padding: 0;
+                    border: none;
+                    border-radius: 7px;
+                    background: transparent;
+                    color: #9b98b0;
+                    cursor: pointer;
+                    font-size: 18px;
+                    line-height: 1;
+                    transition: background 0.15s ease, color 0.15s ease;
+                }
+                .mars-close:hover {
+                    background: rgba(255, 255, 255, 0.09);
+                    color: #ffffff;
+                }
+                .mars-body {
                     padding: 14px 16px;
                     font-size: 13.5px;
-                    line-height: 1.7;
-                    color: #c4c3d6;
-                    max-height: 300px;
+                    line-height: 1.65;
+                    color: #d0cee0;
+                    max-height: 340px;
                     overflow-y: auto;
-                    white-space: pre-wrap;
                     word-break: break-word;
-                ">${escapeHtml(text)}</div>
+                }
+                .mars-body::-webkit-scrollbar {
+                    width: 6px;
+                }
+                .mars-body::-webkit-scrollbar-thumb {
+                    background: rgba(139, 92, 246, 0.35);
+                    border-radius: 999px;
+                }
+                .mars-line {
+                    margin: 0;
+                }
+                .mars-spacer {
+                    height: 8px;
+                }
+                .mars-section-heading {
+                    margin-top: 8px;
+                    margin-bottom: 3px;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: ${accentColor};
+                }
+                .mars-section-heading:first-child {
+                    margin-top: 0;
+                }
+                .mars-section-item {
+                    margin-top: 6px;
+                }
+                .mars-section-item:first-child {
+                    margin-top: 0;
+                }
+                .mars-heading {
+                    font-weight: 700;
+                    color: #f3f2fa;
+                }
+                .mars-body strong {
+                    color: #f5f4fc;
+                    font-weight: 600;
+                }
+                .mars-body code {
+                    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                    font-size: 12px;
+                    padding: 1px 5px;
+                    border-radius: 5px;
+                    background: rgba(139, 92, 246, 0.18);
+                    border: 1px solid rgba(167, 139, 250, 0.22);
+                    color: #ddd6fe;
+                }
+            </style>
+            <div class="mars-card" part="card">
+                <div class="mars-header">
+                    <span class="mars-title">${TOOLTIP_ICONS.planet}<span>${modeLabel}</span></span>
+                    <div class="mars-actions">
+                        <button id="mars-tooltip-copy" class="mars-btn" type="button" title="Salin hasil" aria-label="Salin hasil">
+                            ${TOOLTIP_ICONS.copy}<span>Salin</span>
+                        </button>
+                        <button id="mars-tooltip-close" class="mars-close" type="button" title="Tutup (Esc)" aria-label="Tutup">×</button>
+                    </div>
+                </div>
+                <div class="mars-body" id="mars-tooltip-body">${formatTooltipHtml(text)}</div>
             </div>
         `;
 
-        const style = document.createElement("style");
-        style.textContent = `
-            @keyframes marsTooltipFadeIn {
-                from { opacity: 0; transform: translateY(10px); }
-                to { opacity: 1; transform: translateY(0); }
-            }
-        `;
-        tooltip.appendChild(style);
+        const card = shadow.querySelector(".mars-card");
+        const copyBtn = shadow.getElementById("mars-tooltip-copy");
+        const closeBtn = shadow.getElementById("mars-tooltip-close");
 
-        document.body.appendChild(tooltip);
+        copyBtn.addEventListener("click", async () => {
+            const copied = await copyTooltipText(text);
+            if (!copied) return;
+            if (tooltipCopyFeedbackTimer) {
+                clearTimeout(tooltipCopyFeedbackTimer);
+            }
+            copyBtn.classList.add("is-copied");
+            copyBtn.innerHTML = `${TOOLTIP_ICONS.check}<span>Tersalin ✓</span>`;
+            tooltipCopyFeedbackTimer = setTimeout(() => {
+                copyBtn.classList.remove("is-copied");
+                copyBtn.innerHTML = `${TOOLTIP_ICONS.copy}<span>Salin</span>`;
+                tooltipCopyFeedbackTimer = null;
+            }, 2000);
+        });
+
+        closeBtn.addEventListener("click", removeTooltip);
+        card.addEventListener("mouseenter", clearTooltipDismissTimer);
+        card.addEventListener("mouseleave", () => scheduleTooltipDismiss(8000));
+
+        tooltipKeydownHandler = (event) => {
+            if (event.key === "Escape") {
+                removeTooltip();
+            }
+        };
+        document.addEventListener("keydown", tooltipKeydownHandler);
+
+        (document.body || document.documentElement).appendChild(tooltip);
         activeTooltip = tooltip;
 
-        tooltip.querySelector("#mars-tooltip-close").addEventListener("click", removeTooltip);
-
-        setTimeout(removeTooltip, 30000);
+        scheduleTooltipDismiss(30000);
     }
 
     function removeTooltip() {
+        clearTooltipDismissTimer();
+        if (tooltipCopyFeedbackTimer) {
+            clearTimeout(tooltipCopyFeedbackTimer);
+            tooltipCopyFeedbackTimer = null;
+        }
+        if (tooltipKeydownHandler) {
+            document.removeEventListener("keydown", tooltipKeydownHandler);
+            tooltipKeydownHandler = null;
+        }
         if (activeTooltip) {
             activeTooltip.remove();
             activeTooltip = null;
         }
     }
 
-    function escapeHtml(text) {
-        const div = document.createElement("div");
-        div.textContent = text;
-        return div.innerHTML;
+    function getBadgeState() {
+        if (isCurrentPageBlocked()) return "paused";
+        if (state.autoTranslateEnabled) return "active";
+        return "idle";
+    }
+
+    function sendBadgeUpdate(explicitState = null) {
+        const badgeState = explicitState || getBadgeState();
+        try {
+            const maybePromise = chrome.runtime.sendMessage({
+                type: "MARS_UPDATE_BADGE",
+                state: badgeState,
+            });
+            if (maybePromise && typeof maybePromise.catch === "function") {
+                maybePromise.catch(() => {});
+            }
+        } catch {
+            // Abaikan jika context ekstensi tidak aktif.
+        }
     }
 
     // ===== Message Listener =====
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (message.type === messageTypes.TRANSLATE_VISIBLE_TEXT) {
             if (isAiChatBlocked()) {
+                sendBadgeUpdate("paused");
                 sendResponse({
                     ok: false,
                     message: "Halaman AI chat dilewati agar tidak diterjemahkan",
@@ -208,6 +499,7 @@
             }
 
             state.autoTranslateEnabled = true;
+            sendBadgeUpdate("active");
             viewportTranslator.translateViewportNow()
                 .then((results) => sendResponse(results))
                 .catch((error) => sendResponse({
@@ -220,6 +512,7 @@
         if (message.type === messageTypes.RESTORE_ORIGINAL_TEXT) {
             clearNavigationRetries();
             viewportTranslator.restoreOriginalText();
+            sendBadgeUpdate(isCurrentPageBlocked() ? "paused" : "idle");
             sendResponse({ ok: true, message: "Teks asli telah dipulihkan" });
         }
 
@@ -248,6 +541,7 @@
             }
 
             setupAutoTranslate();
+            sendBadgeUpdate();
         });
 
     async function loadRuntimeSettings() {
@@ -369,10 +663,12 @@
         if (isCurrentPageBlocked()) {
             state.autoTranslateEnabled = false;
             viewportTranslator.clearTimers();
+            sendBadgeUpdate("paused");
             return;
         }
 
         viewportTranslator.handlePageChange();
+        sendBadgeUpdate();
         if (state.autoTranslateEnabled) {
             scheduleNavigationRetries();
         }
@@ -406,6 +702,7 @@
         if (isCurrentPageBlocked()) {
             clearNavigationRetries();
             viewportTranslator.restoreOriginalText();
+            sendBadgeUpdate("paused");
             return;
         }
 
@@ -426,5 +723,6 @@
             clearNavigationRetries();
             viewportTranslator.clearTimers();
         }
+        sendBadgeUpdate();
     });
 })();
