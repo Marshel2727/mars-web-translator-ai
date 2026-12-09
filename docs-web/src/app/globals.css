@@ -1,0 +1,178 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-base: #fafafc;
+  --bg-surface: rgba(255, 255, 255, 0.82);
+  --bg-elevated: #f1f5f9;
+  --bg-code: #f8fafc;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+  --accent-primary: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-secondary: #4f46e5;
+  --orb-primary: rgba(196, 181, 253, 0.45);
+  --orb-secondary: rgba(186, 230, 253, 0.45);
+  --dot-color: rgba(15, 23, 42, 0.08);
+  color-scheme: light;
+}
+
+.dark {
+  --bg-base: #0b0914;
+  --bg-surface: rgba(19, 16, 34, 0.78);
+  --bg-elevated: #1c1733;
+  --bg-code: #0f0d1b;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #f3f1ff;
+  --text-muted: #b7b5cb;
+  --accent-primary: #7c3aed;
+  --accent-hover: #8b5cf6;
+  --accent-secondary: #4f46e5;
+  --orb-primary: rgba(124, 58, 237, 0.16);
+  --orb-secondary: rgba(56, 189, 248, 0.12);
+  --dot-color: rgba(243, 241, 255, 0.07);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-code: var(--bg-code);
+  --color-border: var(--border-subtle);
+  --color-primary: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-secondary: var(--accent-secondary);
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-canvas text-primary font-sans antialiased;
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--accent-primary) 26%, transparent);
+    color: var(--text-primary);
+  }
+}
+
+/* Shiki dual-theme rules */
+.shiki,
+.shiki span {
+  color: var(--shiki-light);
+  background-color: transparent !important;
+}
+
+.dark .shiki,
+.dark .shiki span {
+  color: var(--shiki-dark);
+  background-color: transparent !important;
+}
+
+/* Clean custom scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-subtle) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-subtle);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--accent-primary) 50%, var(--text-muted));
+}
+
+/* Prose typography token alignment */
+.prose {
+  --tw-prose-body: var(--text-primary);
+  --tw-prose-headings: var(--text-primary);
+  --tw-prose-lead: var(--text-muted);
+  --tw-prose-links: var(--accent-primary);
+  --tw-prose-bold: var(--text-primary);
+  --tw-prose-counters: var(--text-muted);
+  --tw-prose-bullets: var(--accent-primary);
+  --tw-prose-hr: var(--border-subtle);
+  --tw-prose-quotes: var(--text-primary);
+  --tw-prose-quote-borders: var(--accent-primary);
+  --tw-prose-captions: var(--text-muted);
+  --tw-prose-code: var(--text-primary);
+  --tw-prose-pre-code: var(--text-primary);
+  --tw-prose-pre-bg: transparent;
+  --tw-prose-th-borders: var(--border-subtle);
+  --tw-prose-td-borders: var(--border-subtle);
+  max-width: none;
+}
+
+.prose :where(h2, h3) {
+  scroll-margin-top: 6rem;
+  letter-spacing: -0.02em;
+}
+
+.prose :where(a) {
+  text-decoration-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  text-underline-offset: 3px;
+  transition: color 150ms ease, text-decoration-color 150ms ease;
+}
+
+.prose :where(a):hover {
+  color: var(--accent-hover);
+  text-decoration-color: var(--accent-hover);
+}
+
+.prose :where(:not(pre) > code) {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+  padding: 0.15rem 0.4rem;
+  font-size: 0.85em;
+  font-weight: 500;
+}
+
+.prose :where(:not(pre) > code)::before,
+.prose :where(:not(pre) > code)::after {
+  content: none;
+}
+
+.prose :where(pre) {
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+}
+
+.prose :where(table) {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.prose :where(th) {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.prose :where(td) {
+  color: var(--text-primary);
+}
