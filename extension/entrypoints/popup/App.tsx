@@ -5,12 +5,15 @@ import { CacheFooter } from '~/components/popup/CacheFooter';
 import { Header } from '~/components/popup/Header';
 import {
   describeApiError,
+  formatNativeHostPhase,
   formatVram,
   getActiveTab,
+  getApiErrorCode,
   getErrorMessage,
   isHostMatched,
   type ResultState,
   type ResultTone,
+  type ServerControlUiState,
   type ServerHealthState,
 } from '~/components/popup/helpers';
 import { ModelSelector } from '~/components/popup/ModelSelector';
@@ -22,12 +25,33 @@ import { api } from '~/utils/api';
 import { CACHE_STORAGE_KEY } from '~/utils/constants';
 import { MESSAGE_TYPES } from '~/utils/message_types';
 import { loadSettings, saveSettings } from '~/utils/settings';
-import type { VideoSubtitleInfo } from '~/utils/types';
+import type { NativeHostResponse, VideoSubtitleInfo } from '~/utils/types';
 
 interface TabActionResponse {
   ok?: boolean;
   message?: string;
   error?: string;
+}
+
+const OFFLINE_STOPPED_HEALTH: ServerHealthState = {
+  dot: 'offline',
+  text: 'Server lokal dimatikan',
+  gpuPill: null,
+  isPartialGpu: false,
+};
+
+function toServerControlState(
+  res: NativeHostResponse,
+  pendingAction: 'start' | 'stop' | null = null,
+): ServerControlUiState {
+  return {
+    status: res.status,
+    phase: res.phase,
+    phaseLabel: formatNativeHostPhase(res.phase, res.status),
+    hostInstalled: true,
+    pendingAction,
+    message: res.message || null,
+  };
 }
 
 export function App() {
@@ -39,6 +63,15 @@ export function App() {
     text: 'Memeriksa server...',
     gpuPill: null,
     isPartialGpu: false,
+  });
+
+  const [serverControl, setServerControl] = useState<ServerControlUiState>({
+    status: 'unknown',
+    phase: null,
+    phaseLabel: null,
+    hostInstalled: true,
+    pendingAction: null,
+    message: null,
   });
 
   const [models, setModels] = useState<string[]>([]);
@@ -136,6 +169,32 @@ export function App() {
     }
   }, []);
 
+  const applyServerStoppedUi = useCallback(() => {
+    setHealth(OFFLINE_STOPPED_HEALTH);
+    setModels([]);
+    setActiveModel('');
+    setModelPlaceholder('Server lokal dimatikan');
+    setServerCacheCount('—');
+  }, []);
+
+  const syncServerControlStatus = useCallback(async () => {
+    try {
+      const res = await api.getServerControlStatus();
+      setServerControl(toServerControlState(res));
+    } catch (error) {
+      if (getApiErrorCode(error) === 'NATIVE_HOST_NOT_INSTALLED') {
+        setServerControl((prev) => ({
+          ...prev,
+          status: 'unknown',
+          phase: null,
+          phaseLabel: null,
+          hostInstalled: false,
+          pendingAction: null,
+        }));
+      }
+    }
+  }, []);
+
   const initSiteToggle = useCallback(async () => {
     try {
       const tab = await getActiveTab();
@@ -165,7 +224,142 @@ export function App() {
     void loadStats();
     void loadModels();
     void initSiteToggle();
-  }, [checkServerHealth, loadStats, loadModels, initSiteToggle]);
+    void syncServerControlStatus();
+  }, [checkServerHealth, loadStats, loadModels, initSiteToggle, syncServerControlStatus]);
+
+  useEffect(() => {
+    if (serverControl.status !== 'starting' && serverControl.status !== 'stopping') {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+
+    const pollOnce = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await api.getServerControlStatus();
+        if (cancelled) return;
+
+        setServerControl(toServerControlState(res));
+
+        if (res.status === 'running') {
+          void checkServerHealth();
+          void loadModels();
+          void loadStats();
+          showResult(res.message || 'Server lokal & model GPU siap digunakan.', 'success');
+        } else if (res.status === 'stopped') {
+          applyServerStoppedUi();
+          showResult(res.message || 'Server lokal & Ollama dimatikan.', 'info');
+        } else if (res.status === 'error') {
+          void checkServerHealth();
+          showResult(res.message || 'Proses server lokal gagal.', 'error');
+        }
+      } catch (error) {
+        if (cancelled) return;
+        const isMissing = getApiErrorCode(error) === 'NATIVE_HOST_NOT_INSTALLED';
+        setServerControl((prev) => ({
+          ...prev,
+          status: 'error',
+          phase: null,
+          phaseLabel: null,
+          hostInstalled: isMissing ? false : prev.hostInstalled,
+          pendingAction: null,
+        }));
+        showResult(`Gagal memantau status server: ${describeApiError(error)}`, 'error');
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timerId = window.setInterval(() => {
+      void pollOnce();
+    }, 1000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timerId);
+    };
+  }, [
+    serverControl.status,
+    checkServerHealth,
+    loadModels,
+    loadStats,
+    applyServerStoppedUi,
+    showResult,
+  ]);
+
+  const handleStartServer = async () => {
+    setServerControl((prev) => ({
+      ...prev,
+      status: 'starting',
+      phase: 'starting_ollama',
+      phaseLabel: formatNativeHostPhase('starting_ollama', 'starting'),
+      pendingAction: 'start',
+    }));
+    showResult('Menyalakan Ollama & server lokal...');
+
+    try {
+      const res = await api.startLocalServer();
+      setServerControl(toServerControlState(res));
+
+      if (res.status === 'running') {
+        void checkServerHealth();
+        void loadModels();
+        void loadStats();
+        showResult(res.message || 'Server lokal & model GPU siap digunakan.', 'success');
+      } else if (res.status === 'error') {
+        showResult(res.message || 'Gagal menyalakan server lokal.', 'error');
+      }
+    } catch (error) {
+      const isMissing = getApiErrorCode(error) === 'NATIVE_HOST_NOT_INSTALLED';
+      setServerControl((prev) => ({
+        ...prev,
+        status: isMissing ? 'unknown' : 'error',
+        phase: null,
+        phaseLabel: null,
+        hostInstalled: isMissing ? false : prev.hostInstalled,
+        pendingAction: null,
+      }));
+      showResult(`Gagal menyalakan server: ${describeApiError(error)}`, 'error');
+    }
+  };
+
+  const handleStopServer = async () => {
+    setServerControl((prev) => ({
+      ...prev,
+      status: 'stopping',
+      phase: 'unloading_model',
+      phaseLabel: formatNativeHostPhase('unloading_model', 'stopping'),
+      pendingAction: 'stop',
+    }));
+    showResult('Melepas VRAM & menghentikan server lokal...');
+
+    try {
+      const res = await api.stopLocalServer();
+      setServerControl(toServerControlState(res));
+
+      if (res.status === 'stopped') {
+        applyServerStoppedUi();
+        showResult(res.message || 'Server lokal & Ollama dimatikan.', 'success');
+      } else if (res.status === 'error') {
+        void checkServerHealth();
+        showResult(res.message || 'Gagal menghentikan server lokal.', 'error');
+      }
+    } catch (error) {
+      const isMissing = getApiErrorCode(error) === 'NATIVE_HOST_NOT_INSTALLED';
+      setServerControl((prev) => ({
+        ...prev,
+        status: isMissing ? 'unknown' : 'error',
+        phase: null,
+        phaseLabel: null,
+        hostInstalled: isMissing ? false : prev.hostInstalled,
+        pendingAction: null,
+      }));
+      showResult(`Gagal menghentikan server: ${describeApiError(error)}`, 'error');
+    }
+  };
 
   const handleToggleAutoTranslate = async (enabled: boolean) => {
     setTogglingAuto(true);
@@ -434,7 +628,12 @@ export function App() {
         onToggleAutoTranslate={handleToggleAutoTranslate}
       />
 
-      <StatusBar health={health} />
+      <StatusBar
+        health={health}
+        serverControl={serverControl}
+        onStartServer={handleStartServer}
+        onStopServer={handleStopServer}
+      />
 
       <ModelSelector
         models={models}

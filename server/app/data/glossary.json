@@ -88,11 +88,6 @@
       "note": "Mute/unmute chats"
     },
     {
-      "pattern": "\\bAmbil foto profil\\b",
-      "replacement": "Ambil foto profil",
-      "note": "Get profile pictures (fix prefix)"
-    },
-    {
       "pattern": "\\bBalas pesan React pada pesan\\b",
       "replacement": "Reaksi pada pesan",
       "note": "React to messages"

@@ -78,8 +78,18 @@ def build_batch_translate_prompt(items: list[dict[str, str]], mode: str) -> str:
     )
 
     if mode == "explain":
-        task = "Jelaskan setiap item teknis di bawah ke Bahasa Indonesia secara singkat dan jelas."
-        extra_rules = ""
+        task = (
+            "Jelaskan setiap item teknis di bawah dalam Bahasa Indonesia yang sederhana, "
+            "singkat, dan mudah dipahami."
+        )
+        extra_rules = (
+            "- Untuk setiap item [nomor], gunakan struktur 5 poin ringkas berikut:\n"
+            "  1. Maksud utama\n"
+            "  2. Penjelasan sederhana\n"
+            "  3. Istilah penting\n"
+            "  4. Contoh pemahaman\n"
+            "  5. Kesimpulan singkat\n"
+        )
     elif mode == "subtitle":
         task = (
             "Terjemahkan rangkaian potongan subtitle video berurutan di bawah ke Bahasa Indonesia "

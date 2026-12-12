@@ -514,3 +514,148 @@ async def test_batch_translate_single_item_without_prefix_and_strips_item_tag(mo
 
     assert results == {"1": "Tampilkan lebih banyak"}
     mock_ollama_client.generate.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_batch_explain_single_item_uses_5_point_build_explain_prompt(mock_ollama_client):
+    five_point_response = (
+        "1. Maksud utama: Mengelola state lokal di komponen.\n"
+        "2. Penjelasan sederhana: Hook ini menyimpan nilai yang bisa berubah.\n"
+        "3. Istilah penting: useState, state.\n"
+        "4. Contoh pemahaman: const [count, setCount] = useState(0).\n"
+        "5. Kesimpulan singkat: Gunakan untuk data dinamis komponen."
+    )
+    mock_ollama_client.generate.return_value = five_point_response
+
+    service = TranslatorService()
+    results = await service.translate_batch(
+        [TranslateItem(id="exp-1", text="React useState hook manages local state")],
+        "explain",
+    )
+
+    assert results == {"exp-1": five_point_response}
+    mock_ollama_client.generate.assert_awaited_once()
+    sent_prompt = mock_ollama_client.generate.call_args.args[0]
+    assert "<text_to_explain>" in sent_prompt
+    assert "1. Maksud utama" in sent_prompt
+    assert "5. Kesimpulan singkat" in sent_prompt
+    assert '<item index="1">' not in sent_prompt
+
+    cached = await TranslationCacheService().get(
+        "React useState hook manages local state",
+        "explain",
+        service.translation_profile(),
+    )
+    assert cached == five_point_response
+
+
+@pytest.mark.asyncio
+async def test_batch_explain_multi_item_requests_5_point_structure(mock_ollama_client):
+    mock_ollama_client.generate.return_value = (
+        "[1] 1. Maksud utama: Mengatur state.\n"
+        "2. Penjelasan sederhana: Menyimpan nilai komponen.\n"
+        "3. Istilah penting: state.\n"
+        "4. Contoh pemahaman: Penghitung klik.\n"
+        "5. Kesimpulan singkat: Untuk data internal.\n"
+        "[2] 1. Maksud utama: Menjalankan efek samping.\n"
+        "2. Penjelasan sederhana: Berjalan setelah render.\n"
+        "3. Istilah penting: effect.\n"
+        "4. Contoh pemahaman: Fetch API.\n"
+        "5. Kesimpulan singkat: Untuk sinkronisasi eksternal."
+    )
+
+    service = TranslatorService()
+    results = await service.translate_batch(
+        [
+            TranslateItem(id="e1", text="React state"),
+            TranslateItem(id="e2", text="React effect"),
+        ],
+        "explain",
+    )
+
+    assert "1. Maksud utama: Mengatur state." in results["e1"]
+    assert "5. Kesimpulan singkat: Untuk data internal." in results["e1"]
+    assert "1. Maksud utama: Menjalankan efek samping." in results["e2"]
+    sent_prompt = mock_ollama_client.generate.call_args.args[0]
+    assert '<item index="1">React state</item>' in sent_prompt
+    assert '<item index="2">React effect</item>' in sent_prompt
+    for point in (
+        "1. Maksud utama",
+        "2. Penjelasan sederhana",
+        "3. Istilah penting",
+        "4. Contoh pemahaman",
+        "5. Kesimpulan singkat",
+    ):
+        assert point in sent_prompt
+
+
+@pytest.mark.asyncio
+async def test_batch_fallback_masks_inline_code_without_collision(mock_ollama_client):
+    mock_ollama_client.generate.side_effect = [
+        "[1] Objek `Future` yang menjalankan {{CODE_0}}.",
+        "Objek {{CODE_1}} yang menjalankan {{CODE_0}}.",
+    ]
+
+    service = TranslatorService()
+    source = "A `Future-like` object that runs {{CODE_0}}."
+    results = await service.translate_batch(
+        [TranslateItem(id="fb-1", text=source)],
+        "translate",
+    )
+
+    expected = "Objek `Future-like` yang menjalankan {{CODE_0}}."
+    assert results == {"fb-1": expected}
+    assert mock_ollama_client.generate.await_count == 2
+    fallback_prompt = mock_ollama_client.generate.call_args_list[1].args[0]
+    assert "A {{CODE_1}} object that runs {{CODE_0}}." in fallback_prompt
+    assert "`Future-like`" not in fallback_prompt
+
+    cached = await TranslationCacheService().get(
+        source, "translate", service.translation_profile()
+    )
+    assert cached == expected
+
+
+@pytest.mark.asyncio
+async def test_batch_explain_does_not_mask_inline_code(mock_ollama_client):
+    explanation = (
+        "1. Maksud utama: Membuat objek `Future-like`.\n"
+        "2. Penjelasan sederhana: Menunggu proses asinkron.\n"
+        "3. Istilah penting: `Future-like`.\n"
+        "4. Contoh pemahaman: Seperti janji nilai di masa depan.\n"
+        "5. Kesimpulan singkat: Dasar eksekusi asinkron."
+    )
+    mock_ollama_client.generate.return_value = explanation
+
+    service = TranslatorService()
+    results = await service.translate_batch(
+        [TranslateItem(id="exp-code", text="Explain `Future-like` object")],
+        "explain",
+    )
+
+    assert results == {"exp-code": explanation}
+    sent_prompt = mock_ollama_client.generate.call_args.args[0]
+    assert "Explain `Future-like` object" in sent_prompt
+
+
+@pytest.mark.asyncio
+async def test_translate_retries_with_inline_code_masking_on_missing_token(mock_ollama_client):
+    mock_ollama_client.generate.side_effect = [
+        "Objek `Future` yang menjalankan korutin Python.",
+        "Objek {{CODE_0}} yang menjalankan coroutine Python.",
+    ]
+
+    service = TranslatorService()
+    source = "A `Future-like` object that runs a Python coroutine."
+    result = await service.translate(source, "translate")
+
+    expected = "Objek `Future-like` yang menjalankan coroutine Python."
+    assert result == expected
+    assert mock_ollama_client.generate.await_count == 2
+    retry_prompt = mock_ollama_client.generate.call_args_list[1].args[0]
+    assert "A {{CODE_0}} object that runs a Python coroutine." in retry_prompt
+
+    cached = await TranslationCacheService().get(
+        source, "translate", service.translation_profile()
+    )
+    assert cached == expected

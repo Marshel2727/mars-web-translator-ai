@@ -17,8 +17,8 @@ interface TranslationSettingsCardProps {
 }
 
 /**
- * Translation behavior card: batch size, active Ollama model, auto-translate toggle,
- * and excluded hosts management (chip list + normalized textarea sync).
+ * Translation behavior card: active Ollama model, batch size, auto-translate toggle,
+ * and excluded hosts management (chip list + bulk text mode).
  */
 export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = ({
   maxBatchSizeInput,
@@ -49,8 +49,7 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
   };
 
   const handleRemoveHost = (hostToRemove: string) => {
-    const nextHosts = disabledHosts.filter((host) => host !== hostToRemove);
-    onDisabledHostsChange(nextHosts);
+    onDisabledHostsChange(disabledHosts.filter((host) => host !== hostToRemove));
   };
 
   const handleToggleBulkEdit = () => {
@@ -70,80 +69,71 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
   };
 
   return (
-    <section className="mb-5 rounded-2xl border border-white/8 bg-white/[0.04] p-6 backdrop-blur-sm transition-colors duration-250 hover:border-violet-400/18">
-      <div className="mb-[18px] flex items-center gap-2.5">
+    <section className="mb-4 rounded-2xl border border-white/[0.07] bg-white/[0.035] p-5 backdrop-blur-sm transition-colors duration-250 hover:border-violet-400/18">
+      <div className="mb-4 flex items-center gap-2.5">
         <span
-          className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg bg-violet-500/14 text-violet-300"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/14 text-violet-300"
           aria-hidden="true"
         >
-          <Globe className="h-[18px] w-[18px]" />
+          <Globe className="h-4 w-4" />
         </span>
-        <h2 className="text-[15px] font-semibold text-violet-200">Terjemahan</h2>
+        <h2 className="text-[14.5px] font-semibold text-violet-200">Terjemahan</h2>
       </div>
 
-      <div className="mb-[18px]">
-        <label htmlFor="maxBatchSize" className="mb-[7px] block text-[13px] font-medium text-[#c9c7de]">
-          Ukuran Batch Maksimal
-        </label>
-        <input
-          type="number"
-          id="maxBatchSize"
-          min={1}
-          max={20}
-          value={maxBatchSizeInput}
-          onChange={(e) => onMaxBatchSizeChange(e.target.value)}
-          placeholder="20"
-          className="w-full rounded-[9px] border border-white/12 bg-black/34 px-3.5 py-2.5 text-[13px] text-[#f1f0f8] placeholder-[#8b89a6] transition-[border-color,box-shadow] duration-200 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
-        />
-        <span className="mt-1.5 block text-xs leading-normal text-[#9492ab]">
-          Jumlah teks yang dikirim sekaligus ke server per request.
-        </span>
-      </div>
-
-      <div className="mb-[18px]">
-        <label htmlFor="modelSelect" className="mb-[7px] block text-[13px] font-medium text-[#c9c7de]">
-          Model Ollama Aktif
-        </label>
-        <select
-          id="modelSelect"
-          value={selectedModel}
-          onChange={(e) => onSelectedModelChange(e.target.value)}
-          className="w-full cursor-pointer rounded-[9px] border border-white/12 bg-black/34 px-3.5 py-2.5 text-[13px] font-semibold text-violet-300 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
-        >
-          {modelsLoading ? (
-            <option value="" className="bg-[#1a1035] font-normal text-[#e2e0ef]">
-              Memuat model...
-            </option>
-          ) : modelsError ? (
-            <option value="" className="bg-[#1a1035] font-normal text-[#e2e0ef]">
-              {modelsError}
-            </option>
-          ) : models.length === 0 ? (
-            <option value="" className="bg-[#1a1035] font-normal text-[#e2e0ef]">
-              Tidak ada model tersedia
-            </option>
-          ) : (
-            models.map((model) => (
-              <option key={model} value={model} className="bg-[#1a1035] font-normal text-[#e2e0ef]">
-                {model}
-              </option>
-            ))
-          )}
-        </select>
-        <span className="mt-1.5 block text-xs leading-normal text-[#9492ab]">
-          Model yang digunakan untuk menerjemahkan.
-        </span>
-      </div>
-
-      <div className="mb-[18px] flex items-center justify-between gap-3">
-        <div className="flex-1">
-          <label htmlFor="autoTranslate" className="mb-[3px] block text-[13px] font-medium text-[#c9c7de]">
-            Auto-Translate saat halaman dimuat
+      <div className="mb-4 grid grid-cols-1 gap-3.5 sm:grid-cols-[1fr_120px]">
+        <div>
+          <label htmlFor="modelSelect" className="mb-1.5 block text-[12.5px] font-medium text-[#c9c7de]">
+            Model Ollama
           </label>
-          <span className="block text-xs leading-normal text-[#9492ab]">
-            Terjemahkan halaman secara otomatis tanpa klik tombol.
-          </span>
+          <select
+            id="modelSelect"
+            value={selectedModel}
+            onChange={(e) => onSelectedModelChange(e.target.value)}
+            className="w-full cursor-pointer rounded-[9px] border border-white/12 bg-black/34 px-3 py-2 text-[13px] font-semibold text-violet-300 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
+          >
+            {modelsLoading ? (
+              <option value="" className="bg-[#1a1035] font-normal text-[#e2e0ef]">
+                Memuat model...
+              </option>
+            ) : modelsError ? (
+              <option value="" className="bg-[#1a1035] font-normal text-[#e2e0ef]">
+                {modelsError}
+              </option>
+            ) : models.length === 0 ? (
+              <option value="" className="bg-[#1a1035] font-normal text-[#e2e0ef]">
+                Tidak ada model
+              </option>
+            ) : (
+              models.map((model) => (
+                <option key={model} value={model} className="bg-[#1a1035] font-normal text-[#e2e0ef]">
+                  {model}
+                </option>
+              ))
+            )}
+          </select>
         </div>
+
+        <div>
+          <label htmlFor="maxBatchSize" className="mb-1.5 block text-[12.5px] font-medium text-[#c9c7de]">
+            Batch (1–20)
+          </label>
+          <input
+            type="number"
+            id="maxBatchSize"
+            min={1}
+            max={20}
+            value={maxBatchSizeInput}
+            onChange={(e) => onMaxBatchSizeChange(e.target.value)}
+            placeholder="20"
+            className="w-full rounded-[9px] border border-white/12 bg-black/34 px-3 py-2 text-[13px] text-[#f1f0f8] placeholder-[#8b89a6] transition-[border-color,box-shadow] duration-200 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
+          />
+        </div>
+      </div>
+
+      <div className="mb-4 flex items-center justify-between gap-3 rounded-[10px] border border-white/[0.06] bg-black/20 px-3.5 py-2.5">
+        <label htmlFor="autoTranslate" className="cursor-pointer text-[13px] font-medium text-[#d6d4ea]">
+          Auto-Translate saat halaman dimuat
+        </label>
         <label className="relative h-6 w-11 shrink-0 cursor-pointer">
           <input
             type="checkbox"
@@ -158,9 +148,9 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
       </div>
 
       <div>
-        <div className="mb-[7px] flex items-center justify-between gap-2">
-          <label htmlFor="addHostInput" className="block text-[13px] font-medium text-[#c9c7de]">
-            Situs yang Dikecualikan (Auto-Translate Dijeda)
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <label htmlFor="addHostInput" className="block text-[12.5px] font-medium text-[#c9c7de]">
+            Situs Dikecualikan
           </label>
           <button
             type="button"
@@ -183,17 +173,17 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
                 handleAddHosts();
               }
             }}
-            placeholder="Tambah domain, mis. github.com atau mail.google.com"
+            placeholder="github.com (tekan Enter, termasuk subdomain)"
             aria-label="Tambah domain yang dikecualikan"
-            className="flex-1 rounded-[9px] border border-white/12 bg-black/34 px-3.5 py-2.5 text-[13px] text-[#f1f0f8] placeholder-[#8b89a6] transition-[border-color,box-shadow] duration-200 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
+            className="flex-1 rounded-[9px] border border-white/12 bg-black/34 px-3 py-2 text-[13px] text-[#f1f0f8] placeholder-[#8b89a6] transition-[border-color,box-shadow] duration-200 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
           />
           <button
             type="button"
             id="addHostBtn"
             onClick={handleAddHosts}
-            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-white/14 bg-white/8 px-3.5 py-2.5 text-[13px] font-semibold whitespace-nowrap text-[#e2e0ef] transition-all duration-250 hover:-translate-y-px hover:bg-white/13 active:scale-[0.98]"
+            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-white/12 bg-white/[0.07] px-3.5 py-2 text-[12.5px] font-semibold whitespace-nowrap text-[#e2e0ef] transition-all duration-200 hover:bg-white/12 active:scale-[0.98]"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Tambah</span>
           </button>
         </div>
@@ -209,22 +199,20 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
             }}
             onBlur={handleBulkTextBlur}
             placeholder="Satu domain per baris atau dipisahkan koma"
-            className="mt-2.5 w-full resize-y rounded-[9px] border border-white/12 bg-black/34 px-3.5 py-2.5 text-[13px] leading-normal text-[#f1f0f8] placeholder-[#8b89a6] transition-[border-color,box-shadow] duration-200 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
+            className="mt-2.5 w-full resize-y rounded-[9px] border border-white/12 bg-black/34 px-3 py-2 text-[13px] leading-normal text-[#f1f0f8] placeholder-[#8b89a6] transition-[border-color,box-shadow] duration-200 outline-none focus:border-violet-400/60 focus:shadow-[0_0_0_3px_rgba(139,92,246,0.12)]"
           />
         ) : (
           <>
-            <div
-              id="disabledHostsChips"
-              aria-live="polite"
-              className="mt-2.5 flex min-h-9 flex-wrap items-center gap-2 rounded-[10px] border border-white/8 bg-black/22 px-2.5 py-2"
-            >
-              {disabledHosts.length === 0 ? (
-                <span className="text-xs text-[#9492ab]">Belum ada situs yang dikecualikan</span>
-              ) : (
-                disabledHosts.map((host) => (
+            {disabledHosts.length > 0 && (
+              <div
+                id="disabledHostsChips"
+                aria-live="polite"
+                className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-[10px] border border-white/8 bg-black/22 px-2.5 py-2"
+              >
+                {disabledHosts.map((host) => (
                   <span
                     key={host}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/35 bg-violet-500/20 py-1 pr-2 pl-[11px] text-xs font-medium text-violet-100"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/35 bg-violet-500/20 py-0.5 pr-1.5 pl-2.5 text-[11.5px] font-medium text-violet-100"
                   >
                     <span>{host}</span>
                     <button
@@ -232,14 +220,14 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
                       onClick={() => handleRemoveHost(host)}
                       aria-label={`Hapus ${host}`}
                       title={`Hapus ${host}`}
-                      className="inline-flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#e2e0ef] transition-colors duration-150 hover:bg-red-500/38 hover:text-white"
+                      className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#e2e0ef] transition-colors duration-150 hover:bg-red-500/38 hover:text-white"
                     >
-                      <X className="h-3 w-3" aria-hidden="true" />
+                      <X className="h-2.5 w-2.5" aria-hidden="true" />
                     </button>
                   </span>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            )}
             <textarea
               id="disabledHosts"
               className="sr-only"
@@ -251,18 +239,6 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
             />
           </>
         )}
-
-        <span className="mt-1.5 block text-xs leading-normal text-[#9492ab]">
-          Tekan Enter atau klik Tambah untuk memasukkan domain. Subdomain ikut dijeda (mis.{' '}
-          <code className="rounded bg-violet-500/18 px-1.5 py-[1px] text-[11.5px] text-violet-300">
-            github.com
-          </code>{' '}
-          juga menjeda{' '}
-          <code className="rounded bg-violet-500/18 px-1.5 py-[1px] text-[11.5px] text-violet-300">
-            docs.github.com
-          </code>
-          ).
-        </span>
       </div>
     </section>
   );

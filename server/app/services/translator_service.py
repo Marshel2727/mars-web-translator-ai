@@ -18,6 +18,12 @@ BATCH_LINE_RE = re.compile(r"^\s*\[(\d+)\]\s*(.*)")
 CHINESE_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 PLACEHOLDER_TOKEN_RE = re.compile(r"\{\{CODE_\d+\}\}")
 URL_TOKEN_RE = re.compile(r"""https?://[^\s<>"')]+""")
+INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+BRACE_PLACEHOLDER_RE = re.compile(r"(?<!\{)\{[a-zA-Z_][a-zA-Z0-9_.-]*\}(?!\})")
+CLI_FLAG_RE = re.compile(r"(?<!\w)--[a-zA-Z][a-zA-Z0-9_-]+")
+_CODE_OPERATOR_WS_RE = re.compile(
+    r"\s*(===|!==|==|!=|<=|>=|=>|->|&&|\|\||[=<>,:;()\[\]{}])\s*"
+)
 UNCHANGED_RESULT_FEEDBACK = "Hasil terjemahan sama dengan teks asli."
 MISSING_TECH_TOKEN_FEEDBACK = "Token teknis atau URL penting hilang dari hasil terjemahan."
 
@@ -37,6 +43,75 @@ PROMPT_LEAK_MARKERS = (
     "<input_json>",
     "</input_json>",
 )
+
+
+def _normalize_code_spacing(code: str) -> str:
+    """Normalize internal whitespace around operators and delimiters in inline code."""
+    collapsed = re.sub(r"\s+", " ", code.strip())
+    return _CODE_OPERATOR_WS_RE.sub(r"\1", collapsed)
+
+
+def _restore_inline_code_spans(original_text: str, translated_text: str) -> str:
+    """Restore verbatim source backtick spans when only operator/delimiter spacing changed."""
+    if "`" not in original_text or "`" not in translated_text:
+        return translated_text
+
+    norm_map: dict[str, str | None] = {}
+    for code in INLINE_CODE_RE.findall(original_text):
+        orig_inner = code.strip()
+        if not orig_inner:
+            continue
+        key = _normalize_code_spacing(orig_inner)
+        if key not in norm_map:
+            norm_map[key] = orig_inner
+        elif norm_map[key] != orig_inner:
+            norm_map[key] = None
+
+    def _replace(match: re.Match[str]) -> str:
+        cand = match.group(1).strip()
+        if not cand:
+            return match.group(0)
+        orig_inner = norm_map.get(_normalize_code_spacing(cand))
+        if orig_inner is not None and cand != orig_inner:
+            return f"`{orig_inner}`"
+        return match.group(0)
+
+    return INLINE_CODE_RE.sub(_replace, translated_text)
+
+
+def _mask_inline_code(text: str) -> tuple[str, dict[str, str]]:
+    """Mask inline backtick code spans with non-colliding {{CODE_n}} placeholders."""
+    if "`" not in text:
+        return text, {}
+
+    next_idx = (
+        max(
+            (int(m.group(0)[7:-2]) for m in PLACEHOLDER_TOKEN_RE.finditer(text)),
+            default=-1,
+        )
+        + 1
+    )
+    code_map: dict[str, str] = {}
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal next_idx
+        placeholder = f"{{{{CODE_{next_idx}}}}}"
+        next_idx += 1
+        code_map[placeholder] = match.group(0)
+        return placeholder
+
+    masked = INLINE_CODE_RE.sub(_replace, text)
+    return masked, code_map
+
+
+def _unmask_inline_code(text: str | None, code_map: dict[str, str]) -> str | None:
+    """Restore masked {{CODE_n}} placeholders back to their original backtick spans."""
+    if not text or not code_map:
+        return text
+    restored = text
+    for placeholder, original_span in code_map.items():
+        restored = restored.replace(placeholder, original_span)
+    return restored
 
 
 def _options_to_dict(options: OllamaOptionsPayload | None) -> dict | None:
@@ -85,6 +160,27 @@ class TranslatorService:
         )
         sanitized = self._sanitize_model_output(original_text=text, translated_text=result)
         validated, feedback = self._run_qa_pipeline(text, sanitized)
+
+        if (
+            validated is None
+            and feedback == MISSING_TECH_TOKEN_FEEDBACK
+            and mode in ("translate", "subtitle")
+            and "`" in text
+        ):
+            masked_text, code_map = _mask_inline_code(text)
+            if code_map:
+                retry_prompt = build_prompt(text=masked_text, mode=mode)
+                retry_result = await self.ollama_client.generate(
+                    retry_prompt,
+                    model=self.model,
+                    options=_options_to_dict(options),
+                    keep_alive=options.keep_alive if options else None,
+                )
+                unmasked = _unmask_inline_code(retry_result, code_map) or ""
+                retry_sanitized = self._sanitize_model_output(
+                    original_text=text, translated_text=unmasked
+                )
+                validated, feedback = self._run_qa_pipeline(text, retry_sanitized)
 
         if feedback == UNCHANGED_RESULT_FEEDBACK:
             logger.info("Translation unchanged; keeping the original text.")
@@ -194,69 +290,74 @@ class TranslatorService:
                 unique_items.append(item)
             norm_groups[norm].append(item)
 
-        chunks = self._chunk_items(unique_items, settings.MAX_BATCH_CHARS)
-        logger.info(
-            "Batch split into %d chunk(s) for %d unique uncached items (%d total uncached)",
-            len(chunks), len(unique_items), len(uncached_items),
-        )
-
-        unique_results: dict[str, str] = {}
-        all_cache_entries: list[tuple[str, str, str, str]] = []
-
-        for chunk in chunks:
-            prompt_items = [{"id": item.id, "text": item.text} for item in chunk]
-            prompt = build_batch_translate_prompt(items=prompt_items, mode=mode)
-            raw_result = await self.ollama_client.generate(
-                prompt,
-                model=self.model,
-                options=_options_to_dict(options),
-                keep_alive=options.keep_alive if options else None,
+        if mode == "explain" and len(unique_items) == 1:
+            unique_results = await self._translate_items_individually(
+                items=unique_items, mode=mode, options=options,
+            )
+        else:
+            chunks = self._chunk_items(unique_items, settings.MAX_BATCH_CHARS)
+            logger.info(
+                "Batch split into %d chunk(s) for %d unique uncached items (%d total uncached)",
+                len(chunks), len(unique_items), len(uncached_items),
             )
 
-            try:
-                parsed_results = self._parse_batch_result(raw_result, len(chunk))
-            except ValueError as exc:
-                logger.warning(
-                    "Batch translation list parsing failed (chunk of %d items): %s",
-                    len(chunk), exc,
-                )
-                logger.debug("Raw model output for failed batch chunk:\n%s", raw_result)
-                fallback = await self._translate_items_individually(
-                    items=chunk, mode=mode, options=options,
-                )
-                unique_results.update(fallback)
-                continue
+            unique_results: dict[str, str] = {}
+            all_cache_entries: list[tuple[str, str, str, str]] = []
 
-            for idx, text in parsed_results.items():
-                item = chunk[idx]
-                sanitized = self._sanitize_model_output(
-                    original_text=item.text, translated_text=text,
+            for chunk in chunks:
+                prompt_items = [{"id": item.id, "text": item.text} for item in chunk]
+                prompt = build_batch_translate_prompt(items=prompt_items, mode=mode)
+                raw_result = await self.ollama_client.generate(
+                    prompt,
+                    model=self.model,
+                    options=_options_to_dict(options),
+                    keep_alive=options.keep_alive if options else None,
                 )
-                validated, feedback = self._run_qa_pipeline(item.text, sanitized)
-                if validated is not None:
-                    unique_results[item.id] = validated
-                    all_cache_entries.append((item.text, mode, validated, profile))
-                elif feedback == UNCHANGED_RESULT_FEEDBACK:
-                    # This is a valid terminal result for code, product names, and terms
-                    # that should remain in English. Do not spend another request on fallback.
-                    unique_results[item.id] = item.text
-                elif feedback:
-                    logger.warning("Batch QA rejected item id=%s: %s", item.id, feedback)
 
-        if all_cache_entries:
-            try:
-                await self.cache.set_batch(all_cache_entries)
-            except Exception as exc:
-                logger.warning("Failed to cache batch results: %s", exc)
+                try:
+                    parsed_results = self._parse_batch_result(raw_result, len(chunk))
+                except ValueError as exc:
+                    logger.warning(
+                        "Batch translation list parsing failed (chunk of %d items): %s",
+                        len(chunk), exc,
+                    )
+                    logger.debug("Raw model output for failed batch chunk:\n%s", raw_result)
+                    fallback = await self._translate_items_individually(
+                        items=chunk, mode=mode, options=options,
+                    )
+                    unique_results.update(fallback)
+                    continue
 
-        missing_items = [
-            item for item in unique_items if item.id not in unique_results
-        ]
-        if missing_items:
-            fallback_results = await self._translate_items_individually(
-                items=missing_items, mode=mode, options=options,
-            )
-            unique_results.update(fallback_results)
+                for idx, text in parsed_results.items():
+                    item = chunk[idx]
+                    sanitized = self._sanitize_model_output(
+                        original_text=item.text, translated_text=text,
+                    )
+                    validated, feedback = self._run_qa_pipeline(item.text, sanitized)
+                    if validated is not None:
+                        unique_results[item.id] = validated
+                        all_cache_entries.append((item.text, mode, validated, profile))
+                    elif feedback == UNCHANGED_RESULT_FEEDBACK:
+                        # This is a valid terminal result for code, product names, and terms
+                        # that should remain in English. Do not spend another request on fallback.
+                        unique_results[item.id] = item.text
+                    elif feedback:
+                        logger.warning("Batch QA rejected item id=%s: %s", item.id, feedback)
+
+            if all_cache_entries:
+                try:
+                    await self.cache.set_batch(all_cache_entries)
+                except Exception as exc:
+                    logger.warning("Failed to cache batch results: %s", exc)
+
+            missing_items = [
+                item for item in unique_items if item.id not in unique_results
+            ]
+            if missing_items:
+                fallback_results = await self._translate_items_individually(
+                    items=missing_items, mode=mode, options=options,
+                )
+                unique_results.update(fallback_results)
 
         translated_results: dict[str, str] = {}
         for group in norm_groups.values():
@@ -371,6 +472,7 @@ class TranslatorService:
         cleaned_text = re.sub(r"[ \t]+", " ", cleaned_text)
         cleaned_text = re.sub(r" *\n *", "\n", cleaned_text)
         cleaned_text = re.sub(r"\n{3,}", "\n\n", cleaned_text).strip()
+        cleaned_text = _restore_inline_code_spans(original_text, cleaned_text)
 
         if any(marker.lower() in cleaned_text.lower() for marker in PROMPT_LEAK_MARKERS):
             logger.warning("Model output contains prompt leak marker. Returning None.")
@@ -399,7 +501,7 @@ class TranslatorService:
     def _check_technical_tokens(
         self, original_text: str, translated_text: str
     ) -> str | None:
-        """Ensure code placeholders and URLs from original_text appear in translated_text."""
+        """Ensure code placeholders, URLs, inline code, template vars, and CLI flags are preserved."""
         for token in dict.fromkeys(PLACEHOLDER_TOKEN_RE.findall(original_text)):
             if token not in translated_text:
                 return MISSING_TECH_TOKEN_FEEDBACK
@@ -407,6 +509,27 @@ class TranslatorService:
         for url in dict.fromkeys(URL_TOKEN_RE.findall(original_text)):
             cleaned_url = url.rstrip(".,;:!?")
             if cleaned_url and cleaned_url not in translated_text:
+                return MISSING_TECH_TOKEN_FEEDBACK
+
+        translated_backtick_norms = {
+            _normalize_code_spacing(span)
+            for span in INLINE_CODE_RE.findall(translated_text)
+            if span.strip()
+        }
+        for code in dict.fromkeys(INLINE_CODE_RE.findall(original_text)):
+            inner = code.strip()
+            if inner and (
+                inner not in translated_text
+                and _normalize_code_spacing(inner) not in translated_backtick_norms
+            ):
+                return MISSING_TECH_TOKEN_FEEDBACK
+
+        for placeholder in dict.fromkeys(BRACE_PLACEHOLDER_RE.findall(original_text)):
+            if not PLACEHOLDER_TOKEN_RE.fullmatch(placeholder) and placeholder not in translated_text:
+                return MISSING_TECH_TOKEN_FEEDBACK
+
+        for flag in dict.fromkeys(CLI_FLAG_RE.findall(original_text)):
+            if flag not in translated_text:
                 return MISSING_TECH_TOKEN_FEEDBACK
 
         return None
@@ -454,15 +577,20 @@ class TranslatorService:
         results: dict[str, str] = {}
         for item in items:
             try:
-                prompt = build_prompt(text=item.text, mode=mode)
+                if mode in ("translate", "subtitle"):
+                    prompt_text, code_map = _mask_inline_code(item.text)
+                else:
+                    prompt_text, code_map = item.text, {}
+                prompt = build_prompt(text=prompt_text, mode=mode)
                 result = await self.ollama_client.generate(
                     prompt,
                     model=self.model,
                     options=_options_to_dict(options),
                     keep_alive=options.keep_alive if options else None,
                 )
+                unmasked = _unmask_inline_code(result, code_map) or ""
                 sanitized = self._sanitize_model_output(
-                    original_text=item.text, translated_text=result
+                    original_text=item.text, translated_text=unmasked
                 )
                 validated, feedback = self._run_qa_pipeline(item.text, sanitized)
                 results[item.id] = validated or item.text

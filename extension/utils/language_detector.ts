@@ -166,14 +166,14 @@ export function detectLanguage(text: string): LanguageDetectionResult {
   const indonesianScore = indonesianHits / words.length;
   const englishScore = englishHits / words.length;
 
-  if (indonesianHits >= 2 && indonesianScore >= 0.18 && indonesianScore > englishScore * 1.35) {
+  if (indonesianHits >= 2 && indonesianScore >= 0.18 && indonesianScore > englishScore) {
     return {
       language: 'id',
       confidence: indonesianScore,
     };
   }
 
-  if (englishHits >= 2 && englishScore >= 0.16 && englishScore > indonesianScore) {
+  if (englishHits >= 2 && englishScore >= 0.16 && englishScore > indonesianScore * 1.2) {
     return {
       language: 'en',
       confidence: englishScore,

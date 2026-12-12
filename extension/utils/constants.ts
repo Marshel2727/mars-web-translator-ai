@@ -10,6 +10,8 @@ export const LEGACY_CACHE_STORAGE_KEY = 'marsTranslationCacheV1';
 
 export const REQUEST_MESSAGE = 'MARS_BACKEND_REQUEST';
 export const BADGE_MESSAGE = 'MARS_UPDATE_BADGE';
+export const NATIVE_HOST_NAME = 'com.mars.translator';
+export const NATIVE_HOST_REQUEST_MESSAGE = 'MARS_NATIVE_HOST_REQUEST';
 
 export interface BackendOperationSpec {
   readonly method: 'GET' | 'POST' | 'DELETE';
@@ -60,6 +62,19 @@ export const SKIP_SELECTOR = [
   '.language-shell',
   '.language-yaml',
   '.language-xml',
+  'time',
+  '[contenteditable="true"]',
+  '[contenteditable=""]',
+  '[aria-live="polite"]',
+  '[aria-live="assertive"]',
+  '.ytp-caption-segment',
+  '.captions-text',
+  '.caption-window',
+  '.vjs-text-track-display',
+  '.shaka-text-container',
+  '.jw-captions',
+  '.plyr__captions',
+  '[data-purpose="captions-cue-text"]',
 ].join(', ');
 
 export const BLOCKED_HOSTS: readonly string[] = [

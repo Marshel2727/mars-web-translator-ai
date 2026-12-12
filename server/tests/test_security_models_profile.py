@@ -276,6 +276,38 @@ def test_health_includes_gpu_telemetry_when_available(test_client):
     assert active_info["gpu_percent"] == 100
     assert active_info["vram_bytes"] == 6_000_000_000
     assert active_info["size_bytes"] == 6_000_000_000
+    client_class.return_value.get_model_gpu_info.assert_awaited_once_with(active)
+    client_class.return_value.is_model_on_gpu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_health_payload_avoids_duplicate_ps_call_when_gpu_info_has_on_gpu():
+    from app.api.v1.endpoints.health import get_health_payload
+
+    active = get_active_model()
+    with (
+        patch(
+            "app.api.v1.endpoints.health.list_installed_models",
+            new=AsyncMock(return_value=[active]),
+        ),
+        patch("app.api.v1.endpoints.health.OllamaClient") as client_class,
+    ):
+        client_class.return_value.get_model_gpu_info = AsyncMock(
+            return_value={
+                "on_gpu": True,
+                "size_bytes": 6_000_000_000,
+                "vram_bytes": 6_000_000_000,
+                "gpu_percent": 100,
+            }
+        )
+        client_class.return_value.is_model_on_gpu = AsyncMock(return_value=True)
+
+        payload, healthy = await get_health_payload()
+
+    assert healthy is True
+    assert payload["active_model"]["gpu"] is True
+    client_class.return_value.get_model_gpu_info.assert_awaited_once_with(active)
+    client_class.return_value.is_model_on_gpu.assert_not_awaited()
 
 
 class _FakeHttpClient:
