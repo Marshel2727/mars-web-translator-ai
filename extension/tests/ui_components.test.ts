@@ -2,10 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { describeApiError, formatNativeHostPhase } from '~/components/popup/helpers';
 import { updateTabBadge } from '~/lib/background/worker_logic';
 import {
+  getSubtitleType,
+  isValidVttPayload,
+  isValidYouTubePayload,
+  resolveValidatedSubtitleFormat,
+} from '~/lib/content/subtitle_matcher';
+import {
+  clearSubtitleCache,
+  didLastTranslateAbort,
   dismissSubtitleToast,
+  getSessionToken,
+  initSubtitleTranslator,
+  processTrackElement,
+  restoreSubtitle,
   showSubtitleStatus,
+  translateSubtitleChunks,
 } from '~/lib/content/subtitle_translator';
 import {
   escapeHtml,
@@ -15,6 +29,7 @@ import {
   removeTooltip,
   showTranslationTooltip,
 } from '~/lib/content/tooltip';
+import { MarsExtensionApiError } from '~/utils/api';
 import { detectMatchingPreset, parseDisabledHosts, PRESETS } from '~/utils/settings';
 
 const EXTENSION_DIR = path.resolve(import.meta.dirname, '..');
@@ -77,6 +92,39 @@ describe('UI components and migrated helpers', () => {
     const wxtConfigText = fs.readFileSync(path.join(EXTENSION_DIR, 'wxt.config.ts'), 'utf8');
     expect(wxtConfigText).toContain('interceptor.js');
     expect(wxtConfigText).toContain('web_accessible_resources');
+    expect(wxtConfigText).toContain("'nativeMessaging'");
+  });
+
+  it('formatNativeHostPhase and describeApiError handle native host phases and error codes', () => {
+    expect(formatNativeHostPhase('starting_ollama', 'starting')).toBe('Menyalakan Ollama...');
+    expect(formatNativeHostPhase('loading_model', 'starting')).toBe('Memuat model GPU...');
+    expect(formatNativeHostPhase('starting_backend', 'starting')).toBe('Menjalankan server...');
+    expect(formatNativeHostPhase('unloading_model', 'stopping')).toBe('Melepas VRAM...');
+    expect(formatNativeHostPhase('stopping_backend', 'stopping')).toBe('Menghentikan server...');
+    expect(formatNativeHostPhase('stopping_ollama', 'stopping')).toBe('Mematikan Ollama...');
+    expect(formatNativeHostPhase(null, 'starting')).toBe('Menyalakan server...');
+    expect(formatNativeHostPhase(null, 'stopping')).toBe('Menghentikan server...');
+    expect(formatNativeHostPhase(null, 'running')).toBeNull();
+
+    expect(
+      describeApiError(
+        new MarsExtensionApiError({
+          code: 'NATIVE_HOST_NOT_INSTALLED',
+          status: 0,
+          message: 'raw',
+        }),
+      ),
+    ).toBe('Native host belum terpasang. Jalankan native_host\\install_host.bat');
+
+    expect(
+      describeApiError(
+        new MarsExtensionApiError({
+          code: 'NATIVE_HOST_ERROR',
+          status: 0,
+          message: 'raw',
+        }),
+      ),
+    ).toBe('Gagal menghubungi native host lokal');
   });
 
   it('detectMatchingPreset and parseDisabledHosts handle presets, custom values, and hosts', () => {
@@ -528,6 +576,489 @@ describe('UI components and migrated helpers', () => {
         } finally {
           dismissSubtitleToast(true);
         }
+      },
+    );
+  });
+
+  it('subtitle_matcher filters out non-subtitle URLs and validates payloads', () => {
+    expect(getSubtitleType('https://api.example.com/v1/profile.json')).toBeNull();
+    expect(getSubtitleType('https://www.youtube.com/youtubei/v1/account?prettyPrint=false')).toBeNull();
+    expect(getSubtitleType('https://www.youtube.com/api/access/status')).toBeNull();
+    expect(getSubtitleType('https://www.youtube.com/success')).toBeNull();
+
+    expect(getSubtitleType('https://www.youtube.com/api/timedtext?v=abc&lang=en')).toBe('youtube');
+    expect(getSubtitleType('https://www.youtube.com/caption?id=1')).toBe('youtube');
+    expect(getSubtitleType('https://cdn.example.com/subs/en.vtt?token=1')).toBe('vtt');
+    expect(getSubtitleType('https://cdn.example.com/subs/en.srt')).toBe('vtt');
+    expect(getSubtitleType('https://cdn.example.com/subtitle/123')).toBe('vtt');
+    expect(getSubtitleType('https://cdn.example.com/caption_data?clip=1')).toBe('vtt');
+
+    expect(isValidVttPayload('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello')).toBe(true);
+    expect(isValidVttPayload('1\n00:00:01,000 --> 00:00:03,000\nHello')).toBe(true);
+    expect(isValidVttPayload('<html><body>Not a subtitle</body></html>')).toBe(false);
+
+    expect(isValidYouTubePayload('{"events":[{"segs":[{"utf8":"Hello"}]}]}')).toBe(true);
+    expect(isValidYouTubePayload('{"status":"ok"}')).toBe(false);
+
+    expect(resolveValidatedSubtitleFormat('youtube', '{"events":[]}')).toBe('youtube');
+    expect(resolveValidatedSubtitleFormat('youtube', '{"ok":true}')).toBeNull();
+    expect(resolveValidatedSubtitleFormat('vtt', '{"events":[]}')).toBe('youtube');
+    expect(resolveValidatedSubtitleFormat('vtt', '{"ok":true}')).toBeNull();
+    expect(resolveValidatedSubtitleFormat('vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHi')).toBe('vtt');
+  });
+
+  it('subtitle_translator authenticates window.postMessage bridge with per-session token', async () => {
+    const windowListeners = new Map<string, (event: MessageEvent) => unknown>();
+    const postedMessages: unknown[] = [];
+    const translateBatchMock = vi.fn().mockResolvedValue({
+      results: [{ id: 'vtt_0', translated_text: 'Halo dunia' }],
+    });
+
+    const mockWindow = {
+      addEventListener(type: string, fn: (event: MessageEvent) => unknown) {
+        windowListeners.set(type, fn);
+      },
+      removeEventListener(type: string, fn: (event: MessageEvent) => unknown) {
+        if (windowListeners.get(type) === fn) {
+          windowListeners.delete(type);
+        }
+      },
+      postMessage(data: unknown) {
+        postedMessages.push(data);
+      },
+    };
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevLocation = g.location;
+
+    let cleanup: (() => void) | null = null;
+    try {
+      Object.defineProperty(g, 'window', {
+        value: mockWindow,
+        writable: true,
+        configurable: true,
+      });
+      Object.defineProperty(g, 'location', {
+        value: { hostname: 'example.com' },
+        writable: true,
+        configurable: true,
+      });
+
+      const token = getSessionToken();
+      expect(token.length).toBeGreaterThanOrEqual(16);
+
+      cleanup = initSubtitleTranslator({
+        apiClient: { translateBatch: translateBatchMock },
+      });
+
+      const listener = windowListeners.get('message');
+      expect(typeof listener).toBe('function');
+
+      // Unauthenticated message (missing token) must be ignored
+      await listener?.({
+        source: mockWindow,
+        data: {
+          type: 'MARS_TRANSLATE_SUBTITLE',
+          url: 'https://cdn.example.com/test.vtt',
+          content: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello world',
+          subtitleType: 'vtt',
+        },
+      } as unknown as MessageEvent);
+
+      // Wrong token must also be ignored
+      await listener?.({
+        source: mockWindow,
+        data: {
+          type: 'MARS_TRANSLATE_SUBTITLE',
+          url: 'https://cdn.example.com/test.vtt',
+          content: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello world',
+          subtitleType: 'vtt',
+          token: 'forged-token',
+        },
+      } as unknown as MessageEvent);
+
+      expect(translateBatchMock).not.toHaveBeenCalled();
+      expect(postedMessages).toHaveLength(0);
+
+      // Authenticated message with valid sessionToken must proceed and reply with token
+      await listener?.({
+        source: mockWindow,
+        data: {
+          type: 'MARS_TRANSLATE_SUBTITLE',
+          url: 'https://cdn.example.com/test.vtt',
+          content: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello world',
+          subtitleType: 'vtt',
+          token,
+        },
+      } as unknown as MessageEvent);
+
+      expect(translateBatchMock).toHaveBeenCalledTimes(1);
+      expect(postedMessages).toContainEqual(
+        expect.objectContaining({
+          type: 'MARS_SUBTITLE_TRANSLATED',
+          originalUrl: 'https://cdn.example.com/test.vtt',
+          token,
+        }),
+      );
+
+      clearSubtitleCache();
+      expect(postedMessages).toContainEqual({
+        type: 'MARS_CLEAR_SUBTITLE_CACHE',
+        token,
+      });
+    } finally {
+      cleanup?.();
+      dismissSubtitleToast(true);
+      if (prevWindow === undefined) delete g.window;
+      else Object.defineProperty(g, 'window', { value: prevWindow, writable: true, configurable: true });
+      if (prevLocation === undefined) delete g.location;
+      else Object.defineProperty(g, 'location', { value: prevLocation, writable: true, configurable: true });
+    }
+  });
+
+  it('showSubtitleStatus avoids replacing spinner iconEl.innerHTML on progress updates and updates on state change', async () => {
+    let iconHtml = '';
+    let iconSetCount = 0;
+    let labelText = '';
+    let progressBarWidth = '';
+    let progressTrackDisplay = '';
+
+    const createToastDocument = () => ({
+      documentElement: {
+        appendChild(node: unknown) {
+          return node;
+        },
+      },
+      createElement() {
+        return {
+          id: '',
+          attributes: {} as Record<string, string>,
+          style: { cssText: '' },
+          shadowRoot: null as unknown,
+          setAttribute(k: string, v: string) {
+            this.attributes[k] = v;
+          },
+          getAttribute(k: string) {
+            return this.attributes[k];
+          },
+          attachShadow() {
+            const pill = {
+              classList: {
+                _c: new Set<string>(),
+                add(c: string) {
+                  this._c.add(c);
+                },
+                remove(c: string) {
+                  this._c.delete(c);
+                },
+              },
+              addEventListener() {},
+            };
+            const iconEl = {
+              set innerHTML(v: string) {
+                iconHtml = v;
+                iconSetCount += 1;
+              },
+              get innerHTML() {
+                return iconHtml;
+              },
+            };
+            const labelEl = {
+              set textContent(v: string) {
+                labelText = v;
+              },
+              get textContent() {
+                return labelText;
+              },
+            };
+            const trackEl = {
+              style: {
+                set display(v: string) {
+                  progressTrackDisplay = v;
+                },
+                get display() {
+                  return progressTrackDisplay;
+                },
+              },
+            };
+            const barEl = {
+              style: {
+                set width(v: string) {
+                  progressBarWidth = v;
+                },
+                get width() {
+                  return progressBarWidth;
+                },
+              },
+            };
+            const shadow = {
+              innerHTML: '',
+              querySelector: (sel: string) => (sel === '.mars-toast' ? pill : null),
+              getElementById: (id: string) => {
+                if (id === 'mars-toast-icon') return iconEl;
+                if (id === 'mars-toast-label') return labelEl;
+                if (id === 'mars-toast-progress-track') return trackEl;
+                if (id === 'mars-toast-progress-bar') return barEl;
+                return null;
+              },
+            };
+            this.shadowRoot = shadow;
+            return shadow;
+          },
+          remove() {},
+        };
+      },
+    });
+
+    await withGlobals({ document: createToastDocument() }, () => {
+      try {
+        showSubtitleStatus('Menerjemahkan Subtitle...', 0);
+        expect(iconSetCount).toBe(1);
+        expect(iconHtml).toContain('mars-spin');
+
+        showSubtitleStatus('Menerjemahkan Subtitle...', 35);
+        showSubtitleStatus('Menerjemahkan Subtitle...', 70);
+        expect(iconSetCount).toBe(1);
+        expect(labelText).toBe('Menerjemahkan Subtitle... (70%)');
+        expect(progressBarWidth).toBe('70%');
+
+        showSubtitleStatus('Subtitle Diterjemahkan', 100, true, false);
+        expect(iconSetCount).toBe(2);
+        expect(iconHtml).toContain('mars-success');
+
+        showSubtitleStatus('Server Backend Mati / Offline', null, false, true);
+        expect(iconSetCount).toBe(3);
+        expect(iconHtml).toContain('mars-error');
+
+        dismissSubtitleToast(true);
+        showSubtitleStatus('Menerjemahkan Subtitle...', 10);
+        expect(iconSetCount).toBe(4);
+        expect(iconHtml).toContain('mars-spin');
+      } finally {
+        dismissSubtitleToast(true);
+      }
+    });
+  });
+
+  it('translateSubtitleChunks offline abort marks aborted and skips success toast in messageListener', async () => {
+    let iconHtml = '';
+    let labelText = '';
+    const windowListeners = new Map<string, (event: MessageEvent) => unknown>();
+    const postedMessages: unknown[] = [];
+
+    const mockWindow = {
+      addEventListener(type: string, fn: (event: MessageEvent) => unknown) {
+        windowListeners.set(type, fn);
+      },
+      removeEventListener(type: string, fn: (event: MessageEvent) => unknown) {
+        if (windowListeners.get(type) === fn) {
+          windowListeners.delete(type);
+        }
+      },
+      postMessage(data: unknown) {
+        postedMessages.push(data);
+      },
+    };
+
+    const mockDocument = {
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      documentElement: {
+        appendChild(node: unknown) {
+          return node;
+        },
+      },
+      createElement() {
+        return {
+          id: '',
+          style: { cssText: '' },
+          setAttribute() {},
+          attachShadow() {
+            const pill = {
+              classList: { add() {}, remove() {} },
+              addEventListener() {},
+            };
+            return {
+              innerHTML: '',
+              querySelector: (sel: string) => (sel === '.mars-toast' ? pill : null),
+              getElementById: (id: string) => {
+                if (id === 'mars-toast-icon') {
+                  return {
+                    set innerHTML(v: string) {
+                      iconHtml = v;
+                    },
+                    get innerHTML() {
+                      return iconHtml;
+                    },
+                  };
+                }
+                if (id === 'mars-toast-label') {
+                  return {
+                    set textContent(v: string) {
+                      labelText = v;
+                    },
+                    get textContent() {
+                      return labelText;
+                    },
+                  };
+                }
+                if (id === 'mars-toast-progress-track' || id === 'mars-toast-progress-bar') {
+                  return { style: { display: '', width: '' } };
+                }
+                return null;
+              },
+            };
+          },
+          remove() {},
+        };
+      },
+    };
+
+    const items = Array.from({ length: 25 }, (_, idx) => ({
+      id: `vtt_${idx}`,
+      text: `Line ${idx}`,
+    }));
+    const vttPayload = [
+      'WEBVTT',
+      '',
+      ...items.flatMap((item, idx) => [
+        `00:00:${String(idx).padStart(2, '0')}.000 --> 00:00:${String(idx + 1).padStart(2, '0')}.000`,
+        item.text,
+        '',
+      ]),
+    ].join('\n');
+
+    const failingApi = {
+      translateBatch: vi.fn().mockRejectedValue(new Error('Network error')),
+    };
+
+    let cleanup: (() => void) | null = null;
+    await withGlobals(
+      {
+        window: mockWindow,
+        document: mockDocument,
+        location: { hostname: 'example.com' },
+        MutationObserver: class {
+          observe() {}
+          disconnect() {}
+        },
+      },
+      async () => {
+        try {
+          const resultMap = await translateSubtitleChunks(items, 'https://cdn.example.com/sub.vtt', {
+            apiClient: failingApi,
+          });
+          expect(didLastTranslateAbort()).toBe(true);
+          expect(failingApi.translateBatch).toHaveBeenCalledTimes(2);
+          expect(resultMap.vtt_0).toBe('Line 0');
+          expect(resultMap.vtt_24).toBe('Line 24');
+          expect(iconHtml).toContain('mars-error');
+          expect(labelText).toBe('Server Backend Mati / Offline');
+
+          dismissSubtitleToast(true);
+          iconHtml = '';
+          labelText = '';
+
+          cleanup = initSubtitleTranslator({ apiClient: failingApi });
+          const listener = windowListeners.get('message');
+          const token = getSessionToken();
+
+          await listener?.({
+            source: mockWindow,
+            data: {
+              type: 'MARS_TRANSLATE_SUBTITLE',
+              url: 'https://cdn.example.com/offline.vtt',
+              content: vttPayload,
+              subtitleType: 'vtt',
+              token,
+            },
+          } as unknown as MessageEvent);
+
+          expect(didLastTranslateAbort()).toBe(true);
+          expect(iconHtml).toContain('mars-error');
+          expect(iconHtml).not.toContain('mars-success');
+          expect(labelText).toBe('Server Backend Mati / Offline');
+
+          const okApi = {
+            translateBatch: vi.fn().mockResolvedValue({
+              results: [{ id: 'vtt_0', translated_text: 'Baris 0' }],
+            }),
+          };
+          const okMap = await translateSubtitleChunks(
+            [{ id: 'vtt_0', text: 'Line 0' }],
+            'https://cdn.example.com/ok.vtt',
+            { apiClient: okApi },
+          );
+          expect(didLastTranslateAbort()).toBe(false);
+          expect(okMap.vtt_0).toBe('Baris 0');
+        } finally {
+          cleanup?.();
+          dismissSubtitleToast(true);
+        }
+      },
+    );
+  });
+
+  it('restoreSubtitle marks tracks as restored so processTrackElement skips immediate re-translation', async () => {
+    const attrs = new Map<string, string>([
+      ['src', 'blob:translated'],
+      ['data-mars-translated', 'true'],
+      ['data-mars-original-src', 'https://cdn.example.com/en.vtt'],
+      ['data-mars-blob-url', 'blob:translated'],
+    ]);
+    const attrOrder: string[] = [];
+    const revokedUrls: string[] = [];
+
+    const mockTrack = {
+      kind: 'subtitles',
+      setAttribute(name: string, value: string) {
+        attrOrder.push(`${name}=${value}`);
+        attrs.set(name, value);
+      },
+      getAttribute(name: string) {
+        return attrs.get(name) ?? null;
+      },
+      hasAttribute(name: string) {
+        return attrs.has(name);
+      },
+      removeAttribute(name: string) {
+        attrs.delete(name);
+      },
+      closest() {
+        return null;
+      },
+    } as unknown as HTMLTrackElement;
+
+    const fetchMock = vi.fn();
+
+    await withGlobals(
+      {
+        window: { postMessage: vi.fn() },
+        document: {
+          querySelectorAll: (sel: string) =>
+            sel === 'track[data-mars-translated]' ? [mockTrack] : [],
+        },
+        fetch: fetchMock,
+        URL: {
+          ...URL,
+          revokeObjectURL: (url: string) => revokedUrls.push(url),
+        },
+      },
+      async () => {
+        await restoreSubtitle();
+
+        expect(attrs.get('src')).toBe('https://cdn.example.com/en.vtt');
+        expect(attrs.get('data-mars-translated')).toBe('restored');
+        expect(revokedUrls).toEqual(['blob:translated']);
+
+        const restoredIdx = attrOrder.indexOf('data-mars-translated=restored');
+        const srcIdx = attrOrder.indexOf('src=https://cdn.example.com/en.vtt');
+        expect(restoredIdx).toBeGreaterThanOrEqual(0);
+        expect(srcIdx).toBeGreaterThan(restoredIdx);
+
+        await processTrackElement(mockTrack);
+        expect(fetchMock).not.toHaveBeenCalled();
       },
     );
   });

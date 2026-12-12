@@ -23,6 +23,7 @@ describe('cache profile and persistent cache', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -40,6 +41,24 @@ describe('cache profile and persistent cache', () => {
     expect(replacer.getCachedTranslation('us')).toBeUndefined();
     expect(replacer.getCachedTranslation('U  S')).toBeUndefined();
     expect(replacer.getCachedTranslation('Line 1\nLine 2')).toBe('Baris');
+  });
+
+  it('trims leading/trailing whitespace in cache keys while preserving node whitespace', () => {
+    const context: CacheContext = {
+      translationProfile: 'p1',
+      model: 'm1',
+      optionsFingerprint: 'o1',
+    };
+    const replacer = makeReplacer(context);
+    replacer.setCachedTranslation('Hello', 'Halo');
+
+    expect(replacer.getCachedTranslation('  Hello  ')).toBe('Halo');
+    expect(replacer.getCachedTranslation('\n\tHello\t\n')).toBe('Halo');
+
+    const node = { nodeType: 3, nodeValue: '  Hello\n' } as unknown as Text;
+    const applied = replacer.applyCachedTranslations([node]);
+    expect(applied).toBe(1);
+    expect(node.nodeValue).toBe('  Halo\n');
   });
 
   it('requires verified profile and separates model/options/profile', () => {
@@ -78,5 +97,77 @@ describe('cache profile and persistent cache', () => {
     expect(map.get('key')).toBe('value');
     const storedAfter = await fakeBrowser.storage.local.get(LEGACY_CACHE_STORAGE_KEY);
     expect(storedAfter[LEGACY_CACHE_STORAGE_KEY]).toBeUndefined();
+  });
+
+  it('applyCachedTranslations sets applying state before mutating nodeValue and releases asynchronously', () => {
+    vi.useFakeTimers();
+    const context: CacheContext = {
+      translationProfile: 'p1',
+      model: 'm1',
+      optionsFingerprint: 'o1',
+    };
+    let isApplying = false;
+    const applyingStatesSeen: boolean[] = [];
+    let applyingDuringWrite: boolean | undefined;
+
+    const replacer = createTextReplacer({
+      originalTextMap: new Map(),
+      translationCache: new Map(),
+      isTranslatableNode: () => true,
+      getApplyingState: () => isApplying,
+      setApplyingState: (val) => {
+        isApplying = val;
+        applyingStatesSeen.push(val);
+      },
+      getCacheContext: () => context,
+    });
+    replacer.setCachedTranslation('Hello world', 'Halo dunia');
+
+    let currentValue = '  Hello world  ';
+    const node = {
+      nodeType: 3,
+      get nodeValue() {
+        return currentValue;
+      },
+      set nodeValue(next: string) {
+        applyingDuringWrite = isApplying;
+        currentValue = next;
+      },
+    } as unknown as Text;
+
+    const applied = replacer.applyCachedTranslations([node]);
+    expect(applied).toBe(1);
+    expect(applyingDuringWrite).toBe(true);
+    expect(isApplying).toBe(true);
+    expect(applyingStatesSeen).toEqual([true]);
+
+    vi.runAllTimers();
+    expect(isApplying).toBe(false);
+    expect(applyingStatesSeen).toEqual([true, false]);
+  });
+
+  it('getAppliedTranslation tracks exact applied nodeValue with preserved whitespace', () => {
+    const context: CacheContext = {
+      translationProfile: 'p1',
+      model: 'm1',
+      optionsFingerprint: 'o1',
+    };
+    const replacer = makeReplacer(context);
+    replacer.setCachedTranslation('Hello', 'Halo');
+
+    const cachedNode = { nodeType: 3, nodeValue: '\n  Hello\t' } as unknown as Text;
+    expect(replacer.applyCachedTranslations([cachedNode])).toBe(1);
+    expect(replacer.getAppliedTranslation(cachedNode)).toBe('\n  Halo\t');
+
+    const directNode = { nodeType: 3, nodeValue: '  Save changes  ' } as unknown as Text;
+    expect(
+      replacer.applyTranslation(directNode, '  Save changes  ', 'Simpan perubahan', {
+        saveToCache: false,
+      }),
+    ).toBe(true);
+    expect(replacer.getAppliedTranslation(directNode)).toBe('  Simpan perubahan  ');
+
+    expect(replacer.recordExternalRevert(directNode)).toBe(false);
+    expect(replacer.getAppliedTranslation(directNode)).toBeUndefined();
   });
 });

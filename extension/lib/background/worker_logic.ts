@@ -1,8 +1,11 @@
 import type { WxtBrowser } from 'wxt/browser';
+import { extractOllamaOptions } from '../../utils/api';
 import {
   BADGE_MESSAGE,
   DEFAULT_API_BASE,
   LEGACY_CACHE_STORAGE_KEY,
+  NATIVE_HOST_NAME,
+  NATIVE_HOST_REQUEST_MESSAGE,
   OPERATIONS,
   REQUEST_MESSAGE,
   SETTINGS_STORAGE_KEY,
@@ -14,11 +17,17 @@ import type {
   BackendOperationName,
   BadgeState,
   MarsSettings,
+  NativeHostAction,
+  NativeHostResponse,
+  OllamaInferenceOptions,
   SerializedWorkerError,
   TranslateBatchResponse,
+  TranslateItem,
 } from '../../utils/types';
 
-export { OPERATIONS, REQUEST_MESSAGE };
+export { NATIVE_HOST_NAME, NATIVE_HOST_REQUEST_MESSAGE, OPERATIONS, REQUEST_MESSAGE };
+
+const ALLOWED_NATIVE_HOST_ACTIONS = new Set<string>(['status', 'start', 'stop']);
 
 type StorageNamespace = WxtBrowser['storage'];
 
@@ -277,6 +286,42 @@ export function updateTabBadge(
   }
 }
 
+export async function callNativeHost(action: string): Promise<NativeHostResponse> {
+  if (!ALLOWED_NATIVE_HOST_ACTIONS.has(action)) {
+    throw new WorkerApiError('ACTION_FORBIDDEN', 'Aksi native host tidak diizinkan.');
+  }
+
+  const runtime = getExtensionBrowser()?.runtime;
+  if (typeof runtime?.sendNativeMessage !== 'function') {
+    throw new WorkerApiError('NATIVE_HOST_ERROR', 'Native messaging runtime tidak tersedia.', 0);
+  }
+
+  try {
+    const response = await runtime.sendNativeMessage(NATIVE_HOST_NAME, {
+      action: action as NativeHostAction,
+    });
+    if (!response || typeof response !== 'object') {
+      throw new WorkerApiError('NATIVE_HOST_ERROR', 'Respons native host tidak valid.', 0);
+    }
+    return response as NativeHostResponse;
+  } catch (error) {
+    if (error instanceof WorkerApiError) throw error;
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    if (/specified native messaging host not found|native messaging host.*not found/i.test(message)) {
+      throw new WorkerApiError(
+        'NATIVE_HOST_NOT_INSTALLED',
+        'Native host belum terpasang. Jalankan native_host\\install_host.bat terlebih dahulu.',
+        0,
+      );
+    }
+    throw new WorkerApiError(
+      'NATIVE_HOST_ERROR',
+      message || 'Gagal menghubungi native host lokal.',
+      0,
+    );
+  }
+}
+
 export async function initializeExtension(): Promise<void> {
   const extBrowser = getExtensionBrowser();
   if (extBrowser?.storage?.local?.remove) {
@@ -309,12 +354,24 @@ export function registerBackgroundListeners(): void {
 
   extBrowser.runtime.onMessage?.addListener((rawMessage, sender, sendResponse) => {
     const message = rawMessage as
-      | { type?: string; state?: BadgeState | string; operation?: string; payload?: unknown }
+      | {
+          type?: string;
+          state?: BadgeState | string;
+          operation?: string;
+          payload?: unknown;
+          action?: string;
+        }
       | undefined;
 
     if (message?.type === BADGE_MESSAGE) {
       updateTabBadge(sender?.tab?.id, message.state ?? '');
       return;
+    }
+    if (message?.type === NATIVE_HOST_REQUEST_MESSAGE) {
+      callNativeHost(String(message.action ?? ''))
+        .then((data) => sendResponse({ ok: true, data }))
+        .catch((error) => sendResponse({ ok: false, error: serializeError(error) }));
+      return true;
     }
     if (message?.type !== REQUEST_MESSAGE) return;
 
@@ -330,11 +387,34 @@ export function registerBackgroundListeners(): void {
     const selectedText = info.selectionText.trim();
     if (selectedText.length < 3) return;
 
+    let options: OllamaInferenceOptions = {};
     try {
-      const data = await requestBackend<TranslateBatchResponse>('translate', {
-        mode,
-        items: [{ id: 'ctx-1', text: selectedText }],
-      });
+      const syncStorage = extBrowser.storage?.sync;
+      if (syncStorage && typeof syncStorage.get === 'function') {
+        const syncData = (await syncStorage.get(SETTINGS_STORAGE_KEY)) as
+          | Record<string, unknown>
+          | undefined;
+        const settings = (syncData?.[SETTINGS_STORAGE_KEY] ?? {}) as Partial<MarsSettings>;
+        options = extractOllamaOptions(settings);
+      }
+    } catch {
+      options = {};
+    }
+
+    const body: {
+      mode: 'explain' | 'translate';
+      items: TranslateItem[];
+      options?: OllamaInferenceOptions;
+    } = {
+      mode,
+      items: [{ id: 'ctx-1', text: selectedText }],
+    };
+    if (Object.keys(options).length > 0) {
+      body.options = options;
+    }
+
+    try {
+      const data = await requestBackend<TranslateBatchResponse>('translate', body);
       await extBrowser.tabs?.sendMessage(tab.id, {
         type: MESSAGE_TYPES.SHOW_TRANSLATION_TOOLTIP,
         text: data.results?.[0]?.translated_text || 'Tidak ada hasil.',

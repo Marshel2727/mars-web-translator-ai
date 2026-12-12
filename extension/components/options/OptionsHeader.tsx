@@ -2,24 +2,22 @@ import React from 'react';
 import { Orbit } from 'lucide-react';
 
 /**
- * Page header displaying the Mars Translator branding and subtitle.
+ * Clean, compact header for the Options page.
  */
 export const OptionsHeader: React.FC = () => {
   return (
-    <header className="mb-7 flex items-center gap-3.5">
-      <span
-        className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-violet-400/35 bg-violet-500/16 text-violet-300 shadow-[0_0_18px_rgba(139,92,246,0.25)]"
-        aria-hidden="true"
-      >
-        <Orbit className="h-5 w-5" />
-      </span>
-      <div>
-        <h1 className="text-[22px] leading-[1.3] font-bold text-violet-100">
-          Mars Translator — Pengaturan
-        </h1>
-        <p className="mt-[3px] text-[13px] text-[#a4a2bc]">
-          Konfigurasikan koneksi server, model, performa, dan cache terjemahan
-        </p>
+    <header className="mb-5 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-3">
+        <span
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-violet-400/35 bg-violet-500/16 text-violet-300 shadow-[0_0_16px_rgba(139,92,246,0.22)]"
+          aria-hidden="true"
+        >
+          <Orbit className="h-[18px] w-[18px]" />
+        </span>
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-[20px] leading-tight font-bold text-violet-100">Pengaturan</h1>
+          <span className="text-[12px] font-medium text-[#8b89a6]">Mars Translator</span>
+        </div>
       </div>
     </header>
   );

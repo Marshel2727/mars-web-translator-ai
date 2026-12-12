@@ -158,7 +158,7 @@ export function App() {
     await browser.storage.local.remove(TOKEN_STORAGE_KEY);
     setTokenInput('');
     setHasStoredToken(false);
-    showToast('Token API dihapus dari perangkat ini');
+    showToast('Token API dihapus');
   };
 
   const handleApplyPreset = (presetKey: PresetKey) => {
@@ -169,18 +169,18 @@ export function App() {
     setTopP(preset.topP);
     setKeepAlive(preset.keepAlive);
     setHasUnsavedChanges(true);
-    showToast(`✓ Preset "${preset.label}" diterapkan`);
+    showToast(`Preset "${preset.label}" diterapkan`);
   };
 
   const handleClearBrowserCache = async () => {
     await browser.storage.local.remove([CACHE_STORAGE_KEY, LEGACY_CACHE_STORAGE_KEY]);
-    showToast('✓ Cache browser dihapus');
+    showToast('Cache browser dihapus');
   };
 
   const handleClearServerCache = async () => {
     try {
       await api.clearServerCache();
-      showToast('✓ Cache server dihapus');
+      showToast('Cache server dihapus');
     } catch (error) {
       showToast(describeApiError(error), false);
     }
@@ -252,7 +252,7 @@ export function App() {
       if (activationError) {
         showToast(`Pengaturan disimpan; ${describeApiError(activationError)}`, false);
       } else {
-        showToast('✓ Pengaturan disimpan');
+        showToast('Pengaturan disimpan');
       }
     } catch (error) {
       showToast(describeApiError(error), false);
@@ -278,7 +278,7 @@ export function App() {
       setHasUnsavedChanges(false);
 
       await fetchModels();
-      showToast('↺ Pengaturan di-reset ke default');
+      showToast('Pengaturan di-reset ke default');
     } catch (error) {
       showToast(describeApiError(error), false);
     } finally {
@@ -288,7 +288,7 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[linear-gradient(145deg,#0f0b1e_0%,#1a1035_50%,#0d1b2a_100%)] text-[#e2e0ef]">
-      <div className="mx-auto max-w-[640px] px-4 pt-6 pb-32 sm:px-6 sm:pt-9 sm:pb-[104px]">
+      <div className="mx-auto max-w-[600px] px-4 pt-6 pb-24 sm:px-6">
         <OptionsHeader />
 
         <ServerConnectionCard

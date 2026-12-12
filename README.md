@@ -15,7 +15,7 @@ Project ini dibuat sebagai penerjemah lokal untuk dokumentasi software dan AI. I
 
 ## Komponen utama
 
-- Chrome/Brave Extension Manifest V3 (`v1.2`) untuk teks halaman dan subtitle video.
+- Chrome/Brave/Edge Extension Manifest V3 (`v1.2`, WXT + React + TypeScript) untuk teks halaman dan subtitle video.
 - FastAPI di `127.0.0.1:8000`.
 - Ollama dengan model resmi `mars-translator-gemma4:latest`, berbasis `gemma4:e4b-it-qat`.
 - Cache browser V2 dan cache SQLite backend V2 yang terikat pada model, prompt, glossary, dan parameter inferensi (`translation_profile`).
@@ -67,7 +67,8 @@ Alur pemrosesan:
 
 | Bagian | Teknologi |
 |---|---|
-| Browser client | Chrome Extension Manifest V3 (100% lokal tanpa font eksternal) |
+| Browser client | Chrome Extension Manifest V3 — WXT 0.21, React 19, TypeScript, Tailwind CSS v4 (100% lokal tanpa font eksternal) |
+| Kontrol server | Native Messaging (`com.mars.translator`) |
 | Backend | Python, FastAPI, Uvicorn |
 | Model runtime | Ollama (Flash Attention + KV Cache `q8_0`) |
 | Model dasar | `gemma4:e4b-it-qat` |
@@ -75,15 +76,20 @@ Alur pemrosesan:
 | Cache backend | SQLite dan `aiosqlite` |
 | HTTP client | `httpx` |
 | Validasi | Pydantic |
-| Pengujian | Pytest dan Node.js Test Runner |
+| Pengujian | Pytest dan Vitest |
 
 ## Struktur project
 
 ```text
 mars-web-translator-ai/
-├── extension/                  # Chrome Extension Manifest V3
-│   ├── src/                    # Background, content, popup, options, shared
-│   └── tests/                  # Unit test extension
+├── extension/                  # Chrome Extension MV3 (WXT + React + TypeScript + Tailwind CSS v4)
+│   ├── entrypoints/            # background.ts, content.ts, interceptor.ts, popup/, options/
+│   ├── components/             # Komponen UI React (popup/, options/)
+│   ├── lib/                    # Logika background/ dan content/
+│   ├── utils/                  # API client, constants, language detector, settings, types
+│   ├── public/                 # Ikon extension (icon/*.png)
+│   └── tests/                  # Unit test extension (*.test.ts, Vitest)
+├── native_host/                # Native Messaging host (com.mars.translator) & installer Windows
 ├── server/
 │   ├── app/
 │   │   ├── api/v1/endpoints/  # Health, models, translate, cache, WebSocket
@@ -106,6 +112,7 @@ mars-web-translator-ai/
 
 - Windows 10/11 dengan GPU yang didukung Ollama (direkomendasikan minimal 8 GB VRAM, seperti RTX 4060).
 - Python 3.11 atau lebih baru.
+- Node.js dan npm (untuk build dan pengujian extension WXT).
 - Ollama (`>= 0.30.5` untuk dukungan `gemma4`).
 - Chrome, Brave, atau browser Chromium lain.
 
@@ -176,14 +183,30 @@ Urutan startup:
 
 ## Memasang extension
 
-1. Buka `chrome://extensions` atau `brave://extensions`.
+Build extension terlebih dahulu:
+
+```powershell
+cd "C:\project AI\mars-web-translator-ai\extension"
+npm install
+npm run build
+```
+
+Untuk mode development dengan HMR & auto-reload browser, jalankan `npm run dev`.
+
+1. Buka `chrome://extensions`, `brave://extensions`, atau `edge://extensions`.
 2. Aktifkan Developer Mode.
-3. Klik **Load unpacked** dan pilih folder `extension/`.
+3. Klik **Load unpacked** dan pilih folder `extension/.output/chrome-mv3`.
 4. Buka halaman **Pengaturan** Mars Translator.
 5. Isi Server URL `http://127.0.0.1:8000`.
 6. Salin nilai `MARS_API_TOKEN` dari `server/.env` ke kolom Token API lalu simpan (preset default **Seimbang** memakai `num_ctx=4096`, `num_predict=1024`).
 
 Token disimpan di `chrome.storage.local`, tidak di `storage.sync`, dan hanya service worker yang menambahkannya ke request backend.
+
+### Kontrol server ON/OFF dari Popup (Native Messaging, Windows)
+
+1. Salin **Extension ID** (32 karakter huruf kecil `a-p`) dari `chrome://extensions`, `brave://extensions`, atau `edge://extensions`.
+2. Jalankan `native_host\install_host.bat` (tanpa hak Admin) dan masukkan Extension ID tersebut (pisahkan dengan koma jika memakai lebih dari satu browser). Installer akan membuat `native_host\com.mars.translator.json` dan mendaftarkan host `com.mars.translator` di registry `HKCU` untuk Chrome, Brave, dan Edge.
+3. Buka popup extension lalu gunakan tombol **Nyalakan** / **Matikan** untuk menyalakan atau menghentikan Ollama, model GPU, dan FastAPI dari browser. Jalankan `native_host\uninstall_host.bat` kapan saja untuk menghentikan server dan menghapus registrasi host.
 
 ## API
 
@@ -292,7 +315,7 @@ Kategori data mencakup dokumentasi, programming, DevOps, AI, UI, subtitle, artik
 - [x] Sanitasi output, QA pipeline, validasi token teknis/URL, dan glossary terkompilasi.
 - [x] Token, Origin, model, GPU telemetry, dan safe VRAM switching.
 - [x] Mode khusus `subtitle`, preset RTX 4060, dan jeda per situs (`disabledHosts`).
-- [x] Unit test backend (`pytest`) dan extension (`node --test`).
+- [x] Unit test backend (`pytest`) dan extension (`vitest`).
 - [x] Dataset train, validation, dan eval.
 - [x] Eval runner untuk golden dataset.
 - [x] Baseline semantic fidelity dan naturalness.
@@ -306,12 +329,12 @@ Kategori data mencakup dokumentasi, programming, DevOps, AI, UI, subtitle, artik
 cd "C:\project AI\mars-web-translator-ai\server"
 .\venv\Scripts\python.exe -m pytest -q
 
-cd ..
-node --test extension\tests\*.test.js
-Get-ChildItem extension -Recurse -Filter *.js | ForEach-Object { node --check $_.FullName }
+cd ..\extension
+npm run compile   # Typecheck TypeScript (tsc --noEmit)
+npm test          # Unit test Vitest (vitest run)
 ```
 
-`extension/src/content/page_scanner.js` masih eksperimental, sengaja tidak dimuat oleh manifest, dan tidak menggunakan mode API `fix`.
+`extension/lib/content/page_scanner.ts` masih eksperimental, sengaja tidak dimuat oleh entrypoint, dan tidak menggunakan mode API `fix`.
 
 ## Evaluasi model (Eval Runner)
 

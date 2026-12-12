@@ -10,7 +10,7 @@ export default defineConfig({
     name: 'Mars Web Translator AI',
     version: '1.2.0',
     description: 'Translate dokumentasi web menggunakan FastAPI dan Ollama lokal.',
-    permissions: ['activeTab', 'scripting', 'storage', 'contextMenus'],
+    permissions: ['activeTab', 'scripting', 'storage', 'contextMenus', 'nativeMessaging'],
     host_permissions: [
       'http://127.0.0.1:8000/*',
       'http://localhost:8000/*',

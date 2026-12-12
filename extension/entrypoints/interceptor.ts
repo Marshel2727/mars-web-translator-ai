@@ -1,4 +1,9 @@
 import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
+import {
+  getSubtitleType,
+  resolveValidatedSubtitleFormat,
+  type SubtitleFormatType,
+} from '~/lib/content/subtitle_matcher';
 
 interface MarsVideoInfoState {
   platform?: string;
@@ -22,13 +27,17 @@ interface MarsXMLHttpRequest extends XMLHttpRequest {
   _marsHeadersPatched?: boolean;
 }
 
-interface MarsTextTrackCue extends TextTrackCue {
+type MarsTextTrackCueWithState = TextTrackCue & {
   _marsTranslated?: boolean;
-}
-
-type SubtitleFormatType = 'youtube' | 'vtt' | 'json';
+};
 
 export default defineUnlistedScript(() => {
+  const currentScript = document.currentScript as HTMLScriptElement | null;
+  const sessionToken = currentScript?.dataset?.marsToken || '';
+  if (currentScript) {
+    delete currentScript.dataset.marsToken;
+  }
+
   const win = window as MarsWindow;
   if (win._marsSubtitleInterceptorInjected) return;
   win._marsSubtitleInterceptorInjected = true;
@@ -66,6 +75,7 @@ export default defineUnlistedScript(() => {
 
   window.addEventListener('message', (event: MessageEvent) => {
     if (event.source !== window || !event.data) return;
+    if (!sessionToken || event.data.token !== sessionToken) return;
 
     if (event.data.type === 'MARS_SUBTITLE_TRANSLATED') {
       const { originalUrl, translatedContent } = event.data as {
@@ -83,7 +93,7 @@ export default defineUnlistedScript(() => {
       translationCache.clear();
       translationInFlight.clear();
       pendingTranslations.clear();
-      window.postMessage({ type: 'MARS_CACHE_CLEARED' }, '*');
+      window.postMessage({ type: 'MARS_CACHE_CLEARED', token: sessionToken }, '*');
     }
 
     if (event.data.type === 'MARS_ENABLE_PASSTHROUGH') {
@@ -135,6 +145,7 @@ export default defineUnlistedScript(() => {
           url,
           content: originalText,
           subtitleType,
+          token: sessionToken,
         },
         '*',
       );
@@ -155,21 +166,6 @@ export default defineUnlistedScript(() => {
 
     translationInFlight.set(url, translationPromise);
     return translationPromise;
-  }
-
-  function getSubtitleType(url: string): SubtitleFormatType | null {
-    if (url.includes('/api/timedtext')) return 'youtube';
-    if (url.match(/\.(vtt|srt|sbv|ass|ssa|sub|idx)(\?|#|$)/i)) return 'vtt';
-    if (
-      url.includes('youtube.com') &&
-      (url.includes('caption') || url.includes('cc') || url.includes('subtitle'))
-    ) {
-      return 'youtube';
-    }
-    if (url.endsWith('.json') || url.includes('/subtitle/') || url.includes('caption_data')) {
-      return 'json';
-    }
-    return null;
   }
 
   window.fetch = function (...args: Parameters<typeof fetch>): Promise<Response> {
@@ -208,8 +204,8 @@ export default defineUnlistedScript(() => {
           return response;
         }
 
-        const subtitleType = subtitleTypeByUrl;
-        if (subtitleType === 'vtt' && !originalText.trim().startsWith('WEBVTT')) {
+        const subtitleType = resolveValidatedSubtitleFormat(subtitleTypeByUrl, originalText);
+        if (!subtitleType) {
           return response;
         }
 
@@ -288,9 +284,9 @@ export default defineUnlistedScript(() => {
     }
 
     const url = this._marsUrl || '';
-    const subtitleType = getSubtitleType(url);
+    const subtitleTypeByUrl = getSubtitleType(url);
 
-    if (!subtitleType) {
+    if (!subtitleTypeByUrl) {
       originalXHRSend.call(this, body);
       return;
     }
@@ -316,11 +312,6 @@ export default defineUnlistedScript(() => {
       return;
     }
 
-    win.marsVideoInfo = win.marsVideoInfo || {};
-    win.marsVideoInfo.subtitleDetected = true;
-    win.marsVideoInfo.subtitleFormat = subtitleType;
-    win.marsVideoInfo.subtitleLoadMethod = 'xhr';
-
     void (async () => {
       try {
         const response = await originalFetch.call(window, url, {
@@ -329,6 +320,17 @@ export default defineUnlistedScript(() => {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const originalText = await response.text();
+
+        const subtitleType = resolveValidatedSubtitleFormat(subtitleTypeByUrl, originalText);
+        if (!subtitleType) {
+          originalXHRSend.call(xhr, body);
+          return;
+        }
+
+        win.marsVideoInfo = win.marsVideoInfo || {};
+        win.marsVideoInfo.subtitleDetected = true;
+        win.marsVideoInfo.subtitleFormat = subtitleType;
+        win.marsVideoInfo.subtitleLoadMethod = 'xhr';
 
         const translatedText = await getOrStartTranslation(url, originalText, subtitleType);
         let responseValue: unknown = translatedText;
@@ -400,7 +402,7 @@ export default defineUnlistedScript(() => {
   if (window.TextTrack && window.TextTrack.prototype.addCue) {
     const originalAddCue = window.TextTrack.prototype.addCue;
     window.TextTrack.prototype.addCue = function (cue: TextTrackCue): void {
-      const marsCue = cue as MarsTextTrackCue & { text?: string };
+      const marsCue = cue as MarsTextTrackCueWithState & { text?: string };
       if (marsCue && marsCue.text && !marsCue._marsTranslated) {
         const originalText = marsCue.text;
         marsCue._marsTranslated = true;
@@ -427,6 +429,6 @@ export default defineUnlistedScript(() => {
     setTimeout(() => {
       win._marsSubtitlePassthrough = false;
     }, 10000);
-    window.postMessage({ type: 'MARS_CACHE_CLEARED' }, '*');
+    window.postMessage({ type: 'MARS_CACHE_CLEARED', token: sessionToken }, '*');
   };
 });

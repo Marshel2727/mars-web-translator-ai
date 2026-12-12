@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   invalidateLocalToken,
   invalidateSyncConfig,
@@ -13,7 +13,12 @@ import {
   type ViewportTranslatorApi,
 } from '~/lib/content/viewport_translator';
 import { api, invalidateOptionsCache } from '~/utils/api';
-import { MAX_BATCH_SIZE, SETTINGS_STORAGE_KEY, TOKEN_STORAGE_KEY } from '~/utils/constants';
+import {
+  MAX_BATCH_SIZE,
+  SETTINGS_STORAGE_KEY,
+  SKIP_SELECTOR,
+  TOKEN_STORAGE_KEY,
+} from '~/utils/constants';
 import { detectLanguage, shouldSkipTranslation } from '~/utils/language_detector';
 import { DEFAULT_SETTINGS, parseDisabledHosts, PRESETS } from '~/utils/settings';
 import type { TranslateItem } from '~/utils/types';
@@ -204,6 +209,7 @@ async function withDomEnvironment<T>(
 
 describe('DOM, language detection, perf caching, and settings', () => {
   afterEach(() => {
+    vi.useRealTimers();
     invalidateOptionsCache();
     resetWorkerStateForTests();
   });
@@ -223,6 +229,20 @@ describe('DOM, language detection, perf caching, and settings', () => {
 
     const onlyTechTokens = 'See https://example.com/a/b/c `fooBarBaz` {{CODE_12}}';
     expect(detectLanguage(onlyTechTokens).language).toBe('unknown');
+
+    // Aligned thresholds with server/app/utils/language_detector.py:
+    // id requires indonesianScore > englishScore (not * 1.35): 4 id hits vs 3 en hits out of 10 words
+    const mixedIdDominant = 'dan untuk dengan dari and for with alpha beta gamma';
+    expect(detectLanguage(mixedIdDominant).language).toBe('id');
+    expect(shouldSkipTranslation(mixedIdDominant)).toBe(true);
+
+    // en requires englishScore > indonesianScore * 1.2: 4 en hits vs 4 id hits -> unknown; 5 en hits vs 4 id hits -> en
+    const tiedEnId = 'and for with from dan untuk dengan dari alpha beta';
+    expect(detectLanguage(tiedEnId).language).toBe('unknown');
+
+    const mixedEnDominant = 'and for with from this dan untuk dengan dari alpha';
+    expect(detectLanguage(mixedEnDominant).language).toBe('en');
+    expect(shouldSkipTranslation(mixedEnDominant)).toBe(false);
   });
 
   it('domScanner caches per-parent visibility and viewport checks within a scan', async () => {
@@ -620,5 +640,124 @@ describe('DOM, language detection, perf caching, and settings', () => {
       'https://docs.github.com/en/actions\nGITHUB.COM\nlocalhost:3000, docs.github.com\n',
     );
     expect(parsed).toEqual(['docs.github.com', 'github.com', 'localhost']);
+  });
+
+  it('SKIP_SELECTOR excludes live regions, editable fields, timestamps, and caption overlays', () => {
+    const selectors = SKIP_SELECTOR.split(',').map((s) => s.trim());
+    for (const required of [
+      'time',
+      '[contenteditable="true"]',
+      '[contenteditable=""]',
+      '[aria-live="polite"]',
+      '[aria-live="assertive"]',
+      '.ytp-caption-segment',
+      '.captions-text',
+      '.caption-window',
+      '.vjs-text-track-display',
+      '.shaka-text-container',
+      '.jw-captions',
+      '.plyr__captions',
+      '[data-purpose="captions-cue-text"]',
+    ]) {
+      expect(selectors).toContain(required);
+    }
+  });
+
+  it('anti-flicker circuit breaker freezes elements after external reverts or rapid re-translations and domScanner skips them', async () => {
+    vi.useFakeTimers();
+    const textNodes: Text[] = [];
+
+    await withDomEnvironment({ textNodes }, ({ body }) => {
+      const parentEl = createMockElement({
+        tagName: 'DIV',
+        parentElement: body,
+      }) as unknown as Element;
+      const childSpan = createMockElement({
+        tagName: 'SPAN',
+        parentElement: parentEl as unknown as MockElement,
+      }) as unknown as Element;
+      const normalEl = createMockElement({
+        tagName: 'P',
+        parentElement: body,
+      }) as unknown as Element;
+
+      const originalTextMap = new Map<Text, string>();
+      const replacer = createTextReplacer({
+        originalTextMap,
+        translationCache: new Map(),
+        isTranslatableNode: (node, options = {}) =>
+          domScanner.isTranslatableNode(node, options, originalTextMap),
+        getApplyingState: () => false,
+        setApplyingState: () => {},
+        getCacheContext: () => ({
+          translationProfile: 'p1',
+          model: 'm1',
+          optionsFingerprint: '',
+        }),
+      });
+
+      const revertNode = createTextNode('Live status update', parentEl as unknown as MockElement);
+      const descendantNode = createTextNode('Child status detail', childSpan as unknown as MockElement);
+      const normalNode = createTextNode('Normal paragraph text', normalEl as unknown as MockElement);
+      textNodes.push(revertNode, descendantNode, normalNode);
+
+      // 1st external revert does not freeze; window resets after 5000ms
+      expect(replacer.recordExternalRevert(revertNode)).toBe(false);
+      expect(replacer.isElementFrozen(parentEl)).toBe(false);
+
+      vi.advanceTimersByTime(5001);
+      expect(replacer.recordExternalRevert(revertNode)).toBe(false);
+      expect(replacer.isElementFrozen(parentEl)).toBe(false);
+
+      // 2nd external revert within 5000ms freezes parentEl and descendants
+      expect(replacer.recordExternalRevert(revertNode)).toBe(true);
+      expect(replacer.isElementFrozen(parentEl)).toBe(true);
+      expect(replacer.isElementFrozen(childSpan)).toBe(true);
+
+      const frozenOpt = {
+        isElementFrozen: (el: Element) => replacer.isElementFrozen(el),
+      };
+      expect(domScanner.isTranslatableNode(revertNode, frozenOpt, originalTextMap)).toBe(false);
+      expect(domScanner.isTranslatableNode(descendantNode, frozenOpt, originalTextMap)).toBe(false);
+      expect(domScanner.isTranslatableNode(normalNode, frozenOpt, originalTextMap)).toBe(true);
+      expect(domScanner.collectTextNodes(frozenOpt, originalTextMap)).toEqual([normalNode]);
+
+      // Reset clears frozen state
+      replacer.resetFlickerTracking();
+      expect(replacer.isElementFrozen(parentEl)).toBe(false);
+      expect(domScanner.isTranslatableNode(revertNode, frozenOpt, originalTextMap)).toBe(true);
+
+      // >= 3 rapid re-translations for same normalized original text within 5000ms freeze parentEl
+      const rapidNode = createTextNode('Submit form', parentEl as unknown as MockElement);
+      expect(
+        replacer.applyTranslation(rapidNode, 'Submit form', 'Kirim formulir', {
+          saveToCache: false,
+        }),
+      ).toBe(true);
+      rapidNode.nodeValue = 'Submit form';
+      expect(
+        replacer.applyTranslation(rapidNode, 'Submit form', 'Kirim formulir', {
+          saveToCache: false,
+        }),
+      ).toBe(true);
+      expect(replacer.isElementFrozen(parentEl)).toBe(false);
+
+      rapidNode.nodeValue = 'Submit form';
+      expect(
+        replacer.applyTranslation(rapidNode, 'Submit form', 'Kirim formulir', {
+          saveToCache: false,
+        }),
+      ).toBe(true);
+      expect(replacer.isElementFrozen(parentEl)).toBe(true);
+
+      // 4th attempt is blocked while frozen
+      rapidNode.nodeValue = 'Submit form';
+      expect(
+        replacer.applyTranslation(rapidNode, 'Submit form', 'Kirim formulir', {
+          saveToCache: false,
+        }),
+      ).toBe(false);
+      expect(rapidNode.nodeValue).toBe('Submit form');
+    });
   });
 });

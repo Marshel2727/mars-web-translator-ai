@@ -1,5 +1,6 @@
 import { browser, type Browser } from 'wxt/browser';
 import type { MarsExtensionApiError } from '~/utils/api';
+import type { NativeHostPhase, NativeHostStatus } from '~/utils/types';
 
 export type ResultTone = 'info' | 'success' | 'error';
 
@@ -17,6 +18,15 @@ export interface ServerHealthState {
   isPartialGpu: boolean;
 }
 
+export interface ServerControlUiState {
+  status: NativeHostStatus | 'unknown';
+  phase: NativeHostPhase;
+  phaseLabel: string | null;
+  hostInstalled: boolean;
+  pendingAction: 'start' | 'stop' | null;
+  message: string | null;
+}
+
 const API_ERROR_MESSAGES: Record<string, string> = {
   AUTH_MISSING: 'Token API belum diisi — buka Pengaturan',
   AUTH_INVALID: 'Token API tidak valid',
@@ -27,6 +37,17 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   MODEL_NOT_FOUND: 'Model tidak ditemukan di Ollama',
   MODEL_NOT_ACTIVE: 'Model request bukan model aktif',
   GPU_REQUIRED: 'Model tidak menggunakan GPU',
+  NATIVE_HOST_NOT_INSTALLED: 'Native host belum terpasang. Jalankan native_host\\install_host.bat',
+  NATIVE_HOST_ERROR: 'Gagal menghubungi native host lokal',
+};
+
+const NATIVE_HOST_PHASE_LABELS: Record<string, string> = {
+  starting_ollama: 'Menyalakan Ollama...',
+  loading_model: 'Memuat model GPU...',
+  starting_backend: 'Menjalankan server...',
+  unloading_model: 'Melepas VRAM...',
+  stopping_backend: 'Menghentikan server...',
+  stopping_ollama: 'Mematikan Ollama...',
 };
 
 /**
@@ -41,6 +62,30 @@ export function formatVram(vramBytes?: number | null): string | null {
     return `${gb.toFixed(1).replace('.', ',')} GB`;
   }
   return `${Math.round(vramBytes / 1024 ** 2)} MB`;
+}
+
+/**
+ * Maps a native host lifecycle phase or status into a localized progress label.
+ */
+export function formatNativeHostPhase(
+  phase?: NativeHostPhase,
+  status?: NativeHostStatus,
+): string | null {
+  if (typeof phase === 'string' && phase.trim()) {
+    const mapped = NATIVE_HOST_PHASE_LABELS[phase.trim()];
+    if (mapped) return mapped;
+  }
+  if (status === 'starting') return 'Menyalakan server...';
+  if (status === 'stopping') return 'Menghentikan server...';
+  return null;
+}
+
+/**
+ * Extracts the machine-readable error code from an unknown API/runtime error.
+ */
+export function getApiErrorCode(error: unknown): string | undefined {
+  const err = error as Partial<MarsExtensionApiError> | undefined;
+  return typeof err?.code === 'string' ? err.code : undefined;
 }
 
 /**

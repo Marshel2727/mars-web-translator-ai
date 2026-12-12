@@ -91,15 +91,29 @@ export function createViewportTranslator({
   api,
   onTranslationProfile,
 }: CreateViewportTranslatorDeps): ViewportTranslator {
+  function getFrozenChecker(): ((el: Element) => boolean) | undefined {
+    return textReplacer.isElementFrozen
+      ? (el: Element) => textReplacer.isElementFrozen(el)
+      : undefined;
+  }
+
   function enqueueNodes(nodes: Text[], queueType: QueueType): number {
     const queue = queueType === 'priority' ? state.priorityQueue : state.backgroundQueue;
     const queueSet =
       queueType === 'priority' ? state.priorityNodeSet : state.backgroundNodeSet;
     const scanCache = new WeakMap<Element, { allowedParent: boolean; inViewport: boolean }>();
+    const isElementFrozen = getFrozenChecker();
     let queuedCount = 0;
 
     for (const node of nodes) {
-      if (!domScanner.isTranslatableNode(node, {}, state.originalTextMap, scanCache)) {
+      if (
+        !domScanner.isTranslatableNode(
+          node,
+          { isElementFrozen },
+          state.originalTextMap,
+          scanCache,
+        )
+      ) {
         continue;
       }
 
@@ -126,6 +140,7 @@ export function createViewportTranslator({
     const queueSet =
       queueType === 'priority' ? state.priorityNodeSet : state.backgroundNodeSet;
     const scanCache = new WeakMap<Element, { allowedParent: boolean; inViewport: boolean }>();
+    const isElementFrozen = getFrozenChecker();
     const batch: Text[] = [];
     const configuredBatchSize = Number.isFinite(state.maxBatchSize)
       ? state.maxBatchSize
@@ -137,7 +152,14 @@ export function createViewportTranslator({
       if (!node) continue;
       queueSet.delete(node);
 
-      if (!domScanner.isTranslatableNode(node, {}, state.originalTextMap, scanCache)) {
+      if (
+        !domScanner.isTranslatableNode(
+          node,
+          { isElementFrozen },
+          state.originalTextMap,
+          scanCache,
+        )
+      ) {
         state.queuedNodeSet.delete(node);
         continue;
       }
@@ -164,6 +186,7 @@ export function createViewportTranslator({
       {
         visibleOnly: true,
         limit: MAX_PRIORITY_NODES_PER_SCAN,
+        isElementFrozen: getFrozenChecker(),
       },
       state.originalTextMap,
     );
@@ -181,6 +204,7 @@ export function createViewportTranslator({
       {
         visibleOnly: false,
         limit: MAX_BACKGROUND_NODES_PER_SCAN,
+        isElementFrozen: getFrozenChecker(),
       },
       state.originalTextMap,
     );
@@ -250,7 +274,11 @@ export function createViewportTranslator({
     }
 
     let translatedCount = 0;
-    state.isApplyingTranslations = true;
+    if (textReplacer.beginApplying) {
+      textReplacer.beginApplying();
+    } else {
+      state.isApplyingTranslations = true;
+    }
 
     try {
       for (const result of data.results || []) {
@@ -264,6 +292,7 @@ export function createViewportTranslator({
           ) {
             continue;
           }
+          if (textReplacer.isElementFrozen?.(saved.node.parentElement)) continue;
           if (saved.node.nodeValue !== saved.originalText) continue;
 
           const applied = textReplacer.applyTranslation(
@@ -279,9 +308,13 @@ export function createViewportTranslator({
         }
       }
     } finally {
-      setTimeout(() => {
-        state.isApplyingTranslations = false;
-      }, 0);
+      if (textReplacer.endApplying) {
+        textReplacer.endApplying();
+      } else {
+        setTimeout(() => {
+          state.isApplyingTranslations = false;
+        }, 0);
+      }
     }
 
     return translatedCount;

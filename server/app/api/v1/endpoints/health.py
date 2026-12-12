@@ -25,17 +25,25 @@ async def get_health_payload() -> tuple[dict, bool]:
         models = await list_installed_models(client)
         installed = active in models
         if installed:
-            on_gpu = await client.is_model_on_gpu(active)
+            gpu_info = None
             try:
-                gpu_info = client.get_model_gpu_info(active)
-                if inspect.isawaitable(gpu_info):
-                    gpu_info = await gpu_info
-                if isinstance(gpu_info, dict):
-                    gpu_percent = gpu_info.get("gpu_percent")
-                    vram_bytes = gpu_info.get("vram_bytes")
-                    size_bytes = gpu_info.get("size_bytes")
+                candidate = client.get_model_gpu_info(active)
+                if inspect.isawaitable(candidate):
+                    candidate = await candidate
+                if isinstance(candidate, dict):
+                    gpu_info = candidate
             except Exception:
-                pass
+                gpu_info = None
+
+            if gpu_info is not None:
+                gpu_percent = gpu_info.get("gpu_percent")
+                vram_bytes = gpu_info.get("vram_bytes")
+                size_bytes = gpu_info.get("size_bytes")
+
+            if gpu_info is not None and isinstance(gpu_info.get("on_gpu"), bool):
+                on_gpu = bool(gpu_info["on_gpu"])
+            else:
+                on_gpu = await client.is_model_on_gpu(active)
     except OllamaError as exc:
         ollama_state = {"status": "unavailable", "detail": str(exc)}
 

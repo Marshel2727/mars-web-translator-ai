@@ -2,7 +2,7 @@ import type { WxtBrowser } from 'wxt/browser';
 import { browser as wxtBrowser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { domScanner } from '~/lib/content/dom_scanner';
-import { initSubtitleTranslator } from '~/lib/content/subtitle_translator';
+import { clearSubtitleCache, initSubtitleTranslator } from '~/lib/content/subtitle_translator';
 import { createTextReplacer } from '~/lib/content/text_replacer';
 import {
   isAiChatBlocked,
@@ -88,14 +88,32 @@ export default defineContentScript({
       };
     }
 
+    let applyingRefCount = 0;
+    let lastKnownHref = location.href;
+    let lastKnownPathname = location.pathname;
+
     const textReplacer = createTextReplacer({
       originalTextMap: state.originalTextMap,
       translationCache: state.translationCache,
       isTranslatableNode: (node, options = {}) =>
-        domScanner.isTranslatableNode(node, options, state.originalTextMap),
+        domScanner.isTranslatableNode(
+          node,
+          {
+            ...options,
+            isElementFrozen:
+              options.isElementFrozen ?? ((el) => textReplacer.isElementFrozen(el)),
+          },
+          state.originalTextMap,
+        ),
       getApplyingState: () => state.isApplyingTranslations,
       setApplyingState: (value) => {
-        state.isApplyingTranslations = value;
+        if (value) {
+          applyingRefCount += 1;
+          state.isApplyingTranslations = true;
+        } else {
+          applyingRefCount = Math.max(0, applyingRefCount - 1);
+          state.isApplyingTranslations = applyingRefCount > 0;
+        }
       },
       getCacheContext: () => state.cacheContext,
     });
@@ -159,11 +177,11 @@ export default defineContentScript({
             ctx.isInvalid ||
             pageToken !== state.activePageToken ||
             isCurrentPageBlocked() ||
-            !state.autoTranslatePreference
+            !state.autoTranslatePreference ||
+            !state.autoTranslateEnabled
           ) {
             return;
           }
-          state.autoTranslateEnabled = state.autoTranslatePreference;
           viewportTranslator.scheduleViewportTranslate(0);
           viewportTranslator.scheduleBackgroundTranslate(250);
         }, delay);
@@ -172,7 +190,10 @@ export default defineContentScript({
     }
 
     function handleNavigationChange(): void {
+      lastKnownHref = location.href;
+      lastKnownPathname = location.pathname;
       clearNavigationRetries();
+      textReplacer.resetFlickerTracking();
       if (isCurrentPageBlocked()) {
         state.autoTranslateEnabled = false;
         viewportTranslator.clearTimers();
@@ -248,16 +269,39 @@ export default defineContentScript({
 
           if (mutation.type === 'characterData') {
             const textNode = mutation.target as Text;
+            const appliedTranslation = textReplacer.getAppliedTranslation(textNode);
+            if (
+              appliedTranslation !== undefined &&
+              textNode.nodeValue === appliedTranslation
+            ) {
+              continue;
+            }
+
             if (state.originalTextMap.has(textNode)) {
               state.originalTextMap.delete(textNode);
-            }
-            hasRelevantMutation = true;
-          } else if (mutation.type === 'childList' && mutation.addedNodes?.length) {
-            for (const added of mutation.addedNodes) {
-              if (!isMarsUiNode(added)) {
+              const frozen = textReplacer.recordExternalRevert(textNode);
+              if (!frozen) {
                 hasRelevantMutation = true;
-                break;
               }
+            } else if (!textReplacer.isElementFrozen(textNode.parentElement)) {
+              hasRelevantMutation = true;
+            }
+          } else if (mutation.type === 'childList' && mutation.addedNodes?.length) {
+            const targetElement =
+              mutation.target.nodeType === 1
+                ? (mutation.target as Element)
+                : mutation.target.parentElement;
+            if (textReplacer.isElementFrozen(targetElement)) continue;
+
+            for (const added of mutation.addedNodes) {
+              if (isMarsUiNode(added)) continue;
+              const addedElement =
+                added.nodeType === 1
+                  ? (added as Element)
+                  : added.parentElement ?? targetElement;
+              if (textReplacer.isElementFrozen(addedElement)) continue;
+              hasRelevantMutation = true;
+              break;
             }
           }
         }
@@ -279,14 +323,31 @@ export default defineContentScript({
 
       history.pushState = function (...args: Parameters<History['pushState']>): void {
         originalPushState.apply(this, args);
-        handleNavigationChange();
+        if (location.href !== lastKnownHref) {
+          lastKnownHref = location.href;
+          lastKnownPathname = location.pathname;
+          handleNavigationChange();
+        }
       };
 
       history.replaceState = function (
         ...args: Parameters<History['replaceState']>
       ): void {
         originalReplaceState.apply(this, args);
-        handleNavigationChange();
+        const pathnameChanged = location.pathname !== lastKnownPathname;
+        lastKnownHref = location.href;
+        lastKnownPathname = location.pathname;
+        if (pathnameChanged) {
+          handleNavigationChange();
+        }
+      };
+
+      const onPopState = (): void => {
+        if (location.href !== lastKnownHref) {
+          lastKnownHref = location.href;
+          lastKnownPathname = location.pathname;
+          handleNavigationChange();
+        }
       };
 
       const onScroll = (): void => {
@@ -302,13 +363,13 @@ export default defineContentScript({
         }
       };
 
-      window.addEventListener('popstate', handleNavigationChange);
+      window.addEventListener('popstate', onPopState);
       window.addEventListener('hashchange', handleNavigationChange);
       window.addEventListener('scroll', onScroll, { passive: true });
       window.addEventListener('load', onLoad, { once: true });
 
       ctx.onInvalidated(() => {
-        window.removeEventListener('popstate', handleNavigationChange);
+        window.removeEventListener('popstate', onPopState);
         window.removeEventListener('hashchange', handleNavigationChange);
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('load', onLoad);
@@ -365,7 +426,7 @@ export default defineContentScript({
       }
 
       if (message?.type === MESSAGE_TYPES.MODEL_CHANGED) {
-        window.postMessage({ type: 'MARS_CLEAR_SUBTITLE_CACHE' }, '*');
+        clearSubtitleCache();
         viewportTranslator.handleModelChange(message.model);
         sendResponse({
           ok: true,
@@ -414,7 +475,7 @@ export default defineContentScript({
       if (profileInputsChanged) {
         state.translationProfile = null;
         state.cacheContext = null;
-        window.postMessage({ type: 'MARS_CLEAR_SUBTITLE_CACHE' }, '*');
+        clearSubtitleCache();
         viewportTranslator.handleModelChange(state.activeModel);
       } else if (state.autoTranslateEnabled) {
         viewportTranslator.scheduleViewportTranslate(0);

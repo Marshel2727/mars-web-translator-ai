@@ -46,6 +46,7 @@ class OllamaClient:
     def __init__(self, model: str | None = None):
         self.base_url = settings.OLLAMA_BASE_URL.rstrip("/")
         self.model = model or settings.OLLAMA_MODEL
+        self.last_generate_stats: dict[str, Any] | None = None
 
     @classmethod
     def client(cls) -> httpx.AsyncClient:
@@ -220,4 +221,12 @@ class OllamaClient:
             eval_count,
             tok_per_sec,
         )
+        self.last_generate_stats = {
+            "model": target_model,
+            "elapsed_ms": round(elapsed_ms, 2),
+            "prompt_eval_count": prompt_eval_count if isinstance(prompt_eval_count, int) else None,
+            "eval_count": eval_count if isinstance(eval_count, int) else None,
+            "eval_duration_ns": eval_duration if isinstance(eval_duration, int) else None,
+            "tok_per_sec": tok_per_sec,
+        }
         return data.get("response", "").strip()

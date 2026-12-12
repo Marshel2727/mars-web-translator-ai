@@ -51,6 +51,9 @@ build/
 *.db
 *.db-shm
 *.db-wal
+.runtime/
+native_host/com.mars.translator.json
+native_host/native_host.exe
 
 # Local AI model weights
 *.safetensors
