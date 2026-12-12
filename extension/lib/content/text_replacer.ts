@@ -36,10 +36,16 @@ export interface TextReplacer {
     translatedText: string | null | undefined,
     options?: ApplyTranslationOptions,
   ) => boolean;
+  beginApplying?: () => void;
+  endApplying?: () => void;
+  getAppliedTranslation: (node: Text) => string | undefined;
   getCachedTranslation: (
     text: string | null | undefined,
     context?: CacheContext | null,
   ) => string | undefined;
+  isElementFrozen: (el: Element | null | undefined) => boolean;
+  recordExternalRevert: (node: Node) => boolean;
+  resetFlickerTracking: () => void;
   setCachedTranslation: (
     text: string | null | undefined,
     translatedText: string | null | undefined,
@@ -47,6 +53,23 @@ export interface TextReplacer {
   ) => void;
   initializePersistentCache: () => Promise<void>;
   restoreOriginalText: () => void;
+}
+
+const FLICKER_WINDOW_MS = 5000;
+const MAX_REVERTS_IN_WINDOW = 2;
+const MAX_SAME_TEXT_WRITES_IN_WINDOW = 3;
+
+interface WriteActivity {
+  lastOriginal: string;
+  count: number;
+  windowStart: number;
+  lastPassId: number;
+  lastNode: Text;
+}
+
+interface RevertActivity {
+  count: number;
+  windowStart: number;
 }
 
 function getLocalStorageArea(): WxtBrowser['storage']['local'] | undefined {
@@ -69,9 +92,115 @@ export function createTextReplacer({
   getCacheContext,
 }: CreateTextReplacerDeps): TextReplacer {
   let cacheSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeApplyBatchDepth = 0;
+  let writePassCounter = 0;
+  let activeBatchPassId = 0;
+  let translatedTextMap = new WeakMap<Text, string>();
+  let writeActivityMap = new WeakMap<Element, WriteActivity>();
+  let revertActivityMap = new WeakMap<Element, RevertActivity>();
+  let frozenElements = new WeakSet<Element>();
+
+  function getAppliedTranslation(node: Text): string | undefined {
+    return translatedTextMap.get(node);
+  }
+
+  function isElementFrozen(el: Element | null | undefined): boolean {
+    if (!el) return false;
+    const body = typeof document !== 'undefined' ? document.body : null;
+    let current: Element | null | undefined = el;
+    while (current) {
+      if (frozenElements.has(current)) return true;
+      if (current === body) break;
+      current = current.parentElement;
+    }
+    return false;
+  }
+
+  function recordExternalRevert(node: Node): boolean {
+    if (node.nodeType === 3) {
+      translatedTextMap.delete(node as Text);
+    }
+    const parentElement = node.parentElement;
+    if (!parentElement) return false;
+    if (isElementFrozen(parentElement)) return true;
+
+    const now = Date.now();
+    const activity = revertActivityMap.get(parentElement);
+    if (!activity || now - activity.windowStart >= FLICKER_WINDOW_MS) {
+      revertActivityMap.set(parentElement, { count: 1, windowStart: now });
+      return false;
+    }
+
+    activity.count += 1;
+    if (activity.count >= MAX_REVERTS_IN_WINDOW) {
+      frozenElements.add(parentElement);
+      return true;
+    }
+    return false;
+  }
+
+  function recordWriteActivity(
+    parentElement: Element | null | undefined,
+    normalizedOriginal: string,
+    node: Text,
+    currentPassId: number,
+  ): void {
+    if (!parentElement) return;
+    const now = Date.now();
+    const activity = writeActivityMap.get(parentElement);
+    if (
+      !activity ||
+      activity.lastOriginal !== normalizedOriginal ||
+      now - activity.windowStart >= FLICKER_WINDOW_MS
+    ) {
+      writeActivityMap.set(parentElement, {
+        lastOriginal: normalizedOriginal,
+        count: 1,
+        windowStart: now,
+        lastPassId: currentPassId,
+        lastNode: node,
+      });
+      return;
+    }
+
+    if (activity.lastPassId === currentPassId && activity.lastNode !== node) {
+      return;
+    }
+
+    activity.lastPassId = currentPassId;
+    activity.lastNode = node;
+    activity.count += 1;
+    if (activity.count >= MAX_SAME_TEXT_WRITES_IN_WINDOW) {
+      frozenElements.add(parentElement);
+    }
+  }
+
+  function resetFlickerTracking(): void {
+    translatedTextMap = new WeakMap<Text, string>();
+    writeActivityMap = new WeakMap<Element, WriteActivity>();
+    revertActivityMap = new WeakMap<Element, RevertActivity>();
+    frozenElements = new WeakSet<Element>();
+  }
+
+  function beginApplying(): void {
+    if (activeApplyBatchDepth === 0) {
+      writePassCounter += 1;
+      activeBatchPassId = writePassCounter;
+    }
+    activeApplyBatchDepth += 1;
+    setApplyingState(true);
+  }
+
+  function endApplying(): void {
+    activeApplyBatchDepth = Math.max(0, activeApplyBatchDepth - 1);
+    setTimeout(() => setApplyingState(false), 0);
+  }
 
   function normalizeCacheText(text: unknown): string {
-    return String(text ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    return String(text ?? '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .trim();
   }
 
   function getCacheKey(text: unknown, explicitContext?: CacheContext | null): string | null {
@@ -162,20 +291,32 @@ export function createTextReplacer({
     options: ApplyTranslationOptions = {},
   ): boolean {
     if (!translatedText) return false;
-    if (normalizeCacheText(originalText) === normalizeCacheText(translatedText)) {
+    const normalizedOriginal = normalizeCacheText(originalText);
+    if (normalizedOriginal === normalizeCacheText(translatedText)) {
       if (options.markProcessed && !originalTextMap.has(node)) {
         originalTextMap.set(node, originalText);
       }
       return false;
     }
 
+    const parentElement = node.parentElement;
+    if (isElementFrozen(parentElement)) {
+      return false;
+    }
+
     const leadingSpace = originalText.match(/^\s*/)?.[0] || '';
     const trailingSpace = originalText.match(/\s*$/)?.[0] || '';
+    const nextValue = `${leadingSpace}${translatedText}${trailingSpace}`;
+    const currentPassId =
+      activeApplyBatchDepth > 0 ? activeBatchPassId : ++writePassCounter;
+
     if (options.saveToCache !== false) {
       setCachedTranslation(originalText, translatedText, options.cacheContext);
     }
     if (!originalTextMap.has(node)) originalTextMap.set(node, originalText);
-    node.nodeValue = `${leadingSpace}${translatedText}${trailingSpace}`;
+    translatedTextMap.set(node, nextValue);
+    node.nodeValue = nextValue;
+    recordWriteActivity(parentElement, normalizedOriginal, node, currentPassId);
     return true;
   }
 
@@ -184,38 +325,55 @@ export function createTextReplacer({
     context?: CacheContext | null,
   ): number {
     if (!(context || getCacheContext?.())?.translationProfile) return 0;
+    if (nodes.length === 0) return 0;
+
     let appliedCount = 0;
-    for (const node of nodes) {
-      const originalText = node.nodeValue ?? '';
-      const cachedTranslation = getCachedTranslation(originalText, context);
-      if (!cachedTranslation || !isTranslatableNode(node)) continue;
-      if (
-        applyTranslation(node, originalText, cachedTranslation, {
-          saveToCache: false,
-          cacheContext: context,
-        })
-      ) {
-        appliedCount += 1;
+    beginApplying();
+    try {
+      for (const node of nodes) {
+        const originalText = node.nodeValue ?? '';
+        const cachedTranslation = getCachedTranslation(originalText, context);
+        if (!cachedTranslation || !isTranslatableNode(node)) continue;
+        if (
+          applyTranslation(node, originalText, cachedTranslation, {
+            saveToCache: false,
+            cacheContext: context,
+          })
+        ) {
+          appliedCount += 1;
+        }
       }
+    } finally {
+      endApplying();
     }
     return appliedCount;
   }
 
   function restoreOriginalText(): void {
-    setApplyingState(true);
-    originalTextMap.forEach((originalText, node) => {
-      if (node.parentElement && document.body.contains(node.parentElement)) {
-        node.nodeValue = originalText;
-      }
-    });
-    originalTextMap.clear();
-    setTimeout(() => setApplyingState(false), 0);
+    beginApplying();
+    try {
+      originalTextMap.forEach((originalText, node) => {
+        if (node.parentElement && document.body.contains(node.parentElement)) {
+          node.nodeValue = originalText;
+        }
+      });
+      originalTextMap.clear();
+      resetFlickerTracking();
+    } finally {
+      endApplying();
+    }
   }
 
   return {
     applyCachedTranslations,
     applyTranslation,
+    beginApplying,
+    endApplying,
+    getAppliedTranslation,
     getCachedTranslation,
+    isElementFrozen,
+    recordExternalRevert,
+    resetFlickerTracking,
     setCachedTranslation,
     initializePersistentCache,
     restoreOriginalText,

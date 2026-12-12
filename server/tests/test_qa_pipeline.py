@@ -206,3 +206,104 @@ class TestQAChecks:
             )
             == "Gunakan <item> di dalam XML"
         )
+
+    def test_technical_tokens_preserves_inline_code_brace_var_and_cli_flag(self):
+        original = "Call `useState` for {user_id} with --dry-run enabled"
+        preserved = "Panggil `useState` untuk {user_id} dengan --dry-run aktif"
+        assert self.srv._check_technical_tokens(original, preserved) is None
+
+        # Allowing model to drop backticks as long as inner identifier stays intact
+        without_backticks = "Panggil useState untuk {user_id} dengan --dry-run aktif"
+        assert self.srv._check_technical_tokens(original, without_backticks) is None
+
+    def test_technical_tokens_catches_missing_inline_code(self):
+        feedback = self.srv._check_technical_tokens(
+            "Use `useState` to store component data",
+            "Gunakan gunakanState untuk menyimpan data komponen",
+        )
+        assert feedback == "Token teknis atau URL penting hilang dari hasil terjemahan."
+
+    def test_technical_tokens_catches_missing_single_brace_placeholder(self):
+        feedback = self.srv._check_technical_tokens(
+            "Fetch profile for {user_id} from server",
+            "Ambil profil untuk {id_pengguna} dari server",
+        )
+        assert feedback == "Token teknis atau URL penting hilang dari hasil terjemahan."
+
+    def test_technical_tokens_catches_missing_cli_flag(self):
+        feedback = self.srv._check_technical_tokens(
+            "Run migration with --dry-run first",
+            "Jalankan migrasi terlebih dahulu",
+        )
+        assert feedback == "Token teknis atau URL penting hilang dari hasil terjemahan."
+
+    def test_glossary_has_zero_noop_entries(self):
+        import json
+        import re
+        from pathlib import Path
+
+        glossary_path = (
+            Path(__file__).resolve().parents[1] / "app" / "data" / "glossary.json"
+        )
+        data = json.loads(glossary_path.read_text(encoding="utf-8"))
+        for entry in data["corrections"]:
+            pattern = entry["pattern"]
+            replacement = entry["replacement"]
+            stripped_pattern = pattern.replace(r"\b", "")
+            assert not (
+                stripped_pattern == replacement
+                and re.sub(pattern, replacement, replacement) == replacement
+            ), f"No-op glossary entry found: {entry!r}"
+
+    def test_sanitize_restores_verbatim_backtick_operator_spacing(self):
+        sanitized_eq = self.srv._sanitize_model_output(
+            original_text="Cukup periksa `sys.prefix!= sys.base_prefix` di kode.",
+            translated_text="Cukup periksa `sys.prefix != sys.base_prefix` di kode.",
+        )
+        assert sanitized_eq == "Cukup periksa `sys.prefix!= sys.base_prefix` di kode."
+
+        sanitized_gen = self.srv._sanitize_model_output(
+            original_text="Use `Array<number>` as the return type.",
+            translated_text="Gunakan `Array < number >` sebagai tipe kembalian.",
+        )
+        assert sanitized_gen == "Gunakan `Array<number>` sebagai tipe kembalian."
+
+    def test_sanitize_skips_ambiguous_backtick_spacing_restore(self):
+        sanitized = self.srv._sanitize_model_output(
+            original_text="Compare `a!=b` and `a != b` carefully.",
+            translated_text="Bandingkan `a != b` dan `a != b` dengan cermat.",
+        )
+        assert sanitized == "Bandingkan `a != b` dan `a != b` dengan cermat."
+
+    def test_technical_tokens_allows_operator_whitespace_but_rejects_mutations(self):
+        # Whitespace change around operator inside backticks is tolerated
+        assert (
+            self.srv._check_technical_tokens(
+                "Check `sys.prefix!= sys.base_prefix` here.",
+                "Periksa `sys.prefix != sys.base_prefix` di sini.",
+            )
+            is None
+        )
+
+        # Genuine mutations must still be rejected
+        assert (
+            self.srv._check_technical_tokens(
+                "A `Future-like` object that runs a Python coroutine.",
+                "Objek `Future` yang menjalankan coroutine Python.",
+            )
+            == "Token teknis atau URL penting hilang dari hasil terjemahan."
+        )
+        assert (
+            self.srv._check_technical_tokens(
+                "Ensure `x == 1` holds before continuing.",
+                "Pastikan `x != 1` terpenuhi sebelum melanjutkan.",
+            )
+            == "Token teknis atau URL penting hilang dari hasil terjemahan."
+        )
+        assert (
+            self.srv._check_technical_tokens(
+                "Run migration with --dry-run first.",
+                "Jalankan migrasi dengan --dry run terlebih dahulu.",
+            )
+            == "Token teknis atau URL penting hilang dari hasil terjemahan."
+        )

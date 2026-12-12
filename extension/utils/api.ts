@@ -1,5 +1,9 @@
 import type { WxtBrowser } from 'wxt/browser';
-import { REQUEST_MESSAGE, SETTINGS_STORAGE_KEY } from './constants';
+import {
+  NATIVE_HOST_REQUEST_MESSAGE,
+  REQUEST_MESSAGE,
+  SETTINGS_STORAGE_KEY,
+} from './constants';
 import type {
   ActivateModelResponse,
   BackendOperationName,
@@ -8,6 +12,8 @@ import type {
   HealthResponse,
   MarsSettings,
   ModelsResponse,
+  NativeHostAction,
+  NativeHostResponse,
   OllamaInferenceOptions,
   SerializedWorkerError,
   TranslateBatchResponse,
@@ -175,13 +181,52 @@ export function setActiveModel(model: string): Promise<ActivateModelResponse> {
   return workerRequest<ActivateModelResponse>('activateModel', { model });
 }
 
+export async function nativeHostRequest(
+  action: NativeHostAction,
+): Promise<NativeHostResponse> {
+  const runtime = getExtensionBrowser()?.runtime;
+  if (!runtime?.sendMessage) {
+    throw new MarsExtensionApiError({
+      code: 'RUNTIME_UNAVAILABLE',
+      message: 'Extension runtime tidak tersedia.',
+      status: 0,
+    });
+  }
+
+  const response = (await runtime.sendMessage({
+    type: NATIVE_HOST_REQUEST_MESSAGE,
+    action,
+  })) as BackendResponse<NativeHostResponse> | undefined;
+
+  if (!response?.ok) {
+    throw new MarsExtensionApiError(response?.error);
+  }
+  return response.data;
+}
+
+export function getServerControlStatus(): Promise<NativeHostResponse> {
+  return nativeHostRequest('status');
+}
+
+export function startLocalServer(): Promise<NativeHostResponse> {
+  return nativeHostRequest('start');
+}
+
+export function stopLocalServer(): Promise<NativeHostResponse> {
+  return nativeHostRequest('stop');
+}
+
 export const api = {
   MarsExtensionApiError,
   clearServerCache,
   getHealth,
   getModels,
   getServerCacheStats,
+  getServerControlStatus,
+  nativeHostRequest,
   setActiveModel,
+  startLocalServer,
+  stopLocalServer,
   translateBatch,
   workerRequest,
 };

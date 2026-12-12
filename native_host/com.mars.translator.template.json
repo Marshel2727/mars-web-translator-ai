@@ -1,0 +1,9 @@
+{
+  "name": "com.mars.translator",
+  "description": "Mars Web Translator AI Local Server Controller",
+  "path": "C:\\path\\to\\mars-web-translator-ai\\native_host\\native_host.bat",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://<32-char-extension-id>/"
+  ]
+}

@@ -127,3 +127,26 @@ export interface BlockedPathRule {
   host: string;
   pathPrefix: string;
 }
+
+export type NativeHostAction = 'status' | 'start' | 'stop';
+
+export type NativeHostStatus = 'running' | 'starting' | 'stopping' | 'stopped' | 'error';
+
+export type NativeHostPhase =
+  | 'starting_ollama'
+  | 'loading_model'
+  | 'starting_backend'
+  | 'unloading_model'
+  | 'stopping_backend'
+  | 'stopping_ollama'
+  | string
+  | null;
+
+export interface NativeHostResponse {
+  ok: boolean;
+  status: NativeHostStatus;
+  phase: NativeHostPhase;
+  backend_pid: number | null;
+  ollama_pid: number | null;
+  message: string;
+}

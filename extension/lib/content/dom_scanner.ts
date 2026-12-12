@@ -4,6 +4,7 @@ import { isIndonesianPage, shouldSkipTranslation } from '~/utils/language_detect
 export interface DomScannerOptions {
   visibleOnly?: boolean;
   limit?: number;
+  isElementFrozen?: (el: Element) => boolean;
 }
 
 export interface ParentScanState {
@@ -167,8 +168,29 @@ function hasSyntaxHighlightAncestor(element: Element | null): boolean {
   return false;
 }
 
-function computeParentScanState(parent: Element): ParentScanState {
+function isFrozenElementOrAncestor(
+  parent: Element,
+  isElementFrozen?: (el: Element) => boolean,
+): boolean {
+  if (!isElementFrozen) return false;
+  const body = typeof document !== 'undefined' ? document.body : null;
+  let current: Element | null = parent;
+  while (current) {
+    if (isElementFrozen(current)) return true;
+    if (current === body) break;
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function computeParentScanState(
+  parent: Element,
+  isElementFrozen?: (el: Element) => boolean,
+): ParentScanState {
   if (!document.body.contains(parent)) {
+    return { allowedParent: false, inViewport: false };
+  }
+  if (isFrozenElementOrAncestor(parent, isElementFrozen)) {
     return { allowedParent: false, inViewport: false };
   }
   if (parent.closest(SKIP_SELECTOR)) {
@@ -213,10 +235,12 @@ export function isTranslatableNode(
 
   let parentState = scanCache ? scanCache.get(parent) : undefined;
   if (!parentState) {
-    parentState = computeParentScanState(parent);
+    parentState = computeParentScanState(parent, options.isElementFrozen);
     if (scanCache) {
       scanCache.set(parent, parentState);
     }
+  } else if (isFrozenElementOrAncestor(parent, options.isElementFrozen)) {
+    return false;
   }
 
   if (!parentState.allowedParent) return false;
