@@ -1,0 +1,358 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3460 1365" width="3460" height="1365">
+  <rect x="0" y="0" width="3460" height="1365" fill="#FFFFFF" />
+  <text x="850" y="34" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1E3A5F">Gambar 1 — Alur Tahapan Penelitian</text>
+  <g id="Artboard_Gambar_1" transform="translate(40, 50)">
+  <g id="Tahap_1">
+  <rect x="15" y="138" width="288" height="214" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="29" y="152" width="46" height="32" rx="6" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1" />
+  <text x="52" y="174" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="29" y="210" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">1. Identifikasi Masalah</text>
+  <text x="29" y="235" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">&amp; Studi Pustaka</text>
+  <text x="29" y="268" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">Dokumentasi EN–ID, privasi,</text>
+  <text x="29" y="290" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">struktur kode, MV3 &amp; VRAM</text>
+  </g>
+  <g id="Tahap_2">
+  <rect x="338" y="138" width="288" height="214" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="352" y="152" width="46" height="32" rx="6" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1" />
+  <text x="375" y="174" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="352" y="210" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">2. Perancangan Arsitektur</text>
+  <text x="352" y="235" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">&amp; Kurasi Korpus</text>
+  <text x="352" y="268" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">Arsitektur 3 lapis, cache</text>
+  <text x="352" y="290" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">SHA-256, korpus uji v3.0</text>
+  <text x="352" y="312" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">(200 pasang)</text>
+  </g>
+  <g id="Tahap_3A">
+  <rect x="666" y="16" width="288" height="214" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="680" y="30" width="46" height="32" rx="6" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1" />
+  <text x="703" y="52" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">3A</text>
+  <text x="680" y="88" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">3A. Implementasi Klien</text>
+  <text x="680" y="113" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Ekstensi MV3</text>
+  <text x="680" y="146" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">WXT/React/TS, DOM sadar-</text>
+  <text x="680" y="168" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">kode, subtitel, Native</text>
+  <text x="680" y="190" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">Messaging</text>
+  </g>
+  <g id="Tahap_3B">
+  <rect x="666" y="260" width="288" height="214" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="680" y="274" width="46" height="32" rx="6" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1" />
+  <text x="703" y="296" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">3B</text>
+  <text x="680" y="332" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">3B. Implementasi Peladen</text>
+  <text x="680" y="357" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Inferensi Lokal</text>
+  <text x="680" y="390" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">FastAPI, jalur QA,</text>
+  <text x="680" y="412" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">glosarium, SQLite WAL,</text>
+  <text x="680" y="434" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">Ollama GPU</text>
+  </g>
+  <g id="Tahap_4">
+  <rect x="994" y="138" width="288" height="214" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="1008" y="152" width="46" height="32" rx="6" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1" />
+  <text x="1031" y="174" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1008" y="210" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">4. Pengujian Unit &amp;</text>
+  <text x="1008" y="235" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Evaluasi Empiris</text>
+  <text x="1008" y="268" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">114 pytest + 31 vitest,</text>
+  <text x="1008" y="290" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">4 skenario ablasi</text>
+  <text x="1008" y="312" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">(200 pasang uji)</text>
+  </g>
+  <g id="Tahap_5">
+  <rect x="1317" y="138" width="288" height="214" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="1331" y="152" width="46" height="32" rx="6" fill="#111827" stroke="#111827" stroke-width="1" />
+  <text x="1354" y="174" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="1331" y="210" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">5. Analisis Hasil &amp;</text>
+  <text x="1331" y="235" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Kesimpulan</text>
+  <text x="1331" y="268" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">chrF, Token F1, pelestarian</text>
+  <text x="1331" y="290" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">token teknis, latensi &amp;</text>
+  <text x="1331" y="312" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">VRAM</text>
+  </g>
+  <g id="Konektor_Gambar_1">
+  <path d="M 303 245 L 331 245" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="330,240.6 338,245 330,249.4" fill="#1F2937" />
+  <path d="M 626 245 L 646 245" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <path d="M 646 123 L 646 367" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <path d="M 646 123 L 659 123" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="658,118.6 666,123 658,127.4" fill="#1F2937" />
+  <path d="M 646 367 L 659 367" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="658,362.6 666,367 658,371.4" fill="#1F2937" />
+  <path d="M 954 123 L 974 123" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <path d="M 954 367 L 974 367" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <path d="M 974 123 L 974 367" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <path d="M 974 245 L 987 245" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="986,240.6 994,245 986,249.4" fill="#1F2937" />
+  <path d="M 1282 245 L 1310 245" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1309,240.6 1317,245 1309,249.4" fill="#1F2937" />
+  </g>
+  </g>
+  <text x="2580" y="34" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1E3A5F">Gambar 2 — Arsitektur Tiga Lapis Lokal</text>
+  <g id="Artboard_Gambar_2" transform="translate(1760, 50)">
+  <g id="Batas_Lingkungan_Lokal">
+  <rect x="16" y="28" width="1608" height="606" rx="12" fill="#FFFFFF" stroke="#6B7280" stroke-width="1.8" stroke-dasharray="8 6" />
+  <rect x="48" y="8" width="430" height="38" rx="19" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.6" />
+  <text x="263" y="33" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#111827">Lingkungan Sepenuhnya Lokal (Tanpa Cloud)</text>
+  </g>
+  <g id="Lapis_1_Klien_MV3">
+  <rect x="36" y="60" width="424" height="468" rx="10" fill="#F8FAFC" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="36" y="60" width="424" height="48" rx="10" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <rect x="36" y="92" width="424" height="16" rx="0" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="0" />
+  <text x="248" y="91" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">1. Klien (Chrome MV3)</text>
+  <g id="Lapis_1_Klien_MV3_Card_1">
+  <rect x="50" y="122.0" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="248" y="147.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Content Script</text>
+  <text x="248" y="171.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">DOM Sadar-Kode, Antrean Viewport,</text>
+  <text x="248" y="195.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">SPA, Cache V2</text>
+  </g>
+  <g id="Lapis_1_Klien_MV3_Card_2">
+  <rect x="50" y="222.5" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="248" y="259.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Subtitle Interceptor</text>
+  <text x="248" y="283.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">WebVTT &amp; YouTube timedtext</text>
+  </g>
+  <g id="Lapis_1_Klien_MV3_Card_3">
+  <rect x="50" y="323.0" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="248" y="360.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Popup &amp; Options UI</text>
+  <text x="248" y="384.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Kontrol, Telemetri GPU, Preset</text>
+  </g>
+  <g id="Lapis_1_Klien_MV3_Card_4">
+  <rect x="50" y="423.5" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="248" y="460.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Service Worker (Gateway)</text>
+  <text x="248" y="484.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">X-Mars-Token &amp; Localhost Only</text>
+  </g>
+  </g>
+  <g id="Lapis_2_FastAPI">
+  <rect x="608" y="60" width="424" height="468" rx="10" fill="#F8FAFC" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="608" y="60" width="424" height="48" rx="10" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <rect x="608" y="92" width="424" height="16" rx="0" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="0" />
+  <text x="820" y="91" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">2. Orkestrasi &amp; Cache (FastAPI)</text>
+  <g id="Lapis_2_FastAPI_Card_1">
+  <rect x="622" y="122.0" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="820" y="159.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Keamanan API</text>
+  <text x="820" y="183.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Validasi Token &amp; Origin MV3</text>
+  </g>
+  <g id="Lapis_2_FastAPI_Card_2">
+  <rect x="622" y="222.5" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="820" y="259.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Cache Profil SHA-256</text>
+  <text x="820" y="283.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">SQLite WAL V2 &amp; Deduplikasi</text>
+  </g>
+  <g id="Lapis_2_FastAPI_Card_3">
+  <rect x="622" y="323.0" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="820" y="348.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Pipeline Terjemahan</text>
+  <text x="820" y="372.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Batch ≤20, Jalur QA, Glosarium,</text>
+  <text x="820" y="396.25" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">dan Mekanisme Fallback</text>
+  </g>
+  <g id="Lapis_2_FastAPI_Card_4">
+  <rect x="622" y="423.5" width="396" height="90.5" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="820" y="460.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Manajemen Model</text>
+  <text x="820" y="484.75" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">GPU Gate &amp; Unload-Before-Load</text>
+  </g>
+  </g>
+  <g id="Lapis_3_Ollama_GPU">
+  <rect x="1180" y="60" width="424" height="468" rx="10" fill="#F8FAFC" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="1180" y="60" width="424" height="48" rx="10" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <rect x="1180" y="92" width="424" height="16" rx="0" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="0" />
+  <text x="1392" y="91" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">3. Inferensi GPU (Ollama)</text>
+  <g id="Lapis_3_Ollama_GPU_Card_1">
+  <rect x="1194" y="122.0" width="396" height="121.33333333333333" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="1392" y="162.66666666666666" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Model Gemma 4 QAT</text>
+  <text x="1392" y="186.66666666666666" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">mars-translator-gemma4:latest</text>
+  <text x="1392" y="210.66666666666666" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">(basis gemma4:e4b-it-qat)</text>
+  </g>
+  <g id="Lapis_3_Ollama_GPU_Card_2">
+  <rect x="1194" y="257.3333333333333" width="396" height="121.33333333333333" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="1392" y="310.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Optimasi Memori</text>
+  <text x="1392" y="334.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Flash Attention &amp; KV cache q8_0</text>
+  </g>
+  <g id="Lapis_3_Ollama_GPU_Card_3">
+  <rect x="1194" y="392.66666666666663" width="396" height="121.33333333333333" rx="6" fill="#FFFFFF" stroke="#4B5563" stroke-width="1.5" />
+  <text x="1392" y="445.3333333333333" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">GPU Konsumen</text>
+  <text x="1392" y="469.3333333333333" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Eksekusi GPU &amp; Telemetri VRAM</text>
+  </g>
+  </g>
+  <g id="Konektor_Antar_Lapis">
+  <path d="M 467 294 L 601 294" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="600,289.6 608,294 600,298.4" fill="#1F2937" />
+  <polygon points="468,289.6 460,294 468,298.4" fill="#1F2937" />
+  <text x="534" y="274" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#111827">REST HTTP</text>
+  <text x="534" y="322" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#374151">127.0.0.1:8000</text>
+  <text x="534" y="344" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#374151">+ X-Mars-Token</text>
+  <path d="M 1039 294 L 1173 294" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1172,289.6 1180,294 1172,298.4" fill="#1F2937" />
+  <polygon points="1040,289.6 1032,294 1040,298.4" fill="#1F2937" />
+  <text x="1106" y="274" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#111827">HTTP Lokal</text>
+  <text x="1106" y="322" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#374151">127.0.0.1:11434</text>
+  </g>
+  <g id="Native_Messaging_Bar">
+  <rect x="36" y="564" width="1568" height="54" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="820" y="598" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Native Messaging (com.mars.translator) — Kontrol Start / Stop / Status Lokal</text>
+  <path d="M 248 528 L 248 557" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="243.6,556 248,564 252.4,556" fill="#1F2937" />
+  <path d="M 820 564 L 820 535" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="815.6,536 820,528 824.4,536" fill="#1F2937" />
+  <path d="M 1392 564 L 1392 535" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1387.6,536 1392,528 1396.4,536" fill="#1F2937" />
+  </g>
+  </g>
+  <text x="850" y="744" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1E3A5F">Gambar 3 — Alur Pemindaian DOM &amp; Subtitel</text>
+  <g id="Artboard_Gambar_3" transform="translate(20, 760)">
+  <g id="Jalur_Utama_DOM">
+  <rect x="20" y="20" width="1300" height="288" rx="10" fill="#F8FAFC" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="20" y="20" width="1300" height="44" rx="10" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <rect x="20" y="48" width="1300" height="16" rx="0" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="0" />
+  <text x="40" y="49" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">Jalur Utama: Pemindaian DOM Sadar-Kode (Isolated World)</text>
+  <g id="DOM_1_TreeWalker">
+  <rect x="38" y="78" width="232" height="108" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="154.0" y="124.5" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">TreeWalker</text>
+  <text x="154.0" y="147.5" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">document.body</text>
+  </g>
+  <g id="DOM_2_WeakMap">
+  <rect x="294" y="78" width="232" height="108" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="410.0" y="113.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">WeakMap &amp; Filter</text>
+  <text x="410.0" y="136.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">SKIP_SELECTOR,</text>
+  <text x="410.0" y="159.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">sintaks, bahasa</text>
+  </g>
+  <g id="DOM_3_CacheV2">
+  <rect x="550" y="78" width="236" height="108" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="668.0" y="113.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Cache Klien V2</text>
+  <text x="668.0" y="136.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">marsTranslationCacheV2</text>
+  <text x="668.0" y="159.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">(3.000 entri)</text>
+  </g>
+  <g id="DOM_4_Antrean">
+  <rect x="810" y="78" width="232" height="108" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="926.0" y="113.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Antrean Ganda</text>
+  <text x="926.0" y="136.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">Viewport ≤40 /</text>
+  <text x="926.0" y="159.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">Latar ≤500</text>
+  </g>
+  <g id="DOM_5_Batch">
+  <rect x="1066" y="78" width="236" height="108" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="1184.0" y="113.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Deduplikasi &amp; Batch</text>
+  <text x="1184.0" y="136.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">Service Worker</text>
+  <text x="1184.0" y="159.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">(≤20 segmen)</text>
+  </g>
+  <path d="M 270 132 L 287 132" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="286,127.6 294,132 286,136.4" fill="#1F2937" />
+  <path d="M 526 132 L 543 132" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="542,127.6 550,132 542,136.4" fill="#1F2937" />
+  <path d="M 786 132 L 803 132" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="802,127.6 810,132 802,136.4" fill="#1F2937" />
+  <path d="M 1042 132 L 1059 132" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1058,127.6 1066,132 1058,136.4" fill="#1F2937" />
+  <path d="M 1302 132 L 1353 132" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1352,127.6 1360,132 1352,136.4" fill="#1F2937" />
+  <g id="DOM_Feedback_SPA">
+  <rect x="220" y="212" width="410" height="78" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="425" y="244" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">MutationObserver &amp; Rute SPA</text>
+  <text x="425" y="271" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">pushState / popstate / hashchange</text>
+  <path d="M 220 251 L 154 251 L 154 193" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="149.6,194 154,186 158.4,194" fill="#1F2937" />
+  </g>
+  </g>
+  <g id="Jalur_Tambahan_Subtitel">
+  <rect x="20" y="328" width="1300" height="212" rx="10" fill="#F8FAFC" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="20" y="328" width="1300" height="44" rx="10" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <rect x="20" y="356" width="1300" height="16" rx="0" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="0" />
+  <text x="40" y="357" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">Jalur Tambahan: Intersepsi Subtitel (Main → Isolated World)</text>
+  <g id="Sub_1_Interceptor">
+  <rect x="38" y="386" width="386" height="78" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="231.0" y="420" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Main World Interceptor</text>
+  <text x="231.0" y="446" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">fetch / XHR: WebVTT &amp; timedtext</text>
+  </g>
+  <g id="Sub_2_PostMessage">
+  <rect x="476" y="386" width="386" height="78" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="669.0" y="420" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">postMessage + Token Sesi</text>
+  <text x="669.0" y="446" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Anti Cross-Script Spoofing</text>
+  </g>
+  <g id="Sub_3_ContentScript">
+  <rect x="914" y="386" width="388" height="78" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="1108.0" y="420" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Content Script Subtitel</text>
+  <text x="1108.0" y="446" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Urai Cue, Batch ≤20, Rekonstruksi</text>
+  </g>
+  <path d="M 424 425 L 469 425" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="468,420.6 476,425 468,429.4" fill="#1F2937" />
+  <path d="M 862 425 L 907 425" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="906,420.6 914,425 906,429.4" fill="#1F2937" />
+  <path d="M 1302 425 L 1353 425" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1352,420.6 1360,425 1352,429.4" fill="#1F2937" />
+  <g id="Sub_Failsafe">
+  <rect x="914" y="486" width="388" height="42" rx="6" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.6" />
+  <text x="1108" y="513" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#111827">Fail-safe (2 gagal) → Teks Asli</text>
+  <path d="M 1108 464 L 1108 479" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1103.6,478 1108,486 1112.4,478" fill="#1F2937" />
+  </g>
+  </g>
+  <g id="Target_Peladen_FastAPI">
+  <rect x="1360" y="20" width="280" height="520" rx="10" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="1360" y="20" width="280" height="44" rx="10" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <rect x="1360" y="48" width="280" height="16" rx="0" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="0" />
+  <text x="1500" y="49" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">Peladen Lokal (FastAPI)</text>
+  <text x="1500" y="272" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">http://127.0.0.1:8000</text>
+  <text x="1500" y="302" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">Lapis Orkestrasi &amp; Cache</text>
+  </g>
+  </g>
+  <text x="2580" y="744" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1E3A5F">Gambar 4 — Pemaketan Batch, QA, Glosarium &amp; Fallback</text>
+  <g id="Artboard_Gambar_4" transform="translate(1760, 760)">
+  <g id="Row_1_Pipeline">
+  <rect x="20" y="20" width="295" height="92" rx="8" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <text x="167.5" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">1. Item Unik Cache Miss</text>
+  <text x="167.5" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#E5E7EB">Deduplikasi norm_groups</text>
+  <rect x="365" y="20" width="340" height="92" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="535" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">2. Chunking &amp; Prompt XML v5</text>
+  <text x="535" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">≤20 item, ≤4.000 kar., escape XML</text>
+  <rect x="755" y="20" width="320" height="92" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="915" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">3. Inferensi &amp; Parse</text>
+  <text x="915" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Ollama GPU → Blok [1]..[N]</text>
+  <rect x="1205" y="20" width="435" height="92" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="1422.5" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">4. Sanitasi &amp; Jalur QA 6 Tahap</text>
+  <text x="1422.5" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Leak 14, CJK, 5 Token, EN</text>
+  <path d="M 315 66 L 358 66" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="357,61.6 365,66 357,70.4" fill="#1F2937" />
+  <path d="M 705 66 L 748 66" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="747,61.6 755,66 747,70.4" fill="#1F2937" />
+  <path d="M 1075 66 L 1198 66" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1197,61.6 1205,66 1197,70.4" fill="#1F2937" />
+  <text x="1140" y="50" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Parse OK</text>
+  </g>
+  <g id="Row_2_Fallback_Col">
+  <rect x="20" y="254" width="560" height="180" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="21" y="344" width="558" height="89" rx="6" fill="#F8FAFC" stroke="none" stroke-width="0" />
+  <path d="M 20 344 L 580 344" fill="none" stroke="#6B7280" stroke-width="1.4" stroke-dasharray="5 4" />
+  <text x="300" y="290" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Fallback per Item (_translate_items_individually)</text>
+  <text x="300" y="319" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Ulangi per segmen: Sanitasi → QA → Glosarium</text>
+  <text x="300" y="381" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="19.5" font-weight="700" fill="#111827">Graceful Fallback</text>
+  <text x="300" y="409" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Kembalikan teks asli bila validasi QA tetap gagal</text>
+  </g>
+  <g id="Row_2_Unchanged_Col">
+  <rect x="630" y="254" width="450" height="180" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="855" y="326" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Pertahankan Teks Asli</text>
+  <text x="855" y="358" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">Unchanged Terminal</text>
+  <text x="855" y="384" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">(Tanpa Fallback / Tanpa Cache)</text>
+  </g>
+  <g id="Row_2_Glossary_Col">
+  <rect x="1130" y="254" width="510" height="180" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="1385" y="336" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Glosarium Regex Terkompilasi</text>
+  <text x="1385" y="368" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">41 Aturan glossary.json (SHA-256)</text>
+  </g>
+  <g id="Konektor_Branch_QA">
+  <path d="M 915 112 L 915 148 L 175 148 L 175 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="170.6,246 175,254 179.4,246" fill="#1F2937" />
+  <rect x="447.0" y="133" width="196" height="28" rx="4" fill="#FFFFFF" />
+  <text x="545" y="153" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Gagal Parse Chunk</text>
+  <path d="M 1285 112 L 1285 184 L 415 184 L 415 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="410.6,246 415,254 419.4,246" fill="#1F2937" />
+  <rect x="748.0" y="169" width="204" height="28" rx="4" fill="#FFFFFF" />
+  <text x="850" y="189" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Ditolak QA / Hilang</text>
+  <path d="M 1420 112 L 1420 220 L 855 220 L 855 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="850.6,246 855,254 859.4,246" fill="#1F2937" />
+  <rect x="1033.0" y="205" width="210" height="28" rx="4" fill="#FFFFFF" />
+  <text x="1138" y="225" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Unchanged Terminal</text>
+  <path d="M 1560 112 L 1560 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1555.6,246 1560,254 1564.4,246" fill="#1F2937" />
+  <rect x="1505.0" y="164" width="110" height="28" rx="4" fill="#FFFFFF" />
+  <text x="1560" y="184" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Lolos QA</text>
+  </g>
+  <g id="Row_3_Exit_Cache">
+  <rect x="220" y="476" width="1220" height="88" rx="8" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <text x="830" y="514" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#FFFFFF">Batch Cache Set &amp; Kembalikan Hasil</text>
+  <text x="830" y="543" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#E5E7EB">Simpan hasil lolos QA ke SQLite WAL V2 &amp; kembalikan ke klien</text>
+  <path d="M 300 434 L 300 469" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="295.6,468 300,476 304.4,468" fill="#1F2937" />
+  <path d="M 855 434 L 855 469" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="850.6,468 855,476 859.4,468" fill="#1F2937" />
+  <path d="M 1385 434 L 1385 469" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1380.6,468 1385,476 1389.4,468" fill="#1F2937" />
+  </g>
+  </g>
+</svg>

@@ -1,0 +1,212 @@
+TY  - CONF
+AU  - Adejumo, Elijah Kayode
+AU  - Guizani, Mariam
+AU  - Vares, Fatemeh
+AU  - Johnson, Brittany
+TI  - Towards Bridging Language Gaps in OSS with LLM-Driven Documentation Translation
+T2  - Proceedings of the 2026 IEEE/ACM 48th International Conference on Software Engineering: New Ideas and Emerging Results (ICSE-NIER '26)
+SP  - 1
+EP  - 6
+PY  - 2026
+DA  - 2026///
+DO  - 10.1145/3786582.3786828
+UR  - https://doi.org/10.1145/3786582.3786828
+L1  - Daftar_Pustaka_PDF/01_Adejumo2026_OSS_Docs_Translation.pdf
+ER  -
+
+TY  - JOUR
+AU  - Pratama, Wahyu
+TI  - Analisis Sentimen Berbahasa Indonesia Menggunakan Preprocessing Teks, TF-IDF, Naive Bayes, dan Logika Fuzzy: Studi Kasus Komentar Netizen tentang Ijazah Jokowi
+JO  - Jicom: Journal Information & Computer
+VL  - 4
+IS  - 1
+SP  - 1
+EP  - 9
+PY  - 2026
+DA  - 2026/01//
+SN  - 3031-2779
+DO  - 10.32493/jicomisc.v4i1.52503
+UR  - https://openjournal.unpam.ac.id/index.php/jisc/article/view/52503
+L1  - Daftar_Pustaka_PDF/02_Pratama2026_JICOM_Unpam_Sentimen.pdf
+ER  -
+
+TY  - CONF
+AU  - Tan, William
+AU  - Zhu, Kevin
+TI  - NusaMT-7B: Machine Translation for Low-Resource Indonesian Languages with Large Language Models
+T2  - Workshop on SoLaR @ NeurIPS 2024
+PY  - 2024
+DA  - 2024///
+UR  - https://arxiv.org/abs/2410.07830
+L1  - Daftar_Pustaka_PDF/03_Tan2024_NusaMT_7B.pdf
+ER  -
+
+TY  - GEN
+AU  - Sandrini, Peter
+TI  - Beyond the Cloud: Assessing the Benefits and Drawbacks of Local LLM Deployment for Translators
+PB  - arXiv
+PY  - 2025
+DA  - 2025///
+UR  - https://arxiv.org/abs/2507.23399
+L1  - Daftar_Pustaka_PDF/04_Sandrini2025_Beyond_The_Cloud_Local_LLM.pdf
+ER  -
+
+TY  - CONF
+AU  - Hoy, Calvin
+AU  - Frontull, Samuel
+AU  - Moser, Georg
+TI  - LaTeXMT: Machine Translation for LaTeX Documents
+T2  - Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing: System Demonstrations
+SP  - 739
+EP  - 748
+PY  - 2025
+DA  - 2025/11//
+DO  - 10.18653/v1/2025.emnlp-demos.56
+UR  - https://aclanthology.org/2025.emnlp-demos.56/
+L1  - Daftar_Pustaka_PDF/06_Hoy2025_LaTeXMT_EMNLP_Demos.pdf
+ER  -
+
+TY  - RPRT
+AU  - Gemma Team
+TI  - Gemma 4 Technical Report
+PB  - arXiv
+PY  - 2026
+DA  - 2026///
+DO  - 10.48550/arXiv.2607.02770
+UR  - https://arxiv.org/abs/2607.02770
+L1  - Daftar_Pustaka_PDF/10_GemmaTeam2026_Gemma4_TechReport.pdf
+ER  -
+
+TY  - CONF
+AU  - Dao, Tri
+TI  - FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning
+T2  - International Conference on Learning Representations (ICLR 2024)
+PY  - 2024
+DA  - 2024///
+UR  - https://arxiv.org/abs/2307.08691
+L1  - Daftar_Pustaka_PDF/27_Dao2024_FlashAttention2_ICLR.pdf
+ER  -
+
+TY  - CONF
+AU  - Liu, Zirui
+AU  - Yuan, Jiayi
+AU  - Jin, Hongye
+AU  - Zhong, Shaochen
+AU  - Xu, Zhaozhuo
+AU  - Braverman, Vladimir
+AU  - Chen, Beidi
+AU  - Hu, Xia
+TI  - KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache
+T2  - Proceedings of the 41st International Conference on Machine Learning (ICML 2024)
+PB  - PMLR
+VL  - 235
+SP  - 32332
+EP  - 32344
+PY  - 2024
+DA  - 2024///
+UR  - https://proceedings.mlr.press/v235/liu24ap.html
+L1  - Daftar_Pustaka_PDF/28_Liu2024_KIVI_ICML.pdf
+ER  -
+
+TY  - CONF
+AU  - Pantelaios, Nikolaos
+AU  - Kapravelos, Alexandros
+TI  - Work-in-Progress: Manifest V3 Unveiled: Navigating the New Era of Browser Extensions
+T2  - Proceedings of the 2024 Workshop on Measurements, Attacks, and Defenses for the Web (MADWeb)
+PY  - 2024
+DA  - 2024///
+DO  - 10.14722/madweb.2024.23080
+UR  - https://doi.org/10.14722/madweb.2024.23080
+L1  - Daftar_Pustaka_PDF/12_Pantelaios2024_ManifestV3_Unveiled.pdf
+ER  -
+
+TY  - GEN
+AU  - Schiepanski, Thassilo M.
+AU  - Piël, Nicholas
+TI  - Beyond Pixels: Exploring DOM Downsampling for LLM-Based Web Agents
+PB  - arXiv
+PY  - 2025
+DA  - 2025///
+DO  - 10.48550/arXiv.2508.04412
+UR  - https://arxiv.org/abs/2508.04412
+L1  - Daftar_Pustaka_PDF/16_Schiepanski2025_DOM_Downsampling.pdf
+ER  -
+
+TY  - CONF
+AU  - Fu, Bang
+AU  - Feng, Di
+TI  - GPTCache: An Open-Source Semantic Cache for LLM Applications Enabling Faster Answers and Cost Savings
+T2  - Proceedings of the 3rd Workshop for Natural Language Processing Open Source Software (NLP-OSS 2023)
+SP  - 212
+EP  - 218
+PY  - 2023
+DA  - 2023/12//
+DO  - 10.18653/v1/2023.nlposs-1.24
+UR  - https://aclanthology.org/2023.nlposs-1.24/
+L1  - Daftar_Pustaka_PDF/19_Bang2023_GPTCache_NLP_OSS.pdf
+ER  -
+
+TY  - CONF
+AU  - Gill, Waris
+AU  - Elidrisi, Mohamed
+AU  - Kalapatapu, Pallavi
+AU  - Ahmed, Ammar
+AU  - Anwar, Ali
+AU  - Gulzar, Muhammad Ali
+TI  - MeanCache: User-Centric Semantic Caching for LLM Web Services
+T2  - 2025 IEEE International Parallel and Distributed Processing Symposium (IPDPS)
+SP  - 1298
+EP  - 1310
+PY  - 2025
+DA  - 2025///
+DO  - 10.1109/IPDPS64566.2025.00117
+UR  - https://doi.org/10.1109/IPDPS64566.2025.00117
+L1  - Daftar_Pustaka_PDF/20_Gill2025_MeanCache_arXiv.pdf
+ER  -
+
+TY  - CONF
+AU  - Moslem, Yasmin
+AU  - Haque, Rejwanul
+AU  - Kelleher, John D.
+AU  - Way, Andy
+TI  - Adaptive Machine Translation with Large Language Models
+T2  - Proceedings of the 24th Annual Conference of the European Association for Machine Translation (EAMT 2023)
+SP  - 227
+EP  - 237
+PY  - 2023
+DA  - 2023/06//
+UR  - https://aclanthology.org/2023.eamt-1.22/
+L1  - Daftar_Pustaka_PDF/21_Moslem2023_Adaptive_MT_EAMT.pdf
+ER  -
+
+TY  - CONF
+AU  - Kim, Sejoon
+AU  - Sung, Mingi
+AU  - Lee, Jeonghwan
+AU  - Lim, Hyunkuk
+AU  - Perez, Jorge Froilan Gimenez
+TI  - Efficient Terminology Integration for LLM-based Translation in Specialized Domains
+T2  - Proceedings of the Ninth Conference on Machine Translation (WMT 2024)
+SP  - 636
+EP  - 642
+PY  - 2024
+DA  - 2024/11//
+DO  - 10.18653/v1/2024.wmt-1.51
+UR  - https://aclanthology.org/2024.wmt-1.51/
+L1  - Daftar_Pustaka_PDF/23_Kim2024_Terminology_Integration_WMT.pdf
+ER  -
+
+TY  - CONF
+AU  - Cheng, Zhoujun
+AU  - Kasai, Jungo
+AU  - Yu, Tao
+TI  - Batch Prompting: Efficient Inference with Large Language Model APIs
+T2  - Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing: Industry Track
+SP  - 792
+EP  - 810
+PY  - 2023
+DA  - 2023/12//
+DO  - 10.18653/v1/2023.emnlp-industry.74
+UR  - https://aclanthology.org/2023.emnlp-industry.74/
+L1  - Daftar_Pustaka_PDF/25_Cheng2023_Batch_Prompting_EMNLP_Industry.pdf
+ER  -

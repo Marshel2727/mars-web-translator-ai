@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1660 580" width="1660" height="580">
+  <rect x="0" y="0" width="1660" height="580" fill="#FFFFFF" />
+  <g id="Row_1_Pipeline">
+  <rect x="20" y="20" width="295" height="92" rx="8" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <text x="167.5" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">1. Item Unik Cache Miss</text>
+  <text x="167.5" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#E5E7EB">Deduplikasi Segmen Unik</text>
+  <rect x="365" y="20" width="340" height="92" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="535" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">2. Chunking &amp; Prompt XML v5</text>
+  <text x="535" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">≤20 item, ≤4.000 kar., escape XML</text>
+  <rect x="755" y="20" width="320" height="92" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="915" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">3. Inferensi &amp; Parse</text>
+  <text x="915" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Ollama GPU → Blok [1]..[N]</text>
+  <rect x="1205" y="20" width="435" height="92" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="1422.5" y="58" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">4. Sanitasi &amp; Jalur QA (QA-On)</text>
+  <text x="1422.5" y="86" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="16.5" font-weight="400" fill="#4B5563">Sanitasi XML selektif, spasi kode, {{CODE_n}}</text>
+  <path d="M 315 66 L 358 66" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="357,61.6 365,66 357,70.4" fill="#1F2937" />
+  <path d="M 705 66 L 748 66" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="747,61.6 755,66 747,70.4" fill="#1F2937" />
+  <path d="M 1075 66 L 1198 66" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1197,61.6 1205,66 1197,70.4" fill="#1F2937" />
+  <text x="1140" y="50" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Parse OK</text>
+  </g>
+  <g id="Row_2_Fallback_Col">
+  <rect x="20" y="254" width="560" height="180" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <rect x="21" y="344" width="558" height="89" rx="6" fill="#F8FAFC" stroke="none" stroke-width="0" />
+  <path d="M 20 344 L 580 344" fill="none" stroke="#6B7280" stroke-width="1.4" stroke-dasharray="5 4" />
+  <text x="300" y="290" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Fallback Terisolasi per Item (QA-On)</text>
+  <text x="300" y="319" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="400" fill="#4B5563">Ulangi per segmen: Sanitasi XML → QA 6 Tahap → Glosarium</text>
+  <text x="300" y="381" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="19.5" font-weight="700" fill="#111827">Fail-Safe Akhir (Graceful Fallback)</text>
+  <text x="300" y="409" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17.5" font-weight="400" fill="#4B5563">Kembalikan teks asli bila validasi QA tetap gagal</text>
+  </g>
+  <g id="Row_2_Unchanged_Col">
+  <rect x="630" y="254" width="450" height="180" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="855" y="326" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Pertahankan Teks Asli</text>
+  <text x="855" y="358" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">Unchanged Terminal</text>
+  <text x="855" y="384" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">(Tanpa Fallback / Tanpa Cache)</text>
+  </g>
+  <g id="Row_2_Glossary_Col">
+  <rect x="1130" y="254" width="510" height="180" rx="8" fill="#FFFFFF" stroke="#1F2937" stroke-width="1.8" />
+  <text x="1385" y="336" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#111827">Glosarium Regex Terkompilasi</text>
+  <text x="1385" y="368" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#4B5563">41 Aturan glossary.json (SHA-256)</text>
+  </g>
+  <g id="Konektor_Branch_QA">
+  <path d="M 915 112 L 915 148 L 175 148 L 175 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="170.6,246 175,254 179.4,246" fill="#1F2937" />
+  <rect x="447.0" y="133" width="196" height="28" rx="4" fill="#FFFFFF" />
+  <text x="545" y="153" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Gagal Parse Chunk</text>
+  <path d="M 1285 112 L 1285 184 L 415 184 L 415 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="410.6,246 415,254 419.4,246" fill="#1F2937" />
+  <rect x="748.0" y="169" width="204" height="28" rx="4" fill="#FFFFFF" />
+  <text x="850" y="189" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Ditolak QA / Hilang</text>
+  <path d="M 1420 112 L 1420 220 L 855 220 L 855 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="850.6,246 855,254 859.4,246" fill="#1F2937" />
+  <rect x="1033.0" y="205" width="210" height="28" rx="4" fill="#FFFFFF" />
+  <text x="1138" y="225" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Unchanged Terminal</text>
+  <path d="M 1560 112 L 1560 247" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1555.6,246 1560,254 1564.4,246" fill="#1F2937" />
+  <rect x="1505.0" y="164" width="110" height="28" rx="4" fill="#FFFFFF" />
+  <text x="1560" y="184" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1F2937">Lolos QA</text>
+  </g>
+  <g id="Row_3_Exit_Cache">
+  <rect x="220" y="476" width="1220" height="88" rx="8" fill="#1E3A5F" stroke="#1E3A5F" stroke-width="1.8" />
+  <text x="830" y="514" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#FFFFFF">Simpan Cache Batch &amp; Kembalikan Hasil</text>
+  <text x="830" y="543" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#E5E7EB">Simpan hasil lolos QA ke SQLite WAL V2 &amp; kembalikan ke klien</text>
+  <path d="M 300 434 L 300 469" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="295.6,468 300,476 304.4,468" fill="#1F2937" />
+  <path d="M 855 434 L 855 469" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="850.6,468 855,476 859.4,468" fill="#1F2937" />
+  <path d="M 1385 434 L 1385 469" fill="none" stroke="#1F2937" stroke-width="2.0" />
+  <polygon points="1380.6,468 1385,476 1389.4,468" fill="#1F2937" />
+  </g>
+</svg>
