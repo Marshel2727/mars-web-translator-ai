@@ -835,6 +835,40 @@ def update_excel_workbook(
         if p_live_on.exists():
             glossary_live_on = json.loads(p_live_on.read_text(encoding="utf-8"))
 
+    def _resolve_glossary_rule_count() -> int:
+        for rpt in (glossary_replay_on, glossary_replay_off):
+            if isinstance(rpt, dict):
+                val = rpt.get("target_term_total") or rpt.get("total_items")
+                if isinstance(val, int) and val > 0:
+                    return val
+        glossary_path = REPO_ROOT / "server" / "app" / "data" / "glossary.json"
+        if glossary_path.exists():
+            try:
+                data = json.loads(glossary_path.read_text(encoding="utf-8"))
+                corrections = data.get("corrections") or []
+                if corrections:
+                    return len(corrections)
+            except Exception:
+                pass
+        for rpt in (glossary_live_on, glossary_live_off):
+            if isinstance(rpt, dict):
+                val = rpt.get("target_term_total") or rpt.get("total_items")
+                if isinstance(val, int) and val > 0:
+                    return val
+        return 0
+
+    n_glossary_rules = _resolve_glossary_rule_count()
+    n_live_glossary_rules = (
+        int(
+            glossary_live_on.get(
+                "target_term_total",
+                glossary_live_on.get("total_items", n_glossary_rules),
+            )
+        )
+        if isinstance(glossary_live_on, dict)
+        else n_glossary_rules
+    )
+
     def _rpt_val(rpt: dict[str, Any], key: str, default: float = 0.0) -> float:
         rep = rpt.get("repeated_stats")
         if isinstance(rep, dict) and key in rep and "mean" in rep[key]:
@@ -1047,11 +1081,13 @@ def update_excel_workbook(
     ws_glos = wb.create_sheet(title="Tabel5_Ablasi_Glosarium")
     ws_glos.views.sheetView[0].showGridLines = True
 
-    ws_glos["A1"] = "Tabel 5 — Evaluasi Ablasi Lapisan Glosarium (G-Off vs G-On pada glossary_stress.jsonl, N = 41)"
+    ws_glos["A1"] = (
+        f"Tabel 5 — Evaluasi Ablasi Lapisan Glosarium (G-Off vs G-On pada glossary_stress.jsonl, N = {n_glossary_rules})"
+    )
     ws_glos["A1"].font = title_font
     ws_glos.merge_cells("A1:H1")
     ws_glos["A2"] = (
-        "Blok A: Uji deterministik terkendali (controlled replay 41 pola salah terjemah). "
+        f"Blok A: Uji deterministik terkendali (controlled replay {n_glossary_rules} pola salah terjemah). "
         "Blok B: Uji live end-to-end (mars-translator-gemma4:latest, T=0.0, top_p=1.0, warmup=1)."
     )
     ws_glos["A2"].font = subtitle_font
@@ -1059,7 +1095,7 @@ def update_excel_workbook(
 
     g_headers = [
         "Konfigurasi Uji",
-        "Aktivasi Aturan (/41)",
+        f"Aktivasi Aturan (/{n_glossary_rules})",
         "Akurasi Istilah Target (%)",
         "chrF (0–100)",
         "Token F1 (0–100)",
@@ -1071,7 +1107,7 @@ def update_excel_workbook(
     def _glossary_row(label: str, rpt: dict[str, Any] | None, src_note: str) -> list[Any]:
         if rpt is None:
             return [label, "—", "—", "—", "—", "—", "—", src_note]
-        total_t = int(rpt.get("target_term_total", rpt.get("total_items", 41)))
+        total_t = int(rpt.get("target_term_total", rpt.get("total_items", n_glossary_rules)))
         hits = int(rpt.get("glossary_changed_count", 0))
         matched = int(rpt.get("target_term_matched", 0))
         acc_pct = round(float(rpt.get("target_term_accuracy_pct", 0.0)), 2)
@@ -1087,7 +1123,11 @@ def update_excel_workbook(
         ]
 
     r_g = 4
-    ws_glos.cell(row=r_g, column=1, value="BLOK A — Uji Deterministik Terkendali (Controlled Replay, 41 Pola Kesalahan)").font = section_font
+    ws_glos.cell(
+        row=r_g,
+        column=1,
+        value=f"BLOK A — Uji Deterministik Terkendali (Controlled Replay, {n_glossary_rules} Pola Kesalahan)",
+    ).font = section_font
     r_g += 1
     _style_table_header_row(ws_glos, r_g, g_headers, header_font, navy_fill, thin_border, center_cols={2, 3, 4, 5, 6, 7})
     r_g += 1
@@ -1104,7 +1144,7 @@ def update_excel_workbook(
     )
     blok_a_rows = [
         _glossary_row(f"G-Off ({on_label} tanpa Glosarium)", glossary_replay_off, "offline --no-glossary"),
-        _glossary_row(f"G-On ({on_label} + 41 Aturan Glosarium)", glossary_replay_on, "offline (default)"),
+        _glossary_row(f"G-On ({on_label} + {n_glossary_rules} Aturan Glosarium)", glossary_replay_on, "offline (default)"),
         [
             "Delta (G-On − G-Off)",
             a_delta_hits,
@@ -1159,7 +1199,7 @@ def update_excel_workbook(
     has_live_both = glossary_live_off is not None and glossary_live_on is not None
     blok_b_rows = [
         _glossary_row("G-Off (Live tanpa Glosarium)", glossary_live_off, "Artikel/eval_results/glossary_live_off.json"),
-        _glossary_row("G-On (Live + 41 Aturan Glosarium)", glossary_live_on, "Artikel/eval_results/glossary_live_on.json"),
+        _glossary_row(f"G-On (Live + {n_live_glossary_rules} Aturan Glosarium)", glossary_live_on, "Artikel/eval_results/glossary_live_on.json"),
         [
             "Delta (G-On − G-Off)",
             b_delta_hits,
@@ -1409,7 +1449,11 @@ def update_excel_workbook(
         backend_rows: list[tuple[str, str]] = [
             (
                 "server/tests/test_qa_pipeline.py",
-                "Sanitasi entitas XML & pemulihan spasi operator inline code, 6 gerbang QA, 41 aturan glosarium",
+                "Sanitasi entitas XML & pemulihan spasi operator inline code, 6 gerbang QA, integrasi glosarium",
+            ),
+            (
+                "server/tests/test_glossary.py",
+                f"Skema glosarium v3.0 ({n_glossary_rules} aturan), idempotensi, protected spans, context/source guards, case_mode, dan negative guards",
             ),
             (
                 "server/tests/test_translation.py",
