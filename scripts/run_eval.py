@@ -473,14 +473,14 @@ def run_offline_eval(
 
     try:
         if disable_glossary:
-            setattr(GlossaryService, "apply", staticmethod(lambda text: text))
+            setattr(GlossaryService, "apply", staticmethod(lambda text, *args, **kwargs: text))
 
         for rec in records:
             skip_source = should_skip_translation(rec.source)
             if skip_source:
                 skip_translation_count += 1
 
-            glossary_only = GlossaryService.apply(rec.reference)
+            glossary_only = GlossaryService.apply(rec.reference, source_text=rec.source)
             if glossary_only != rec.reference:
                 glossary_changed_count += 1
                 glossary_changed_items.append(
@@ -865,22 +865,25 @@ async def run_live_eval_async(
         orig_generate = service.ollama_client.generate
 
         def tracked_qa(
-            original_text: str, translated_text: str | None
+            original_text: str,
+            translated_text: str | None,
+            *args: Any,
+            **kwargs: Any,
         ) -> tuple[str | None, str | None]:
             last_glossary_changed = False
 
-            def tracked_glossary_apply(text: str) -> str:
+            def tracked_glossary_apply(text: str, *g_args: Any, **g_kwargs: Any) -> str:
                 nonlocal last_glossary_changed
                 if not glossary_active:
                     return text
-                result = orig_glossary_apply(text)
+                result = orig_glossary_apply(text, *g_args, **g_kwargs)
                 if result != text:
                     last_glossary_changed = True
                 return result
 
             setattr(GlossaryService, "apply", staticmethod(tracked_glossary_apply))
             try:
-                validated, feedback = orig_qa(original_text, translated_text)
+                validated, feedback = orig_qa(original_text, translated_text, *args, **kwargs)
             finally:
                 setattr(GlossaryService, "apply", orig_glossary_descriptor)
 
@@ -903,7 +906,10 @@ async def run_live_eval_async(
             return cleaned or None
 
         def raw_qa_passthrough(
-            original_text: str, translated_text: str | None
+            original_text: str,
+            translated_text: str | None,
+            *args: Any,
+            **kwargs: Any,
         ) -> tuple[str | None, str | None]:
             candidate = (translated_text or "").strip() or None
             qa_events_by_source.setdefault(original_text, []).append(None)

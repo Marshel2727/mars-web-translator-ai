@@ -51,6 +51,33 @@ export interface TranslateBatchResponse {
   [key: string]: unknown;
 }
 
+export interface SessionCacheContext {
+  translationProfile: string;
+  model: string;
+  optionsFingerprint: string;
+}
+
+export interface SessionCacheSnapshot {
+  context: SessionCacheContext | null;
+  entries: Record<string, string>;
+}
+
+export interface TranslateStreamItemEvent {
+  id: string;
+  translated_text: string;
+  cached?: boolean;
+  model?: string;
+  translation_profile?: string;
+}
+
+export interface TranslateStreamOptions {
+  mode?: TranslationMode | 'subtitle';
+  microBatchSize?: number;
+  signal?: AbortSignal;
+  onItem?: (item: TranslateStreamItemEvent) => void;
+  onProfile?: (profile: string, model: string) => void;
+}
+
 export interface HealthActiveModelInfo {
   name?: string;
   vram_bytes?: number;

@@ -1,3 +1,5 @@
+import asyncio
+import threading
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -123,3 +125,151 @@ def test_websocket_rejects_forbidden_origin_with_4403():
             assert websocket.receive_json()["code"] == "ORIGIN_FORBIDDEN"
             websocket.receive_json()
     assert caught.value.code == 4403
+
+
+@pytest.mark.asyncio
+async def test_websocket_translate_progressive_waves_and_batch_done(mock_ollama_client):
+    from app.services.cache_service import TranslationCacheService
+    from app.services.model_service import get_active_model
+    from app.services.profile_service import get_translation_profile
+
+    active = get_active_model()
+    profile = get_translation_profile(active, None)
+    await TranslationCacheService().set("Cached source", "translate", "Hasil cache", profile)
+
+    call1_started = threading.Event()
+    call2_started = threading.Event()
+    gate1 = threading.Event()
+    gate2 = threading.Event()
+    call_count = 0
+
+    async def gated_generate(*args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        current = call_count
+        if current == 1:
+            call1_started.set()
+            while not gate1.is_set():
+                await asyncio.sleep(0.005)
+            return "[1] Dua\n[2] Tiga"
+        call2_started.set()
+        while not gate2.is_set():
+            await asyncio.sleep(0.005)
+        return "[1] Empat"
+
+    mock_ollama_client.generate.side_effect = gated_generate
+
+    with client.websocket_connect("/api/v1/ws/translate") as websocket:
+        authenticate(websocket)
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-prog-1",
+                "micro_batch_size": 2,
+                "items": [
+                    {"id": "1", "text": "Cached source"},
+                    {"id": "2", "text": "Two"},
+                    {"id": "3", "text": "Three"},
+                    {"id": "4", "text": "Four"},
+                ],
+            }
+        )
+
+        # Wave 1 (cached item) arrives immediately before micro-batch 1 finishes.
+        msg1 = websocket.receive_json()
+        assert msg1["event"] == "translated_item"
+        assert msg1["id"] == "1"
+        assert msg1["translated_text"] == "Hasil cache"
+        assert msg1["cached"] is True
+        assert msg1["request_id"] == "req-prog-1"
+        assert call1_started.wait(timeout=2.0)
+        assert not call2_started.is_set()
+
+        # Release micro-batch #1; it arrives before micro-batch #2 finishes.
+        gate1.set()
+        msg2 = websocket.receive_json()
+        msg3 = websocket.receive_json()
+        assert [(msg2["id"], msg2["translated_text"], msg2["cached"]), (msg3["id"], msg3["translated_text"], msg3["cached"])] == [
+            ("2", "Dua", False),
+            ("3", "Tiga", False),
+        ]
+        assert msg2["request_id"] == "req-prog-1"
+        assert msg3["request_id"] == "req-prog-1"
+        assert call2_started.wait(timeout=2.0)
+
+        # Release micro-batch #2 and expect final item + batch_done.
+        gate2.set()
+        msg4 = websocket.receive_json()
+        assert msg4["event"] == "translated_item"
+        assert msg4["id"] == "4"
+        assert msg4["translated_text"] == "Empat"
+        assert msg4["cached"] is False
+        assert msg4["request_id"] == "req-prog-1"
+
+        done = websocket.receive_json()
+        assert done == {
+            "event": "batch_done",
+            "request_id": "req-prog-1",
+            "model": active,
+            "translation_profile": profile,
+            "count": 4,
+        }
+
+
+def test_websocket_translate_cancel_inflight_request(mock_ollama_client):
+    started = threading.Event()
+    cancelled = threading.Event()
+
+    async def slow_generate(*args, **kwargs):
+        started.set()
+        try:
+            await asyncio.sleep(10)
+            return "[1] Tidak selesai"
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    mock_ollama_client.generate.side_effect = slow_generate
+
+    with client.websocket_connect("/api/v1/ws/translate") as websocket:
+        authenticate(websocket)
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-cancel-1",
+                "items": [{"id": "c1", "text": "Long running translation"}],
+            }
+        )
+        assert started.wait(timeout=2.0)
+
+        websocket.send_json({"action": "cancel", "request_id": "req-cancel-1"})
+        frame = websocket.receive_json()
+
+    assert frame == {"event": "cancelled", "request_id": "req-cancel-1"}
+    assert cancelled.wait(timeout=2.0)
+
+
+def test_websocket_translate_cancel_unknown_request_emits_cancelled():
+    with client.websocket_connect("/api/v1/ws/translate") as websocket:
+        authenticate(websocket)
+        websocket.send_json({"action": "cancel", "request_id": "req-missing"})
+        frame = websocket.receive_json()
+
+    assert frame == {"event": "cancelled", "request_id": "req-missing"}
+
+
+def test_websocket_translate_rejects_invalid_micro_batch_size():
+    with client.websocket_connect("/api/v1/ws/translate") as websocket:
+        authenticate(websocket)
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-bad-mbs",
+                "micro_batch_size": 0,
+                "items": [{"id": "1", "text": "Hello"}],
+            }
+        )
+        frame = websocket.receive_json()
+
+    assert frame["event"] == "error"
+    assert frame["request_id"] == "req-bad-mbs"

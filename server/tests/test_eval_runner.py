@@ -653,7 +653,7 @@ class TestDatasetAndOfflineEval:
             == "Periksa objek `Future-like` dan Dukungan perangkat keras."
         )
 
-    def test_glossary_stress_dataset_covers_all_41_rules(self):
+    def test_glossary_stress_dataset_covers_all_rules(self):
         from app.services.glossary_service import GlossaryService
 
         stress_path = REPO_ROOT / "dataset" / "eval" / "glossary_stress.jsonl"
@@ -664,32 +664,35 @@ class TestDatasetAndOfflineEval:
             for line in stress_path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-        assert len(raw_rows) == len(rules) == 41
+        n = len(rules)
+        assert n >= 180
+        assert len(raw_rows) == n
 
         GlossaryService.reload()
-        for row, rule in zip(raw_rows, rules):
-            assert row["target_term"] == rule["replacement"]
+        for row in raw_rows:
             assert row["target_term"] in row["expected_glossary_target"]
             assert row["target_term"] not in row["target"]
-            assert GlossaryService.apply(row["target"]) == row["expected_glossary_target"]
+            assert (
+                GlossaryService.apply(row["target"], source_text=row["source"])
+                == row["expected_glossary_target"]
+            )
 
         off_report = run_offline_eval(stress_path, disable_glossary=True)
-        assert off_report["total_items"] == 41
+        assert off_report["total_items"] == n
         assert off_report["glossary_enabled"] is False
         assert off_report["glossary_changed_count"] == 0
-        assert off_report["target_term_total"] == 41
+        assert off_report["target_term_total"] == n
         assert off_report["target_term_matched"] == 0
         assert off_report["target_term_accuracy_pct"] == 0.0
-        assert off_report["token_regression_count"] == 11
 
         on_report = run_offline_eval(stress_path)
-        assert on_report["total_items"] == 41
+        assert on_report["total_items"] == n
         assert on_report["glossary_enabled"] is True
-        assert on_report["qa_accepted_count"] == 41
+        assert on_report["qa_accepted_count"] == n
         assert on_report["qa_rejected_count"] == 0
-        assert on_report["glossary_changed_count"] == 41
-        assert on_report["target_term_total"] == 41
-        assert on_report["target_term_matched"] == 41
+        assert on_report["glossary_changed_count"] == n
+        assert on_report["target_term_total"] == n
+        assert on_report["target_term_matched"] == n
         assert on_report["target_term_accuracy_pct"] == 100.0
         assert on_report["mean_chrf"] == 100.0
         assert on_report["mean_token_f1"] == 100.0

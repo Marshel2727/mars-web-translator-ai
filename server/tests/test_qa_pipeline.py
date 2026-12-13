@@ -111,8 +111,15 @@ class TestQAChecks:
             "the API endpoint",
             "titik akhir API",
         )
-        assert result == "titik akhir API"
+        assert result == "Endpoint API"
         assert feedback is None
+
+        unchanged, feedback_ok = self.srv._run_qa_pipeline(
+            "the API server configuration",
+            "konfigurasi server API",
+        )
+        assert unchanged == "konfigurasi server API"
+        assert feedback_ok is None
 
     def test_pipeline_preserves_code_placeholder_and_url(self):
         result, feedback = self.srv._run_qa_pipeline(

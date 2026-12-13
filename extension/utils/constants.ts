@@ -9,9 +9,15 @@ export const CACHE_STORAGE_KEY = 'marsTranslationCacheV2';
 export const LEGACY_CACHE_STORAGE_KEY = 'marsTranslationCacheV1';
 
 export const REQUEST_MESSAGE = 'MARS_BACKEND_REQUEST';
+export const CANCEL_REQUEST_MESSAGE = 'MARS_BACKEND_CANCEL';
 export const BADGE_MESSAGE = 'MARS_UPDATE_BADGE';
 export const NATIVE_HOST_NAME = 'com.mars.translator';
 export const NATIVE_HOST_REQUEST_MESSAGE = 'MARS_NATIVE_HOST_REQUEST';
+export const WS_PORT_NAME = 'mars-translate-stream';
+export const SESSION_CACHE_STORAGE_KEY = 'marsSessionTranslationCacheV1';
+export const SESSION_PROFILE_STORAGE_KEY = 'marsSessionProfileV1';
+export const SESSION_CACHE_GET_MESSAGE = 'MARS_SESSION_CACHE_GET';
+export const SESSION_CACHE_PUT_MESSAGE = 'MARS_SESSION_CACHE_PUT';
 
 export interface BackendOperationSpec {
   readonly method: 'GET' | 'POST' | 'DELETE';
@@ -104,10 +110,13 @@ export const BLOCKED_PATHS: readonly BlockedPathRule[] = [
 ];
 
 export const MAX_BATCH_SIZE = 20;
+export const PRIORITY_MICRO_BATCH_SIZE = 5;
+export const BACKGROUND_BATCH_SIZE = 12;
 export const MAX_PRIORITY_NODES_PER_SCAN = 40;
 export const MAX_BACKGROUND_NODES_PER_SCAN = 500;
 export const PRIORITY_TRANSLATE_DELAY_MS = 250;
 export const BACKGROUND_TRANSLATE_DELAY_MS = 1500;
 export const BACKGROUND_BATCH_PAUSE_MS = 250;
 export const MAX_PERSISTENT_CACHE_ITEMS = 3000;
+export const MAX_SESSION_CACHE_ITEMS = 1500;
 export const CACHE_SAVE_DELAY_MS = 700;

@@ -5,6 +5,7 @@ export interface DomScannerOptions {
   visibleOnly?: boolean;
   limit?: number;
   isElementFrozen?: (el: Element) => boolean;
+  visibleElements?: WeakSet<Element> | Set<Element>;
 }
 
 export interface ParentScanState {
@@ -64,6 +65,65 @@ const INLINE_CHILD_TAGS = new Set([
 ]);
 const ALPHA_WORD_PATTERN = /[a-zA-Z]{3,}/;
 const PURE_NON_WORD_PATTERN = /^[\d\s\p{P}\p{S}]+$/u;
+const URL_OR_PATH_PATTERN = /^(?:https?:\/\/|mailto:|\/[\w.-]+\/|[A-Za-z]:\\)\S+$/i;
+const SOCIAL_HANDLE_PATTERN = /^@[a-zA-Z0-9_.-]+(?:\s*[·•|]\s*.*)?$/;
+const HASHTAG_PATTERN = /^#[a-zA-Z0-9_-]+$/;
+const ISO_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:\s*[A-Z]{2,5}|Z)?)?$/;
+const COMPACT_META_PATTERN =
+  /^(?:v?\d+(?:\.\d+)+(?:\s*(?:alpha|beta|rc\d*))?|\d+(?:[.,]\d+)?\s*(?:B|KB|MB|GB|TB|ms|fps|Hz|kHz|%)|HTTP\s+\d{3}|[0-9a-f]{12,64})$/i;
+const CLI_COMMANDS = new Set([
+  'npm',
+  'pnpm',
+  'yarn',
+  'npx',
+  'pip',
+  'pip3',
+  'uv',
+  'python',
+  'python3',
+  'node',
+  'git',
+  'docker',
+  'kubectl',
+  'curl',
+  'wget',
+  'cd',
+  'ls',
+  'mkdir',
+  'rm',
+  'cp',
+  'mv',
+  'chmod',
+  'sudo',
+  'cargo',
+  'go',
+  'pytest',
+  'vitest',
+]);
+const CLI_SUBCOMMANDS = new Set([
+  'install',
+  'add',
+  'run',
+  'build',
+  'exec',
+  'commit',
+  'push',
+  'pull',
+  'clone',
+  'checkout',
+  'rebase',
+  'compose',
+  'ps',
+  'logs',
+  'test',
+  'init',
+  'serve',
+  'dev',
+]);
+const CODE_STATEMENT_PREFIX =
+  /^(?:async\s+function|INSERT\s+INTO|const|let|var|function|import|export|def|class|interface|type|return|SELECT|UPDATE)\b/;
+const CODE_SYMBOL_DENSITY_PATTERN = /=>|->|===|!==|::|[{}[\];]/g;
 
 function isVisibleStyle(style: CSSStyleDeclaration): boolean {
   return (
@@ -124,6 +184,65 @@ function hasProseParentWithInlineChildren(parent: Element | null | undefined): b
   return false;
 }
 
+function isCompactMetadataOrUrl(cleanText: string): boolean {
+  const unwrapped = cleanText.replace(/^[(\[]+|[)\]]+$/g, '').trim();
+  if (unwrapped && URL_OR_PATH_PATTERN.test(unwrapped)) return true;
+  if (SOCIAL_HANDLE_PATTERN.test(cleanText)) return true;
+  if (HASHTAG_PATTERN.test(cleanText)) return true;
+  if (ISO_TIMESTAMP_PATTERN.test(cleanText)) return true;
+  if (COMPACT_META_PATTERN.test(cleanText)) return true;
+  return false;
+}
+
+function isCliCommandLine(cleanText: string): boolean {
+  const tokens = cleanText.split(/\s+/);
+  if (tokens.length < 2) return false;
+  const firstRaw = tokens[0] ?? '';
+  const firstLower = firstRaw.toLowerCase();
+  if (!CLI_COMMANDS.has(firstLower)) return false;
+
+  const rest = tokens.slice(1);
+  const hasFlagOrPathToken = rest.some(
+    (token) =>
+      /^--?[a-zA-Z0-9][\w-]*$/.test(token) ||
+      /[\\/]/.test(token) ||
+      /^https?:\/\//i.test(token) ||
+      /^@[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+/.test(token) ||
+      /\.(?:js|ts|jsx|tsx|py|sh|json|ya?ml|toml|lock|txt|env)$/i.test(token) ||
+      /==|>=|<=/.test(token),
+  );
+  if (hasFlagOrPathToken) return true;
+
+  const secondLower = (rest[0] ?? '').toLowerCase();
+  if (firstRaw === firstLower && CLI_SUBCOMMANDS.has(secondLower)) {
+    return true;
+  }
+
+  return false;
+}
+
+function isCodeLikeMultiWord(cleanText: string): boolean {
+  if (!/\s/.test(cleanText)) return false;
+  if (isCliCommandLine(cleanText)) return true;
+
+  if (CODE_STATEMENT_PREFIX.test(cleanText)) {
+    const hasCoreSyntax =
+      /[={};]|=>|::|\([^)]*\)/.test(cleanText) ||
+      (/^(?:import|export)\b/.test(cleanText) && /\bfrom\s+['"`]/.test(cleanText)) ||
+      (/^SELECT\b/.test(cleanText) && /\bFROM\b/i.test(cleanText));
+    if (hasCoreSyntax) return true;
+  }
+
+  if (cleanText.length < 120) {
+    const symbolMatches = cleanText.match(CODE_SYMBOL_DENSITY_PATTERN);
+    if (symbolMatches && symbolMatches.length >= 3) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Determines whether a text fragment is likely natural-language prose worth translating.
  */
@@ -136,7 +255,9 @@ export function isGoodText(
   const cleanText = String(text).trim();
   if (!cleanText) return false;
   if (PURE_NON_WORD_PATTERN.test(cleanText)) return false;
+  if (isCompactMetadataOrUrl(cleanText)) return false;
   if (isCodeLikeToken(cleanText)) return false;
+  if (isCodeLikeMultiWord(cleanText)) return false;
 
   if (cleanText.length >= 10) return true;
 
@@ -186,6 +307,7 @@ function isFrozenElementOrAncestor(
 function computeParentScanState(
   parent: Element,
   isElementFrozen?: (el: Element) => boolean,
+  visibleElements?: WeakSet<Element> | Set<Element>,
 ): ParentScanState {
   if (!document.body.contains(parent)) {
     return { allowedParent: false, inViewport: false };
@@ -203,6 +325,13 @@ function computeParentScanState(
   const style = window.getComputedStyle(parent);
   if (!isVisibleStyle(style)) {
     return { allowedParent: false, inViewport: false };
+  }
+
+  if (visibleElements && visibleElements.has(parent)) {
+    return {
+      allowedParent: true,
+      inViewport: true,
+    };
   }
 
   const rect = parent.getBoundingClientRect();
@@ -235,7 +364,11 @@ export function isTranslatableNode(
 
   let parentState = scanCache ? scanCache.get(parent) : undefined;
   if (!parentState) {
-    parentState = computeParentScanState(parent, options.isElementFrozen);
+    parentState = computeParentScanState(
+      parent,
+      options.isElementFrozen,
+      options.visibleElements,
+    );
     if (scanCache) {
       scanCache.set(parent, parentState);
     }

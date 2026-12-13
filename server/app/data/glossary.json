@@ -1,211 +1,2127 @@
 {
-  "description": "Glossary koreksi pasca-terjemahan untuk istilah teknis & non-teknis",
-  "version": "1.0",
+  "description": "Glossary QA pasca-terjemahan v3.0 untuk terminologi teknis lintas 12 domain (Core, AI/LLM, Git/SWE, Web/Frontend, Backend/API, DevOps/Cloud, Database/Data, Systems/Concurrency, Security/Auth, Testing/QA, Networking, UI/UX) dengan protected-span masking, bidirectional context_any/source_any/context_none guards, dan smart case_mode.",
+  "version": "3.0",
   "corrections": [
     {
-      "pattern": "\\bPengakuan perangkat keras\\b",
+      "id": "core.hardware_support",
+      "category": "core",
+      "pattern": "(?i:\\bPengakuan perangkat keras\\b)",
       "replacement": "Dukungan perangkat keras",
-      "note": "Hardware support"
+      "case_mode": "match_first",
+      "enabled": true,
+      "note": "Core: Hardware support"
     },
     {
-      "pattern": "\\bGulungan Discord\\b",
-      "replacement": "Discord Server",
-      "note": "Discord Server"
-    },
-    {
-      "pattern": "\\bStrategi Pengakuan\\b",
+      "id": "core.auth_strategies",
+      "category": "core",
+      "pattern": "(?i:\\bStrategi Pengakuan\\b)",
       "replacement": "Strategi Otentikasi",
-      "note": "Authentication Strategies"
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Core: Authentication strategies"
     },
     {
-      "pattern": "\\bAuth Jauh\\b",
-      "replacement": "RemoteAuth",
-      "note": "RemoteAuth strategy"
+      "id": "core.discord_server",
+      "category": "core",
+      "pattern": "(?i:\\bGulungan Discord\\b)",
+      "replacement": "Discord Server",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Core: Discord Server mistranslation"
     },
     {
-      "pattern": "\\bAuth Lokal\\b",
-      "replacement": "LocalAuth",
-      "note": "LocalAuth strategy"
-    },
-    {
-      "pattern": "\\bNo Auth Strategi\\b",
-      "replacement": "NoAuth Strategy",
-      "note": "NoAuth Strategy"
-    },
-    {
-      "pattern": "\\bStrategiAuthBase\\b",
-      "replacement": "BaseAuthStrategy",
-      "note": "BaseAuthStrategy class name"
-    },
-    {
-      "pattern": "\\bPenghubungan Bisnis\\b",
-      "replacement": "BusinessContact",
-      "note": "BusinessContact class"
-    },
-    {
-      "pattern": "\\bWilayah aturan\\b",
+      "id": "core.warranties",
+      "category": "core",
+      "pattern": "(?i:\\b(?:Wilayah|Satuan|atuan) aturan\\b)",
       "replacement": "Warranties",
-      "note": "WITHOUT WARRANTIES"
+      "case_mode": "preserve_allcaps",
+      "enabled": true,
+      "note": "Core: WITHOUT WARRANTIES license clause"
     },
     {
-      "pattern": "\\batuan aturan\\b",
-      "replacement": "Warranties",
-      "note": "WITHOUT WARRANTIES (alternate mistranslation)"
-    },
-    {
-      "pattern": "\\bPenyimpanan\\b(?=\\s*(?:dan|serta|,)\\s*RAG)",
-      "replacement": "retrieval",
-      "note": "retrieval for RAG context (should not translate 'retrieval' in 'RAG')"
-    },
-    {
-      "pattern": "\\bVektor teks\\b",
-      "replacement": "text embedding",
-      "note": "text embeddings"
-    },
-    {
-      "pattern": "\\bMengacu pada\\b",
-      "replacement": "Mention",
-      "note": "Mention users"
-    },
-    {
-      "pattern": "\\bMengacu ke\\b",
-      "replacement": "Mention",
-      "note": "Mention groups"
-    },
-    {
-      "pattern": "\\bPenggunaan Alat\\b",
-      "replacement": "Tool Calling",
-      "note": "Tool calling feature name"
-    },
-    {
-      "pattern": "\\bMengaktifkan/pendekatan kontak\\b",
-      "replacement": "Blokir/buka blokir kontak",
-      "note": "Block/unblock contacts"
-    },
-    {
-      "pattern": "\\bMatikan/aktifkan percakapan\\b",
-      "replacement": "Bisukan/aktifkan suara chat",
-      "note": "Mute/unmute chats"
-    },
-    {
-      "pattern": "\\bBalas pesan React pada pesan\\b",
-      "replacement": "Reaksi pada pesan",
-      "note": "React to messages"
-    },
-    {
-      "pattern": "\\bMenyampaikan suara dalam survei\\b",
-      "replacement": "Voting dalam polling",
-      "note": "Vote in polls"
-    },
-    {
-      "pattern": "\\bBuat survei\\b",
-      "replacement": "Buat polling",
-      "note": "Create polls"
-    },
-    {
-      "pattern": "\\bPemrograman untuk Semua\\b",
-      "replacement": "Otomatisasi untuk Semua",
-      "note": "Automation for Everyone"
-    },
-    {
-      "pattern": "\\bPola Objek-Oriented\\b",
+      "id": "core.oop_approach",
+      "category": "core",
+      "pattern": "(?i:\\bPola Objek-Oriented\\b)",
       "replacement": "Pendekatan object-oriented",
-      "note": "Object-oriented approach"
+      "case_mode": "match_first",
+      "enabled": true,
+      "note": "Core: Object-oriented approach"
     },
     {
-      "pattern": "\\bKontrol Programmatic\\b",
+      "id": "core.programmatic_control",
+      "category": "core",
+      "pattern": "(?i:\\bKontrol Programmatic\\b)",
       "replacement": "Kontrol secara terprogram",
-      "note": "Programmatically control"
+      "case_mode": "match_first",
+      "enabled": true,
+      "note": "Core: Programmatically control"
     },
     {
-      "pattern": "\\bDitangani oleh\\b",
-      "replacement": "Dibangun di atas",
-      "note": "Built on"
-    },
-    {
-      "pattern": "\\bPendidikan\\b(?=\\s*tutorial\\s)",
+      "id": "core.tutorial_dedup",
+      "category": "core",
+      "pattern": "(?i:\\bPendidikan\\s+tutorial\\b)",
       "replacement": "Tutorial",
-      "note": "Tutorials (not 'Pendidikan')"
+      "case_mode": "match_first",
+      "enabled": true,
+      "note": "Core: Deduplicate tutorial"
     },
     {
+      "id": "core.client_library",
+      "category": "core",
+      "pattern": "(?i:\\bPustaka aplikasi\\b)",
+      "replacement": "Pustaka klien",
+      "case_mode": "match_first",
+      "enabled": true,
+      "note": "Core: Client library"
+    },
+    {
+      "id": "core.ciphertext",
+      "category": "core",
       "pattern": "\\bKERTASANAKAN\\b",
       "replacement": "CIPHERTEXT",
-      "note": "CIPHERTEXT constant"
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Core: Garbled CIPHERTEXT fix"
     },
     {
-      "pattern": "\\bPERMUKAMAN_PERUBAHAN\\b",
-      "replacement": "BATTERY_CHANGED",
-      "note": "BATTERY_CHANGED enum"
+      "id": "core.breaking_change",
+      "category": "core",
+      "pattern": "(?i:\\bPerubahan yang memecahkan\\b)",
+      "replacement": "Breaking Change",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:rilis|release|versi|version|API|upgrade|pembaruan|migrasi|kompatibilitas)\\b)",
+      "source_any": "(?i:\\bbreaking\\s+changes?\\b)",
+      "enabled": true,
+      "note": "Core: Literal Breaking Change"
     },
     {
-      "pattern": "\\bPESAN_ANAKAN_DILAPORKAN\\b",
-      "replacement": "CHAT_ARCHIVED",
-      "note": "CHAT_ARCHIVED enum"
+      "id": "core.edge_case",
+      "category": "core",
+      "pattern": "(?i:\\bKasus tepi\\b)",
+      "replacement": "Edge Case",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:uji|test|pengujian|bug|error|galat|input|validasi|kode|algoritma|penanganan|kondisi)\\b)",
+      "source_any": "(?i:\\bedge\\s+cases?\\b)",
+      "context_none": "(?i:\\b(?:hukum|pengadilan|kriminal|medis|pasien)\\b)",
+      "enabled": true,
+      "note": "Core: Context-guarded Edge Case"
     },
     {
-      "pattern": "\\bPESAN_ANAKAN_DIHAPUSKAN\\b",
-      "replacement": "CHAT_REMOVED",
-      "note": "CHAT_REMOVED enum"
+      "id": "core.hardcoded",
+      "category": "core",
+      "pattern": "(?i:\\bDikodekan keras\\b)",
+      "replacement": "Hardcoded",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:nilai|string|kunci|key|password|kata sandi|URL|port|konfigurasi|kode|variabel|API|berkas)\\b)",
+      "source_any": "(?i:\\bhard[- ]?coded?\\b)",
+      "enabled": true,
+      "note": "Core: Context-guarded Hardcoded"
     },
     {
-      "pattern": "\\bTANGGAL_DITERIMA\\b",
-      "replacement": "CODE_RECEIVED",
-      "note": "CODE_RECEIVED enum"
+      "id": "ai_llm.rag_full",
+      "category": "ai_llm",
+      "pattern": "(?i:\\b(?:Pengambilan yang ditambah generasi|Generasi yang ditambah pengambilan)\\b(?:\\s*\\(RAG\\))?)",
+      "replacement": "Retrieval-Augmented Generation (RAG)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Literal RAG translation"
     },
     {
-      "pattern": "\\bKONFIRMASI_PERANGKAT\\b",
-      "replacement": "ACK_DEVICE",
-      "note": "ACK_DEVICE enum"
+      "id": "ai_llm.retrieval_rag",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPenyimpanan\\b)(?=\\s*(?:dan|serta|,)\\s*RAG\\b)",
+      "replacement": "Retrieval",
+      "case_mode": "exact",
+      "context_any": "(?i:\\bRAG\\b)",
+      "source_any": "(?i:\\bretrieval\\b)",
+      "context_none": "(?i:\\bPenyimpanan\\s+(?:data|lokal|sementara|file|berkas|memori|disk|cloud|awan|objek|sesi)\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Retrieval in RAG context"
     },
     {
-      "pattern": "\\bPENUNGGUAN_KONFIRMASI\\b",
-      "replacement": "ACK_PENDING",
-      "note": "ACK_PENDING enum"
+      "id": "ai_llm.text_embedding",
+      "category": "ai_llm",
+      "pattern": "(?i:\\b(?:Vektor|Penyematan) teks\\b)",
+      "replacement": "text embedding",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Text embeddings"
     },
     {
-      "pattern": "\\bKONFIRMASI_DINIHAL\\b",
-      "replacement": "ACK_PLAYED",
-      "note": "ACK_PLAYED enum"
+      "id": "ai_llm.tool_calling",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPemanggilan alat\\b)",
+      "replacement": "Tool Calling",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Tool Calling"
     },
     {
-      "pattern": "\\bKONFIRMASI_SERVER\\b",
-      "replacement": "ACK_SERVER",
-      "note": "ACK_SERVER enum"
+      "id": "ai_llm.tool_calling_context",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPenggunaan alat\\b)",
+      "replacement": "Tool Calling",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:AI|LLM|model|agen|agent|asisten|assistant|fungsi|function|tools?|eksternal|API|MCP)\\b)",
+      "source_any": "(?i:\\btool\\s+calling\\b)",
+      "context_none": "(?i:\\b(?:medis|dapur|pertukangan|olahraga|laboratorium|bengkel|kesehatan)\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Context-guarded Tool Calling"
     },
     {
-      "pattern": "\\bPENULISAN_BERITA_PERINGATAN\\b",
-      "replacement": "BROADCAST_NOTIFICATION",
-      "note": "BROADCAST_NOTIFICATION enum"
+      "id": "ai_llm.function_calling",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPemanggilan fungsi\\b)",
+      "replacement": "Function Calling",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Function Calling"
     },
     {
-      "pattern": "\\bRESPONSE_KONTROL_PENGEMUDI\\b",
-      "replacement": "BUTTONS_RESPONSE",
-      "note": "BUTTONS_RESPONSE enum"
-    },
-    {
-      "pattern": "\\bMENGEKSPERIMENTASAKAN\\b",
-      "replacement": "AUTHENTICATING",
-      "note": "AUTHENTICATING enum"
-    },
-    {
-      "pattern": "\\bKARTU_PENGGALANGAN\\b",
-      "replacement": "CONTACT_CARD",
-      "note": "CONTACT_CARD enum"
-    },
-    {
-      "pattern": "\\bPustaka aplikasi\\b",
-      "replacement": "Pustaka klien",
-      "note": "A client library"
-    },
-    {
-      "pattern": "\\bOutput Strukturi\\b",
+      "id": "ai_llm.structured_outputs",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bOutput Strukturi\\b)",
       "replacement": "Structured Outputs",
-      "note": "Structured Outputs"
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Broken Structured Outputs"
     },
     {
-      "pattern": "\\bPencarian Web\\b",
-      "replacement": "Web Search",
-      "note": "Web Search"
+      "id": "ai_llm.fine_tuning",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPenyetelan halus\\b)",
+      "replacement": "Fine-tuning",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Model fine-tuning"
+    },
+    {
+      "id": "ai_llm.context_window",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bJendela konteks\\b)",
+      "replacement": "Context Window",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Context window"
+    },
+    {
+      "id": "ai_llm.prompt_injection",
+      "category": "ai_llm",
+      "pattern": "(?i:\\b(?:Suntikan|Injeksi) prompt\\b)",
+      "replacement": "Prompt Injection",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Prompt injection"
+    },
+    {
+      "id": "ai_llm.zero_shot",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bNol[- ]tembakan\\b)",
+      "replacement": "Zero-shot",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Literal Zero-shot"
+    },
+    {
+      "id": "ai_llm.one_shot",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bSatu[- ]tembakan\\b)",
+      "replacement": "One-shot",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:prompt|contoh|example|model|LLM|AI|klasifikasi|pembelajaran|learning)\\b)",
+      "source_any": "(?i:\\bone[- ]shot\\b)",
+      "context_none": "(?i:\\b(?:senjata|pistol|kamera|foto|tembak|film)\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Context-guarded One-shot"
+    },
+    {
+      "id": "ai_llm.few_shot",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bSedikit[- ]tembakan\\b)",
+      "replacement": "Few-shot",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Literal Few-shot"
+    },
+    {
+      "id": "ai_llm.overfitting",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bKelebihan pas\\b)",
+      "replacement": "Overfitting",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:model|data|pelatihan|training|validasi|generalisasi|epoch|bobot|ML|machine learning|neural)\\b)",
+      "source_any": "(?i:\\boverfitting\\b)",
+      "context_none": "(?i:\\b(?:baju|pakaian|ukuran|sepatu|tiket|kursi)\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Context-guarded overfitting"
+    },
+    {
+      "id": "ai_llm.underfitting",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bKekurangan pas\\b)",
+      "replacement": "Underfitting",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:model|data|pelatihan|training|validasi|bias|ML|machine learning|kurva)\\b)",
+      "source_any": "(?i:\\bunderfitting\\b)",
+      "context_none": "(?i:\\b(?:baju|pakaian|ukuran|sepatu)\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Context-guarded underfitting"
+    },
+    {
+      "id": "ai_llm.kv_cache",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bTembolok KV\\b)",
+      "replacement": "KV Cache",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Literal KV Cache"
+    },
+    {
+      "id": "ai_llm.cot",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bRantai pemikiran\\b(?:\\s*\\(CoT\\))?)",
+      "replacement": "Chain-of-Thought (CoT)",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:prompt|reasoning|penalaran|LLM|model|AI|langkah|step|inferensi|teknik)\\b)",
+      "source_any": "(?i:\\bchain[- ]of[- ]thought\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Chain-of-Thought (CoT)"
+    },
+    {
+      "id": "ai_llm.moe",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bCampuran para ahli\\b(?:\\s*\\(MoE\\))?)",
+      "replacement": "Mixture of Experts (MoE)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Mixture of Experts (MoE)"
+    },
+    {
+      "id": "ai_llm.lora",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bAdaptasi peringkat rendah\\b(?:\\s*\\(LoRA\\))?)",
+      "replacement": "Low-Rank Adaptation (LoRA)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Low-Rank Adaptation (LoRA)"
+    },
+    {
+      "id": "ai_llm.dpo",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bOptimasi preferensi langsung\\b(?:\\s*\\(DPO\\))?)",
+      "replacement": "Direct Preference Optimization (DPO)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Direct Preference Optimization (DPO)"
+    },
+    {
+      "id": "ai_llm.rlhf",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPembelajaran penguatan dari umpan balik manusia\\b(?:\\s*\\(RLHF\\))?)",
+      "replacement": "Reinforcement Learning from Human Feedback (RLHF)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: RLHF"
+    },
+    {
+      "id": "ai_llm.prompt_engineering",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bRekayasa cepat\\b)",
+      "replacement": "Prompt Engineering",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Literal Prompt Engineering"
+    },
+    {
+      "id": "ai_llm.system_prompt",
+      "category": "ai_llm",
+      "pattern": "(?i:\\b(?:Dorongan|Anjuran) sistem\\b)",
+      "replacement": "System Prompt",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: System Prompt"
+    },
+    {
+      "id": "ai_llm.temperature",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bSuhu\\b)",
+      "replacement": "Temperature",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:LLM|sampling|top_p|top-p|logit|deterministik|generasi|parameter|Ollama|prompt)\\b)",
+      "source_any": "(?is:(?=.*\\btemperature\\b)(?=.*\\b(?:llm|sampling|top_p|deterministic|ollama|prompt)\\b))",
+      "context_none": "(?i:\\b(?:cuaca|ruangan|demam|tubuh|mesin|CPU|GPU|panas|dingin|celcius|fahrenheit|derajat|perangkat)\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Context-guarded sampling Temperature"
+    },
+    {
+      "id": "ai_llm.weight_decay",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPeluruhan bobot\\b)",
+      "replacement": "Weight Decay",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Weight Decay regularization"
+    },
+    {
+      "id": "ai_llm.beam_search",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPencarian (?:berkas cahaya|balok)\\b)",
+      "replacement": "Beam Search",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Literal Beam Search"
+    },
+    {
+      "id": "ai_llm.vector_store",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bToko vektor\\b)",
+      "replacement": "Vector Store",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "AI/LLM: Literal Vector Store"
+    },
+    {
+      "id": "ai_llm.guardrails",
+      "category": "ai_llm",
+      "pattern": "(?i:\\bPagar pembatas\\b)",
+      "replacement": "Guardrails",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:AI|LLM|model|agen|agent|prompt|keamanan|safety|output|validasi|respons)\\b)",
+      "source_any": "(?is:(?=.*\\bguardrails?\\b)(?=.*\\b(?:ai|llm|model|agent|prompt|output|safety)\\b))",
+      "context_none": "(?i:\\b(?:jalan|tol|tangga|jembatan|balkon|gedung|parkir)\\b)",
+      "enabled": true,
+      "note": "AI/LLM: Context-guarded AI Guardrails"
+    },
+    {
+      "id": "git_swe.pull_request",
+      "category": "git_swe",
+      "pattern": "(?i:\\bPermintaan tarik\\b)",
+      "replacement": "Pull Request",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Pull Request"
+    },
+    {
+      "id": "git_swe.merge_request",
+      "category": "git_swe",
+      "pattern": "(?i:\\bPermintaan penggabungan\\b)",
+      "replacement": "Merge Request",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Merge Request"
+    },
+    {
+      "id": "git_swe.cherry_pick",
+      "category": "git_swe",
+      "pattern": "(?i:\\b(?:Memetik|Petik) ceri\\b)",
+      "replacement": "Cherry-pick",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:commit|komit|perubahan|branch|cabang|git|rebase|merge|rilis)\\b)",
+      "source_any": "(?i:\\bcherry[- ]pick(?:ing|ed|s)?\\b)",
+      "context_none": "(?i:\\b(?:kebun|pohon|buah|panen|petani|kue|es krim)\\b)",
+      "enabled": true,
+      "note": "Git: Context-guarded Cherry-pick"
+    },
+    {
+      "id": "git_swe.staging_area",
+      "category": "git_swe",
+      "pattern": "(?i:\\bArea pementasan\\b)",
+      "replacement": "Staging Area",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:git|commit|komit|perubahan|berkas|file|index|indeks|diff|repositori|repo)\\b)",
+      "source_any": "(?i:\\bstaging\\s+area\\b)",
+      "context_none": "(?i:\\b(?:teater|konser|panggung|acara|pertunjukan|drama|festival)\\b)",
+      "enabled": true,
+      "note": "Git: Context-guarded Staging Area"
+    },
+    {
+      "id": "git_swe.fast_forward_merge",
+      "category": "git_swe",
+      "pattern": "(?i:\\bPenggabungan maju cepat\\b)",
+      "replacement": "Fast-forward Merge",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Fast-forward merge"
+    },
+    {
+      "id": "git_swe.upstream_branch",
+      "category": "git_swe",
+      "pattern": "(?i:\\bCabang hulu\\b)",
+      "replacement": "Upstream Branch",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:git|commit|komit|branch|cabang|merge|rebase|remote|origin|push|pull|fetch|reflog|banding|pembanding)\\b)",
+      "source_any": "(?i:\\bupstream\\s+branch\\b)",
+      "context_none": "(?i:\\b(?:sungai|aliran air|bendungan|perusahaan|bisnis)\\b)",
+      "enabled": true,
+      "note": "Git: Upstream Branch (from eval.jsonl)"
+    },
+    {
+      "id": "git_swe.downstream_branch",
+      "category": "git_swe",
+      "pattern": "(?i:\\bCabang hilir\\b)",
+      "replacement": "Downstream Branch",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:git|commit|komit|branch|cabang|merge|rebase|remote|origin|push|pull|fork)\\b)",
+      "source_any": "(?i:\\bdownstream\\s+branch\\b)",
+      "context_none": "(?i:\\b(?:sungai|aliran air|bendungan|distribusi barang)\\b)",
+      "enabled": true,
+      "note": "Git: Downstream Branch"
+    },
+    {
+      "id": "git_swe.common_ancestor",
+      "category": "git_swe",
+      "pattern": "(?i:\\bLeluhur bersama\\b)",
+      "replacement": "Common Ancestor",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:git|commit|komit|branch|cabang|merge|rebase|reflog|upstream|histori|riwayat|diff)\\b)",
+      "source_any": "(?i:\\bcommon\\s+ancestor\\b)",
+      "context_none": "(?i:\\b(?:biologi|evolusi|spesies|fosil|genetik|sejarah manusia|silsilah keluarga)\\b)",
+      "enabled": true,
+      "note": "Git: Common Ancestor (from eval.jsonl)"
+    },
+    {
+      "id": "git_swe.detached_head",
+      "category": "git_swe",
+      "pattern": "(?i:\\bKepala terlepas\\b)",
+      "replacement": "Detached HEAD",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Detached HEAD state"
+    },
+    {
+      "id": "git_swe.merge_conflict",
+      "category": "git_swe",
+      "pattern": "(?i:\\bKonflik penggabungan\\b)",
+      "replacement": "Merge Conflict",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Merge Conflict"
+    },
+    {
+      "id": "git_swe.working_tree",
+      "category": "git_swe",
+      "pattern": "(?i:\\bPohon kerja\\b)",
+      "replacement": "Working Tree",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Working Tree"
+    },
+    {
+      "id": "git_swe.squash_commits",
+      "category": "git_swe",
+      "pattern": "(?i:\\b(?:Meremas|Labu) komit\\b)",
+      "replacement": "Squash Commit",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Literal Squash Commit"
+    },
+    {
+      "id": "git_swe.force_push",
+      "category": "git_swe",
+      "pattern": "(?i:\\bDorong paksa\\b)",
+      "replacement": "Force Push",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Git: Force Push"
+    },
+    {
+      "id": "git_swe.dry_principle",
+      "category": "git_swe",
+      "pattern": "(?i:\\bJangan ulangi dirimu sendiri\\b(?:\\s*\\(DRY\\))?)",
+      "replacement": "Don't Repeat Yourself (DRY)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "SWE: DRY principle (from eval.jsonl)"
+    },
+    {
+      "id": "git_swe.boilerplate",
+      "category": "git_swe",
+      "pattern": "(?i:\\b(?:Pelat ketel|Pelat dandang)\\b)",
+      "replacement": "Boilerplate",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "SWE: Literal boilerplate"
+    },
+    {
+      "id": "git_swe.feature_flag",
+      "category": "git_swe",
+      "pattern": "(?i:\\bBendera fitur\\b)",
+      "replacement": "Feature Flag",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "SWE: Literal feature flag"
+    },
+    {
+      "id": "git_swe.dry_run",
+      "category": "git_swe",
+      "pattern": "(?i:\\b(?:Lari kering|Uji coba kering)\\b)",
+      "replacement": "Dry Run",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:--dry-run|flag|opsi|perintah|migrasi|deploy|build|script|skrip|simulasi|CLI|terminal)\\b)",
+      "source_any": "(?i:\\bdry[- ]run\\b)",
+      "context_none": "(?i:\\b(?:olahraga|lari pagi|maraton|kolam|cuaca|hujan)\\b)",
+      "enabled": true,
+      "note": "SWE: Context-guarded dry run"
+    },
+    {
+      "id": "git_swe.monkey_patching",
+      "category": "git_swe",
+      "pattern": "(?i:\\bPenambalan monyet\\b)",
+      "replacement": "Monkey Patching",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "SWE: Literal monkey patching"
+    },
+    {
+      "id": "git_swe.code_smell",
+      "category": "git_swe",
+      "pattern": "(?i:\\bBau kode\\b)",
+      "replacement": "Code Smell",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "SWE: Literal Code Smell"
+    },
+    {
+      "id": "git_swe.spaghetti_code",
+      "category": "git_swe",
+      "pattern": "(?i:\\bKode spageti\\b)",
+      "replacement": "Spaghetti Code",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "SWE: Literal Spaghetti Code"
+    },
+    {
+      "id": "git_swe.semver",
+      "category": "git_swe",
+      "pattern": "(?i:\\bPembuatan versi semantik\\b(?:\\s*\\(SemVer\\))?)",
+      "replacement": "Semantic Versioning (SemVer)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "SWE: Semantic Versioning (SemVer)"
+    },
+    {
+      "id": "web_frontend.frontend",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bUjung depan\\b)",
+      "replacement": "Frontend",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:UI|HTML|CSS|JS|React|Vue|Next|Angular|Svelte|Vite|DOM|web|aplikasi|pengembangan|developer|pengembang|framework|JavaScript|TypeScript|ujung belakang|Backend|API|komponen|peramban|browser)\\b)",
+      "source_any": "(?is:(?=.*\\bfront[- ]?end\\b)(?=.*\\b(?:ui|html|css|js|react|vue|next|angular|svelte|vite|web|app|component|browser|developer|framework|backend)\\b))",
+      "context_none": "(?i:\\b(?:mobil|kapal|kereta|sepatu|meja|panggung|antrean|barisan|gedung|rumah|pesawat|jembatan|sungai|hutan|gunung|gudang|kayu|pendaki)\\b)",
+      "enabled": true,
+      "note": "Web: Context-guarded Frontend"
+    },
+    {
+      "id": "web_frontend.full_stack",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bTumpukan penuh\\b)",
+      "replacement": "Full-stack",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Full-stack development"
+    },
+    {
+      "id": "web_frontend.webhook",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bKait web\\b)",
+      "replacement": "Webhook",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Literal Webhook"
+    },
+    {
+      "id": "web_frontend.websocket",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bSoket web\\b)",
+      "replacement": "WebSocket",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Literal WebSocket"
+    },
+    {
+      "id": "web_frontend.service_worker",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPekerja layanan\\b)",
+      "replacement": "Service Worker",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Browser Service Worker"
+    },
+    {
+      "id": "web_frontend.web_worker",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPekerja web\\b)",
+      "replacement": "Web Worker",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Browser Web Worker"
+    },
+    {
+      "id": "web_frontend.mutation_observer",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPengamat mutasi\\b)",
+      "replacement": "MutationObserver",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: DOM MutationObserver"
+    },
+    {
+      "id": "web_frontend.shadow_dom",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bDOM bayangan\\b)",
+      "replacement": "Shadow DOM",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Shadow DOM"
+    },
+    {
+      "id": "web_frontend.virtual_dom",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bDOM maya\\b)",
+      "replacement": "Virtual DOM",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Virtual DOM"
+    },
+    {
+      "id": "web_frontend.headless_browser",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPeramban tanpa kepala\\b)",
+      "replacement": "Headless Browser",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Headless Browser"
+    },
+    {
+      "id": "web_frontend.headless_mode",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bMode tanpa kepala\\b)",
+      "replacement": "Headless Mode",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Headless Mode"
+    },
+    {
+      "id": "web_frontend.hmr",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPenggantian modul panas\\b(?:\\s*\\(HMR\\))?)",
+      "replacement": "Hot Module Replacement (HMR)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: HMR (ordered before Hot Reload)"
+    },
+    {
+      "id": "web_frontend.hot_reload",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bMuat ulang panas\\b)",
+      "replacement": "Hot Reload",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Hot Reload"
+    },
+    {
+      "id": "web_frontend.lazy_loading",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPemuatan malas\\b)",
+      "replacement": "Lazy Loading",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:web|browser|peramban|React|Vue|Next|DOM|komponen|component|modul|module|aset|halaman|scroll|import|rute|bundel|bundle)\\b)",
+      "source_any": "(?i:\\blazy\\s+load(?:ing|ed)?\\b)",
+      "context_none": "(?i:\\b(?:kargo|truk|kapal|gudang|pelabuhan|pekerja|buruh)\\b)",
+      "enabled": true,
+      "note": "Web: Context-guarded Lazy Loading"
+    },
+    {
+      "id": "web_frontend.tree_shaking",
+      "category": "web_frontend",
+      "pattern": "(?i:\\b(?:Pengocokan|Mengguncang) pohon\\b)",
+      "replacement": "Tree Shaking",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Tree Shaking"
+    },
+    {
+      "id": "web_frontend.event_loop",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bLingkaran (?:acara|peristiwa)\\b)",
+      "replacement": "Event Loop",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Event Loop"
+    },
+    {
+      "id": "web_frontend.event_listener",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPendengar (?:acara|peristiwa)\\b)",
+      "replacement": "Event Listener",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Event Listener"
+    },
+    {
+      "id": "web_frontend.event_handler",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPenangan (?:acara|peristiwa)\\b)",
+      "replacement": "Event Handler",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Event Handler"
+    },
+    {
+      "id": "web_frontend.callback_function",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bFungsi panggilan balik\\b)",
+      "replacement": "fungsi Callback",
+      "case_mode": "match_first",
+      "enabled": true,
+      "note": "Web: Callback function"
+    },
+    {
+      "id": "web_frontend.hook",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPengait\\b)",
+      "replacement": "Hook",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:React|Git|pre-commit|useState|useEffect|useRef|useMemo|useCallback|siklus hidup|lifecycle|efek|state|kustom|custom|komponen)\\b)",
+      "source_any": "(?is:(?=.*\\bhooks?\\b)(?=.*\\b(?:react|git|useeffect|usestate|lifecycle|custom|pre-commit)\\b))",
+      "context_none": "(?i:\\b(?:pancing|baju|dinding|besi|gantungan|pintu|kail|ikan|tas)\\b)",
+      "enabled": true,
+      "note": "Web: Context-guarded React/Git Hook"
+    },
+    {
+      "id": "web_frontend.type_guard",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPenjaga tipe\\b)",
+      "replacement": "Type Guard",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:TypeScript|TS|fungsi|function|kompilator|compiler|statis|narrowing|penyempitan|interface|union|typeof|instanceof)\\b)",
+      "source_any": "(?i:\\btype\\s+guards?\\b)",
+      "context_none": "(?i:\\b(?:keamanan|satpam|pos)\\b)",
+      "enabled": true,
+      "note": "Web: TypeScript Type Guard"
+    },
+    {
+      "id": "web_frontend.main_world",
+      "category": "web_frontend",
+      "pattern": "(?i:\\b(?:World|Dunia) utama\\b)",
+      "replacement": "Main World",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:Chrome|extension|ekstensi|content script|skrip konten|CSP|script|skrip|DOM|window|halaman|page|inject|suntik|disuntikkan|isolated)\\b)",
+      "source_any": "(?i:\\bmain\\s+world\\b)",
+      "context_none": "(?i:\\b(?:game|permainan|novel|fantasi|cerita|film)\\b)",
+      "enabled": true,
+      "note": "Web: Chrome extension Main World (from eval.jsonl)"
+    },
+    {
+      "id": "web_frontend.isolated_world",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bDunia (?:yang )?terisolasi\\b)",
+      "replacement": "Isolated World",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:Chrome|extension|ekstensi|content script|skrip konten|CSP|script|skrip|DOM|JavaScript|main world|lingkungan)\\b)",
+      "source_any": "(?i:\\bisolated\\s+world\\b)",
+      "enabled": true,
+      "note": "Web: Chrome extension Isolated World (from eval.jsonl)"
+    },
+    {
+      "id": "web_frontend.ssr",
+      "category": "web_frontend",
+      "pattern": "(?i:\\b(?:Rendering|Perenderan) sisi (?:peladen|server)\\b(?:\\s*\\(SSR\\))?)",
+      "replacement": "Server-Side Rendering (SSR)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Server-Side Rendering (SSR)"
+    },
+    {
+      "id": "web_frontend.csr",
+      "category": "web_frontend",
+      "pattern": "(?i:\\b(?:Rendering|Perenderan) sisi klien\\b(?:\\s*\\(CSR\\))?)",
+      "replacement": "Client-Side Rendering (CSR)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Client-Side Rendering (CSR)"
+    },
+    {
+      "id": "web_frontend.ssg",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPembuatan situs statis\\b(?:\\s*\\(SSG\\))?)",
+      "replacement": "Static Site Generation (SSG)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: Static Site Generation (SSG)"
+    },
+    {
+      "id": "web_frontend.prop_drilling",
+      "category": "web_frontend",
+      "pattern": "(?i:\\bPengeboran (?:prop|properti)\\b)",
+      "replacement": "Prop Drilling",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Web: React Prop Drilling"
+    },
+    {
+      "id": "backend_api.backend",
+      "category": "backend_api",
+      "pattern": "(?i:\\bUjung belakang\\b)",
+      "replacement": "Backend",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:API|FastAPI|Node|Go|Django|Flask|Express|NestJS|Rust|web|aplikasi|server|peladen|pengembangan|developer|pengembang|layanan|service|Python|database|basis data|ujung depan|Frontend|endpoint|mikroservis)\\b)",
+      "source_any": "(?is:(?=.*\\bback[- ]?end\\b)(?=.*\\b(?:api|server|web|app|service|database|python|node|go|developer|frontend|endpoint|microservice)\\b))",
+      "context_none": "(?i:\\b(?:mobil|truk|kapal|kereta|rumah|gedung|halaman|punggung|ekor|antrean|jembatan|sungai|hutan|gunung|gudang|kayu)\\b)",
+      "enabled": true,
+      "note": "Backend: Context-guarded Backend"
+    },
+    {
+      "id": "backend_api.endpoint",
+      "category": "backend_api",
+      "pattern": "(?i:\\bTitik akhir\\b)",
+      "replacement": "Endpoint",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:API|REST|RESTful|HTTP|HTTPS|GraphQL|WebSocket|URL|URI|gRPC|server|peladen|rute|route|JSON|permintaan|request|respons|response)\\b)",
+      "source_any": "(?is:(?=.*\\bendpoints?\\b)(?=.*\\b(?:api|rest|http|graphql|websocket|grpc|server|url|route)\\b))",
+      "context_none": "(?i:\\b(?:bab|cerita|perjalanan|garis|ruas|proyek|waktu|periode|kurva)\\b)",
+      "enabled": true,
+      "note": "Backend: Context-guarded API Endpoint"
+    },
+    {
+      "id": "backend_api.middleware",
+      "category": "backend_api",
+      "pattern": "(?i:\\bPerangkat lunak perantara\\b)",
+      "replacement": "Middleware",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Literal Middleware"
+    },
+    {
+      "id": "backend_api.load_balancer",
+      "category": "backend_api",
+      "pattern": "(?i:\\bPenyeimbang beban\\b)",
+      "replacement": "Load Balancer",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Load Balancer"
+    },
+    {
+      "id": "backend_api.reverse_proxy",
+      "category": "backend_api",
+      "pattern": "(?i:\\bProksi terbalik\\b)",
+      "replacement": "Reverse Proxy",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Reverse Proxy"
+    },
+    {
+      "id": "backend_api.rate_limiting",
+      "category": "backend_api",
+      "pattern": "(?i:\\bPembatasan laju\\b)",
+      "replacement": "Rate Limiting",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Rate Limiting"
+    },
+    {
+      "id": "backend_api.rate_limit",
+      "category": "backend_api",
+      "pattern": "(?i:\\bBatas laju\\b)",
+      "replacement": "Rate Limit",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Rate Limit"
+    },
+    {
+      "id": "backend_api.cors",
+      "category": "backend_api",
+      "pattern": "(?i:\\bBerbagi sumber daya lintas asal\\b(?:\\s*\\(CORS\\))?)",
+      "replacement": "Cross-Origin Resource Sharing (CORS)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: CORS full name"
+    },
+    {
+      "id": "backend_api.circuit_breaker",
+      "category": "backend_api",
+      "pattern": "(?i:\\bPemutus sirkuit\\b)",
+      "replacement": "Circuit Breaker",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:API|layanan|service|mikroservis|microservices|gagal|timeout|retry|percobaan ulang|resilience|ketahanan|server)\\b)",
+      "source_any": "(?i:\\bcircuit\\s+breakers?\\b)",
+      "context_none": "(?i:\\b(?:listrik|PLN|kabel|tegangan|sekring|MCB|rumah|panel)\\b)",
+      "enabled": true,
+      "note": "Backend: Context-guarded Circuit Breaker"
+    },
+    {
+      "id": "backend_api.dlq",
+      "category": "backend_api",
+      "pattern": "(?i:\\bAntrean surat mati\\b(?:\\s*\\(DLQ\\))?)",
+      "replacement": "Dead-Letter Queue (DLQ)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Dead-Letter Queue (DLQ)"
+    },
+    {
+      "id": "backend_api.message_broker",
+      "category": "backend_api",
+      "pattern": "(?i:\\bPialang pesan\\b)",
+      "replacement": "Message Broker",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Message Broker"
+    },
+    {
+      "id": "backend_api.idempotency_key",
+      "category": "backend_api",
+      "pattern": "(?i:\\bKunci idempotensi\\b)",
+      "replacement": "Idempotency Key",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Idempotency Key"
+    },
+    {
+      "id": "backend_api.long_polling",
+      "category": "backend_api",
+      "pattern": "(?i:\\b(?:Pemungutan suara|Polling) panjang\\b)",
+      "replacement": "Long Polling",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Long Polling"
+    },
+    {
+      "id": "backend_api.sse",
+      "category": "backend_api",
+      "pattern": "(?i:\\b(?:Acara|Peristiwa) yang dikirim (?:peladen|server)\\b(?:\\s*\\(SSE\\))?)",
+      "replacement": "Server-Sent Events (SSE)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Server-Sent Events (SSE)"
+    },
+    {
+      "id": "backend_api.graceful_shutdown",
+      "category": "backend_api",
+      "pattern": "(?i:\\b(?:Penutupan yang anggun|Matikan dengan anggun)\\b)",
+      "replacement": "Graceful Shutdown",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Graceful Shutdown"
+    },
+    {
+      "id": "backend_api.exponential_backoff",
+      "category": "backend_api",
+      "pattern": "(?i:\\bKemunduran eksponensial\\b)",
+      "replacement": "Exponential Backoff",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Exponential Backoff"
+    },
+    {
+      "id": "backend_api.api_gateway",
+      "category": "backend_api",
+      "pattern": "(?i:\\bGerbang API\\b)",
+      "replacement": "API Gateway",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: API Gateway"
+    },
+    {
+      "id": "backend_api.sticky_session",
+      "category": "backend_api",
+      "pattern": "(?i:\\bSesi lengket\\b)",
+      "replacement": "Sticky Session",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Sticky Session"
+    },
+    {
+      "id": "backend_api.cache_invalidation",
+      "category": "backend_api",
+      "pattern": "(?i:\\b(?:Ketidakvalidan|Pembatalan) tembolok\\b)",
+      "replacement": "Cache Invalidation",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Backend: Cache Invalidation"
+    },
+    {
+      "id": "devops_cloud.pipeline",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bSaluran pipa\\b)",
+      "replacement": "Pipeline",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:CI/CD|CI|CD|ML|AI|QA|DevOps|ETL|GitHub Actions|GitLab|Jenkins|data|build|deploy|inferensi|otomatisasi|stage|tahap)\\b)",
+      "source_any": "(?is:(?=.*\\bpipelines?\\b)(?=.*\\b(?:ci/cd|ci|cd|devops|build|deploy|etl|ml|qa|inference)\\b))",
+      "context_none": "(?i:\\b(?:minyak|gas|air|ledeng|PDAM|tambang|bawah tanah|sumur)\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Pipeline"
+    },
+    {
+      "id": "devops_cloud.container",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bWadah\\b)",
+      "replacement": "Container",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:Docker|Kubernetes|K8s|Podman|OCI|Dockerfile|aplikasi|server|image|pod|kontainer|orkestrasi|deploy|klaster|cluster)\\b)",
+      "source_any": "(?is:(?=.*\\bcontainers?\\b)(?=.*\\b(?:docker|kubernetes|k8s|podman|dockerfile|image|pod|oci)\\b))",
+      "context_none": "(?i:\\b(?:plastik|kaca|makanan|minuman|air|sampah|bumbu|dapur|kotak|penyimpanan makanan)\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Container"
+    },
+    {
+      "id": "devops_cloud.base_image",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\b(?:Gambar|Citra) dasar\\b)",
+      "replacement": "Base Image",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:Docker|Dockerfile|FROM|Kubernetes|K8s|kontainer|container|build|layer|lapisan|alpine|ubuntu|Python)\\b)",
+      "source_any": "(?i:\\bbase\\s+images?\\b)",
+      "context_none": "(?i:\\b(?:foto|ilustrasi|lukisan|seni|kanvas|kamera)\\b)",
+      "enabled": true,
+      "note": "DevOps: Base Image (ordered before Image)"
+    },
+    {
+      "id": "devops_cloud.image",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\b(?:Gambar|Citra)\\b)",
+      "replacement": "Image",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:Docker|Dockerfile|Podman|OCI|Kubernetes|K8s|kontainer|container|registry|registri|digest|tag|multi-arsitektur|Verified Publisher)\\b)",
+      "source_any": "(?is:(?=.*\\bimages?\\b)(?=.*\\b(?:docker|container|dockerfile|kubernetes|k8s|registry|digest|podman|publisher)\\b))",
+      "context_none": "(?i:\\b(?:foto|ilustrasi|kamera|lukisan|grafik|SVG|PNG|JPEG|JPG|WEBP|ikon|icon|pixel|piksel|layar|browser|peramban|menggambar|melukis)\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Container Image"
+    },
+    {
+      "id": "devops_cloud.health_check",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPemeriksaan kesehatan\\b)",
+      "replacement": "Health Check",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:API|Docker|Kubernetes|K8s|server|peladen|endpoint|layanan|service|kontainer|container|pod|node|probe)\\b)",
+      "source_any": "(?i:\\bhealth\\s+checks?\\b)",
+      "context_none": "(?i:\\b(?:dokter|medis|pasien|rumah sakit|klinik|olahraga|gigi|jantung)\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Health Check"
+    },
+    {
+      "id": "devops_cloud.cold_start",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bMulai dingin\\b)",
+      "replacement": "Cold Start",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:serverless|lambda|fungsi|function|kontainer|container|cache|server|model|latensi)\\b)",
+      "source_any": "(?i:\\bcold\\s+starts?\\b)",
+      "context_none": "(?i:\\b(?:mesin mobil|motor|cuaca|musim)\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Cold Start"
+    },
+    {
+      "id": "devops_cloud.blue_green_deployment",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPenerapan biru[- ]hijau\\b)",
+      "replacement": "Blue-Green Deployment",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Blue-Green Deployment"
+    },
+    {
+      "id": "devops_cloud.canary_deployment",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPenerapan kenari\\b)",
+      "replacement": "Canary Deployment",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Canary Deployment"
+    },
+    {
+      "id": "devops_cloud.heartbeat",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bDetak jantung\\b)",
+      "replacement": "Heartbeat",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:WebSocket|server|node|klaster|cluster|koneksi|worker|agen|agent|layanan)\\b)",
+      "source_any": "(?is:(?=.*\\bheartbeats?\\b)(?=.*\\b(?:websocket|server|node|cluster|connection|worker|agent)\\b))",
+      "context_none": "(?i:\\b(?:dokter|medis|pasien|olahraga|stetoskop|jantung manusia|lari|napas)\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Heartbeat"
+    },
+    {
+      "id": "devops_cloud.iac",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bInfrastruktur sebagai kode\\b(?:\\s*\\(IaC\\))?)",
+      "replacement": "Infrastructure as Code (IaC)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Infrastructure as Code (IaC)"
+    },
+    {
+      "id": "devops_cloud.rolling_update",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPembaruan bergulir\\b)",
+      "replacement": "Rolling Update",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Rolling Update"
+    },
+    {
+      "id": "devops_cloud.auto_scaling",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPenskalaan otomatis\\b)",
+      "replacement": "Auto-scaling",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Auto-scaling"
+    },
+    {
+      "id": "devops_cloud.sidecar_container",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\b(?:Kontainer|Wadah) sespan\\b)",
+      "replacement": "Sidecar Container",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Sidecar Container"
+    },
+    {
+      "id": "devops_cloud.multi_stage_build",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\b(?:Pembuatan multi-tahap|Build multi-panggung)\\b)",
+      "replacement": "Multi-stage Build",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Multi-stage Build"
+    },
+    {
+      "id": "devops_cloud.bind_mount",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPemasangan ikat\\b)",
+      "replacement": "Bind Mount",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Bind Mount"
+    },
+    {
+      "id": "devops_cloud.volume_mount",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPemasangan volume\\b)",
+      "replacement": "Volume Mount",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Volume Mount"
+    },
+    {
+      "id": "devops_cloud.ephemeral_storage",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPenyimpanan fana\\b)",
+      "replacement": "Ephemeral Storage",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Ephemeral Storage"
+    },
+    {
+      "id": "devops_cloud.serverless",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bTanpa (?:peladen|server)\\b)",
+      "replacement": "Serverless",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:fungsi|function|Lambda|Cloud Run|AWS|GCP|Azure|arsitektur|komputasi|compute|cold start|deploy|cloud)\\b)",
+      "source_any": "(?i:\\bserverless\\b)",
+      "context_none": "(?i:\\b(?:desktop|offline|lokal|P2P)\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Serverless"
+    },
+    {
+      "id": "devops_cloud.service_discovery",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bPenemuan layanan\\b)",
+      "replacement": "Service Discovery",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:mikroservis|microservices|Kubernetes|K8s|Consul|DNS|klaster|cluster|endpoint|jaringan|registry)\\b)",
+      "source_any": "(?i:\\bservice\\s+discovery\\b)",
+      "enabled": true,
+      "note": "DevOps: Context-guarded Service Discovery"
+    },
+    {
+      "id": "devops_cloud.spof",
+      "category": "devops_cloud",
+      "pattern": "(?i:\\bTitik kegagalan tunggal\\b(?:\\s*\\(SPOF\\))?)",
+      "replacement": "Single Point of Failure (SPOF)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "DevOps: Single Point of Failure (SPOF)"
+    },
+    {
+      "id": "database_data.sharding",
+      "category": "database_data",
+      "pattern": "(?i:\\b(?:Pecahan basis data|Pemecahan shard)\\b)",
+      "replacement": "Database Sharding",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Database Sharding"
+    },
+    {
+      "id": "database_data.database_seeding",
+      "category": "database_data",
+      "pattern": "(?i:\\b(?:Penaburan benih|Penyemaian)\\b)",
+      "replacement": "Seeding",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:database|basis data|tabel|table|data|migrasi|migration|SQL|PostgreSQL|MySQL|SQLite|Prisma|ORM)\\b)",
+      "source_any": "(?is:(?=.*\\bseed(?:ing|s)?\\b)(?=.*\\b(?:database|table|migration|sql|db|fixture)\\b))",
+      "context_none": "(?i:\\b(?:tanaman|padi|jagung|pertanian|sawah|kebun|hujan|awan|petani)\\b)",
+      "enabled": true,
+      "note": "Database: Context-guarded Database Seeding"
+    },
+    {
+      "id": "database_data.seed",
+      "category": "database_data",
+      "pattern": "(?i:\\bBenih\\b)",
+      "replacement": "Seed",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:database|basis data|RNG|acak|random|PRNG|hash|kriptografi|skrip|migrasi|tabel|reproduksi)\\b)",
+      "source_any": "(?is:(?=.*\\bseeds?\\b)(?=.*\\b(?:database|random|rng|crypto|migration|table|reproduce)\\b))",
+      "context_none": "(?i:\\b(?:tanaman|padi|jagung|pertanian|sawah|kebun|bibit|pohon|buah|bunga)\\b)",
+      "enabled": true,
+      "note": "Database: Context-guarded Seed"
+    },
+    {
+      "id": "database_data.orm",
+      "category": "database_data",
+      "pattern": "(?i:\\bPemetaan relasional objek\\b(?:\\s*\\(ORM\\))?)",
+      "replacement": "Object-Relational Mapping (ORM)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Object-Relational Mapping (ORM)"
+    },
+    {
+      "id": "database_data.acid",
+      "category": "database_data",
+      "pattern": "(?i:\\bAtomisitas,\\s*konsistensi,\\s*isolasi,\\s*dan\\s*daya\\s*tahan\\b(?:\\s*\\(ACID\\))?)",
+      "replacement": "ACID",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: ACID properties"
+    },
+    {
+      "id": "database_data.dirty_read",
+      "category": "database_data",
+      "pattern": "(?i:\\bPembacaan kotor\\b)",
+      "replacement": "Dirty Read",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Dirty Read"
+    },
+    {
+      "id": "database_data.phantom_read",
+      "category": "database_data",
+      "pattern": "(?i:\\bPembacaan hantu\\b)",
+      "replacement": "Phantom Read",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Phantom Read"
+    },
+    {
+      "id": "database_data.n_plus_one",
+      "category": "database_data",
+      "pattern": "(?i:\\b(?:Masalah\\s+)?kueri N\\+1\\b)",
+      "replacement": "N+1 Query",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: N+1 Query problem"
+    },
+    {
+      "id": "database_data.upsert",
+      "category": "database_data",
+      "pattern": "(?i:\\bSisipkan atau perbarui\\b)",
+      "replacement": "Upsert",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Upsert"
+    },
+    {
+      "id": "database_data.foreign_key",
+      "category": "database_data",
+      "pattern": "(?i:\\bKunci asing\\b)",
+      "replacement": "Foreign Key",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:tabel|table|database|basis data|SQL|kolom|column|relasi|referensi|primary key|indeks|baris)\\b)",
+      "source_any": "(?i:\\bforeign\\s+keys?\\b)",
+      "context_none": "(?i:\\b(?:pintu|rumah|mobil|gembok|kamar)\\b)",
+      "enabled": true,
+      "note": "Database: Context-guarded Foreign Key"
+    },
+    {
+      "id": "database_data.primary_key",
+      "category": "database_data",
+      "pattern": "(?i:\\bKunci utama\\b)",
+      "replacement": "Primary Key",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:tabel|table|database|basis data|SQL|kolom|column|baris|row|indeks|index|relasi|skema)\\b)",
+      "source_any": "(?i:\\bprimary\\s+keys?\\b)",
+      "context_none": "(?i:\\b(?:pintu|rumah|mobil|brankas|akses|rahasia)\\b)",
+      "enabled": true,
+      "note": "Database: Context-guarded Primary Key"
+    },
+    {
+      "id": "database_data.write_ahead_log",
+      "category": "database_data",
+      "pattern": "(?i:\\b(?:Log tulis-di-depan|Catatan tulis sebelum)\\b(?:\\s*\\(WAL\\))?)",
+      "replacement": "Write-Ahead Logging (WAL)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Write-Ahead Logging (WAL)"
+    },
+    {
+      "id": "database_data.full_table_scan",
+      "category": "database_data",
+      "pattern": "(?i:\\bPemindaian tabel penuh\\b)",
+      "replacement": "Full Table Scan",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Full Table Scan"
+    },
+    {
+      "id": "database_data.read_replica",
+      "category": "database_data",
+      "pattern": "(?i:\\bReplika baca\\b)",
+      "replacement": "Read Replica",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Read Replica"
+    },
+    {
+      "id": "database_data.materialized_view",
+      "category": "database_data",
+      "pattern": "(?i:\\bTampilan (?:terwujud|termaterialisasi)\\b)",
+      "replacement": "Materialized View",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Materialized View"
+    },
+    {
+      "id": "database_data.optimistic_locking",
+      "category": "database_data",
+      "pattern": "(?i:\\bPenguncian optimis\\b)",
+      "replacement": "Optimistic Locking",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Database: Optimistic Locking"
+    },
+    {
+      "id": "systems_concurrency.stack_trace",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\b(?:Pelacakan|Jejak) tumpukan\\b)",
+      "replacement": "Stack Trace",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:error|kesalahan|galat|exception|eksepsi|debug|log|kode|program|fungsi|crash|Python|Java|JavaScript|JS|runtime)\\b)",
+      "source_any": "(?i:\\bstack\\s+traces?\\b)",
+      "context_none": "(?i:\\b(?:arsip|kertas|gudang|kardus|dokumen fisik|meja|lemari)\\b)",
+      "enabled": true,
+      "note": "Systems: Context-guarded Error Stack Trace"
+    },
+    {
+      "id": "systems_concurrency.call_stack",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bTumpukan panggilan\\b)",
+      "replacement": "Call Stack",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Execution Call Stack"
+    },
+    {
+      "id": "systems_concurrency.race_condition",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\b(?:Kondisi|Keadaan) balapan\\b)",
+      "replacement": "Race Condition",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Concurrency Race Condition"
+    },
+    {
+      "id": "systems_concurrency.deadlock",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bJalan buntu\\b)",
+      "replacement": "Deadlock",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:thread|utas|proses|transaksi|database|basis data|mutex|lock|kunci|konkurensi|asinkron|sinkronisasi)\\b)",
+      "source_any": "(?i:\\bdeadlocks?\\b)",
+      "context_none": "(?i:\\b(?:perundingan|negosiasi|diplomasi|lalu lintas|jalan raya|gang|politik)\\b)",
+      "enabled": true,
+      "note": "Systems: Context-guarded Deadlock"
+    },
+    {
+      "id": "systems_concurrency.dependency_injection",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bPenyuntikan ketergantungan\\b)",
+      "replacement": "Dependency Injection",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Dependency Injection"
+    },
+    {
+      "id": "systems_concurrency.thread_pool",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bKolam (?:utas|benang)\\b)",
+      "replacement": "Thread Pool",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Thread Pool"
+    },
+    {
+      "id": "systems_concurrency.connection_pool",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bKolam koneksi\\b)",
+      "replacement": "Connection Pool",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Connection Pool"
+    },
+    {
+      "id": "systems_concurrency.starvation",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bKelaparan (?:proses|utas)\\b)",
+      "replacement": "Thread Starvation",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Thread Starvation"
+    },
+    {
+      "id": "systems_concurrency.thread",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bUtas\\b)",
+      "replacement": "Thread",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:CPU|inti|core|pekerja|utama|latar belakang|eksekusi|background|worker|main|konkurensi|mutex|sinkronisasi)\\b)",
+      "source_any": "(?is:(?=.*\\bthreads?\\b)(?=.*\\b(?:cpu|worker|main|background|execution|concurrent|mutex|lock)\\b))",
+      "context_none": "(?i:\\b(?:benang|jahit|kain|media sosial|forum|komentar|diskusi|tweet|balasan|percakapan)\\b)",
+      "enabled": true,
+      "note": "Systems: Context-guarded Thread"
+    },
+    {
+      "id": "systems_concurrency.garbage_collection",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bPengumpulan sampah\\b)",
+      "replacement": "Garbage Collection",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:RAM|JVM|V8|memori|heap|Python|JavaScript|Go|Java|runtime|otomatis|alokasi|objek)\\b)",
+      "source_any": "(?i:\\bgarbage\\s+collect(?:ion|or)\\b)",
+      "context_none": "(?i:\\b(?:truk|TPA|lingkungan|kebersihan|daur ulang|plastik|kota|dinas|rumah tangga)\\b)",
+      "enabled": true,
+      "note": "Systems: Context-guarded GC"
+    },
+    {
+      "id": "systems_concurrency.backpressure",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bTekanan balik\\b)",
+      "replacement": "Backpressure",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:stream|aliran|antrean|queue|buffer|jaringan|pipa|pipeline|TCP|konsumen|consumer|produsen|producer)\\b)",
+      "source_any": "(?i:\\bbackpressure\\b)",
+      "context_none": "(?i:\\b(?:knalpot|ban|pompa|hidrolik|udara)\\b)",
+      "enabled": true,
+      "note": "Systems: Context-guarded Backpressure"
+    },
+    {
+      "id": "systems_concurrency.daemon",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\b(?:Iblis|Setan latar)\\b)",
+      "replacement": "Daemon",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:Linux|Unix|systemd|proses|process|latar belakang|background|Docker|server|peladen|PID|service|layanan)\\b)",
+      "source_any": "(?is:(?=.*\\bdaemons?\\b)(?=.*\\b(?:process|background|linux|unix|docker|systemd|server|service)\\b))",
+      "context_none": "(?i:\\b(?:agama|neraka|dosa|horor|film|cerita|hantu|mitos|malaikat)\\b)",
+      "enabled": true,
+      "note": "Systems: Context-guarded Daemon process"
+    },
+    {
+      "id": "systems_concurrency.closure",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bPenutupan\\b)",
+      "replacement": "Closure",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:JavaScript|JS|Python|Rust|fungsi|function|leksikal|lexical|lingkup|scope|variabel|callback)\\b)",
+      "source_any": "(?is:(?=.*\\bclosures?\\b)(?=.*\\b(?:function|lexical|scope|javascript|python|rust|variable)\\b))",
+      "context_none": "(?i:\\b(?:toko|jalan|acara|rapat|kantor|bank|rekening|sesi|layanan|proyek|sekolah|pintu|pagar)\\b)",
+      "enabled": true,
+      "note": "Systems: Context-guarded lexical Closure"
+    },
+    {
+      "id": "systems_concurrency.livelock",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bKunci hidup\\b)",
+      "replacement": "Livelock",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Livelock"
+    },
+    {
+      "id": "systems_concurrency.busy_waiting",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bMenunggu sibuk\\b)",
+      "replacement": "Busy Waiting",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Busy Waiting"
+    },
+    {
+      "id": "systems_concurrency.spinlock",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bKunci putar\\b)",
+      "replacement": "Spinlock",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Spinlock"
+    },
+    {
+      "id": "systems_concurrency.context_switch",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bPeralihan konteks\\b)",
+      "replacement": "Context Switch",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Context Switch"
+    },
+    {
+      "id": "systems_concurrency.stack_overflow",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bLuapan tumpukan\\b)",
+      "replacement": "Stack Overflow",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Stack Overflow"
+    },
+    {
+      "id": "systems_concurrency.buffer_overflow",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bLuapan penyangga\\b)",
+      "replacement": "Buffer Overflow",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Buffer Overflow"
+    },
+    {
+      "id": "systems_concurrency.zombie_process",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bProses zombi\\b)",
+      "replacement": "Zombie Process",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Zombie Process"
+    },
+    {
+      "id": "systems_concurrency.ast",
+      "category": "systems_concurrency",
+      "pattern": "(?i:\\bPohon sintaks abstrak\\b(?:\\s*\\(AST\\))?)",
+      "replacement": "Abstract Syntax Tree (AST)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Systems: Abstract Syntax Tree (AST)"
+    },
+    {
+      "id": "security_auth.handshake",
+      "category": "security_auth",
+      "pattern": "(?i:\\bJabat tangan\\b)",
+      "replacement": "Handshake",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:TLS|SSL|TCP|HTTP|HTTPS|WebSocket|SSH|protokol|koneksi|sertifikat|kunci)\\b)",
+      "source_any": "(?is:(?=.*\\bhandshakes?\\b)(?=.*\\b(?:tls|ssl|tcp|http|ssh|websocket|protocol|connection)\\b))",
+      "context_none": "(?i:\\b(?:tamu|salam|pertemuan|perpisahan|menyambut|rekan)\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded TLS/TCP Handshake"
+    },
+    {
+      "id": "security_auth.sandbox",
+      "category": "security_auth",
+      "pattern": "(?i:\\bKotak pasir\\b)",
+      "replacement": "Sandbox",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:Chrome|browser|peramban|keamanan|isolasi|eksekusi|lingkungan|kontainer|container|iframe|VM|proses|plugin)\\b)",
+      "source_any": "(?is:(?=.*\\bsandbox(?:es|ed|ing)?\\b)(?=.*\\b(?:browser|chrome|security|isolat|iframe|container|execution|vm)\\b))",
+      "context_none": "(?i:\\b(?:anak|taman|bermain|pantai|mainan|sekop|ember)\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded Sandbox"
+    },
+    {
+      "id": "security_auth.wildcard",
+      "category": "security_auth",
+      "pattern": "(?i:\\bKartu liar\\b)",
+      "replacement": "Wildcard",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:DNS|CORS|regex|pola|pattern|karakter|domain|subdomain|sertifikat|rute|route|path|glob)\\b)",
+      "source_any": "(?is:(?=.*\\bwildcards?\\b)(?=.*\\b(?:dns|cors|regex|pattern|domain|certificate|route|glob)\\b))",
+      "context_none": "(?i:\\b(?:poker|permainan|remi|turnamen|olahraga|pemain)\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded Wildcard"
+    },
+    {
+      "id": "security_auth.mitm",
+      "category": "security_auth",
+      "pattern": "(?i:\\bSerangan pria di tengah\\b(?:\\s*\\(MITM\\))?)",
+      "replacement": "Serangan Man-in-the-Middle (MITM)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Literal MITM attack"
+    },
+    {
+      "id": "security_auth.sql_injection",
+      "category": "security_auth",
+      "pattern": "(?i:\\bSuntikan SQL\\b)",
+      "replacement": "SQL Injection",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Literal SQL Injection"
+    },
+    {
+      "id": "security_auth.xss",
+      "category": "security_auth",
+      "pattern": "(?i:\\bSkrip lintas situs\\b(?:\\s*\\(XSS\\))?)",
+      "replacement": "Cross-Site Scripting (XSS)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Cross-Site Scripting (XSS)"
+    },
+    {
+      "id": "security_auth.csrf",
+      "category": "security_auth",
+      "pattern": "(?i:\\bPemalsuan permintaan lintas situs\\b(?:\\s*\\(CSRF\\))?)",
+      "replacement": "Cross-Site Request Forgery (CSRF)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Cross-Site Request Forgery (CSRF)"
+    },
+    {
+      "id": "security_auth.ssrf",
+      "category": "security_auth",
+      "pattern": "(?i:\\bPemalsuan permintaan sisi (?:peladen|server)\\b(?:\\s*\\(SSRF\\))?)",
+      "replacement": "Server-Side Request Forgery (SSRF)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Server-Side Request Forgery (SSRF)"
+    },
+    {
+      "id": "security_auth.rbac",
+      "category": "security_auth",
+      "pattern": "(?i:\\bKontrol akses berbasis peran\\b(?:\\s*\\(RBAC\\))?)",
+      "replacement": "Role-Based Access Control (RBAC)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Role-Based Access Control (RBAC)"
+    },
+    {
+      "id": "security_auth.sso",
+      "category": "security_auth",
+      "pattern": "(?i:\\bMasuk tunggal\\b(?:\\s*\\(SSO\\))?)",
+      "replacement": "Single Sign-On (SSO)",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:autentikasi|otentikasi|login|identitas|SAML|OAuth|OIDC|aplikasi|akun|pengguna|perusahaan)\\b)",
+      "source_any": "(?i:\\bsingle\\s+sign[- ]on\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded Single Sign-On (SSO)"
+    },
+    {
+      "id": "security_auth.zero_trust",
+      "category": "security_auth",
+      "pattern": "(?i:\\bKepercayaan nol\\b)",
+      "replacement": "Zero Trust",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:keamanan|arsitektur|jaringan|akses|verifikasi|identitas|autentikasi|otentikasi|kebijakan)\\b)",
+      "source_any": "(?i:\\bzero[- ]trust\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded Zero Trust"
+    },
+    {
+      "id": "security_auth.least_privilege",
+      "category": "security_auth",
+      "pattern": "(?i:\\bHak istimewa (?:paling sedikit|terkecil)\\b)",
+      "replacement": "Least Privilege",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:akses|keamanan|peran|role|izin|permission|prinsip|akun|IAM)\\b)",
+      "source_any": "(?i:\\bleast\\s+privilege\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded Least Privilege"
+    },
+    {
+      "id": "security_auth.brute_force",
+      "category": "security_auth",
+      "pattern": "(?i:\\b(?:Serangan )?kekerasan kasar\\b|\\bKekuatan kasar\\b)",
+      "replacement": "Brute Force",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:serangan|sandi|password|login|autentikasi|otentikasi|enkripsi|kunci|keamanan|percobaan)\\b)",
+      "source_any": "(?i:\\bbrute[- ]force\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded Brute Force"
+    },
+    {
+      "id": "security_auth.rainbow_table",
+      "category": "security_auth",
+      "pattern": "(?i:\\bTabel pelangi\\b)",
+      "replacement": "Rainbow Table",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Rainbow Table"
+    },
+    {
+      "id": "security_auth.honeypot",
+      "category": "security_auth",
+      "pattern": "(?i:\\bPot madu\\b)",
+      "replacement": "Honeypot",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:keamanan|jaringan|serangan|penyerang|deteksi|intrusi|form|formulir|spam|server|sensor)\\b)",
+      "source_any": "(?i:\\bhoneypots?\\b)",
+      "context_none": "(?i:\\b(?:lebah|dapur|makanan|beruang|minuman|teh)\\b)",
+      "enabled": true,
+      "note": "Security: Context-guarded Honeypot"
+    },
+    {
+      "id": "security_auth.cryptographic_salt",
+      "category": "security_auth",
+      "pattern": "(?i:\\bGaram kriptografi\\b)",
+      "replacement": "Cryptographic Salt",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Cryptographic Salt"
+    },
+    {
+      "id": "security_auth.csp",
+      "category": "security_auth",
+      "pattern": "(?i:\\bKebijakan keamanan konten\\b(?:\\s*\\(CSP\\))?)",
+      "replacement": "Content Security Policy (CSP)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Content Security Policy (CSP)"
+    },
+    {
+      "id": "security_auth.clickjacking",
+      "category": "security_auth",
+      "pattern": "(?i:\\bPembajakan klik\\b)",
+      "replacement": "Clickjacking",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Security: Clickjacking"
+    },
+    {
+      "id": "testing_qa.tdd",
+      "category": "testing_qa",
+      "pattern": "(?i:\\bPengembangan berbasis pengujian\\b(?:\\s*\\(TDD\\))?)",
+      "replacement": "Test-Driven Development (TDD)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Test-Driven Development (TDD)"
+    },
+    {
+      "id": "testing_qa.bdd",
+      "category": "testing_qa",
+      "pattern": "(?i:\\bPengembangan berbasis perilaku\\b(?:\\s*\\(BDD\\))?)",
+      "replacement": "Behavior-Driven Development (BDD)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Behavior-Driven Development (BDD)"
+    },
+    {
+      "id": "testing_qa.smoke_test",
+      "category": "testing_qa",
+      "pattern": "(?i:\\b(?:Uji|Pengujian) asap\\b)",
+      "replacement": "Smoke Test",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:CI|CD|build|deploy|rilis|release|aplikasi|regresi|otomatis|suite|pengujian|staging)\\b)",
+      "source_any": "(?i:\\bsmoke\\s+tests?\\b)",
+      "context_none": "(?i:\\b(?:kebakaran|api|rokok|knalpot|pabrik|dapur)\\b)",
+      "enabled": true,
+      "note": "Testing: Context-guarded Smoke Test"
+    },
+    {
+      "id": "testing_qa.sanity_check",
+      "category": "testing_qa",
+      "pattern": "(?i:\\b(?:Uji|Pemeriksaan) kewarasan\\b)",
+      "replacement": "Sanity Check",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:build|kode|konfigurasi|rilis|release|pengujian|test|pipeline|data|dataset|model)\\b)",
+      "source_any": "(?i:\\bsanity\\s+(?:check|test)s?\\b)",
+      "context_none": "(?i:\\b(?:jiwa|mental|psikologi|dokter|medis|rumah sakit)\\b)",
+      "enabled": true,
+      "note": "Testing: Context-guarded Sanity Check"
+    },
+    {
+      "id": "testing_qa.flaky_test",
+      "category": "testing_qa",
+      "pattern": "(?i:\\b(?:Uji bersisik|Tes mudah pecah)\\b)",
+      "replacement": "Flaky Test",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Literal Flaky Test"
+    },
+    {
+      "id": "testing_qa.fuzz_testing",
+      "category": "testing_qa",
+      "pattern": "(?i:\\bPengujian (?:bulu halus|kabur)\\b)",
+      "replacement": "Fuzz Testing",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Fuzz Testing"
+    },
+    {
+      "id": "testing_qa.monkey_testing",
+      "category": "testing_qa",
+      "pattern": "(?i:\\bPengujian monyet\\b)",
+      "replacement": "Monkey Testing",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Monkey Testing"
+    },
+    {
+      "id": "testing_qa.mock_object",
+      "category": "testing_qa",
+      "pattern": "(?i:\\bObjek tiruan\\b)",
+      "replacement": "Mock Object",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Mock Object"
+    },
+    {
+      "id": "testing_qa.snapshot_testing",
+      "category": "testing_qa",
+      "pattern": "(?i:\\bPengujian cuplikan\\b)",
+      "replacement": "Snapshot Testing",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Snapshot Testing"
+    },
+    {
+      "id": "testing_qa.soak_testing",
+      "category": "testing_qa",
+      "pattern": "(?i:\\b(?:Uji|Pengujian) rendam\\b)",
+      "replacement": "Soak Testing",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Soak Testing"
+    },
+    {
+      "id": "testing_qa.chaos_engineering",
+      "category": "testing_qa",
+      "pattern": "(?i:\\bRekayasa kekacauan\\b)",
+      "replacement": "Chaos Engineering",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Testing: Chaos Engineering"
+    },
+    {
+      "id": "networking.firewall",
+      "category": "networking",
+      "pattern": "(?i:\\bDinding api\\b)",
+      "replacement": "Firewall",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:jaringan|network|port|paket|packet|lalu lintas|traffic|server|peladen|keamanan|aturan|rule|IP|TCP|UDP|HTTPS|blokir)\\b)",
+      "source_any": "(?i:\\bfirewalls?\\b)",
+      "context_none": "(?i:\\b(?:kebakaran|rumah|hutan|dapur|gedung|pemadam|panas|kayu|bata)\\b)",
+      "enabled": true,
+      "note": "Networking: Context-guarded Firewall"
+    },
+    {
+      "id": "networking.port_forwarding",
+      "category": "networking",
+      "pattern": "(?i:\\bPenerusan pelabuhan\\b)",
+      "replacement": "Port Forwarding",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:router|NAT|TCP|UDP|IP|jaringan|network|SSH|Docker|kontainer|server|lokal|localhost)\\b)",
+      "source_any": "(?i:\\bport\\s+forwarding\\b)",
+      "context_none": "(?i:\\b(?:kapal|laut|dermaga|peti kemas|logistik|kargo|bea cukai)\\b)",
+      "enabled": true,
+      "note": "Networking: Context-guarded Port Forwarding"
+    },
+    {
+      "id": "networking.backbone",
+      "category": "networking",
+      "pattern": "(?i:\\bTulang punggung\\b)",
+      "replacement": "Backbone",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:jaringan|network|internet|fiber|serat optik|router|ISP|lalu lintas|traffic|infrastruktur|arsitektur)\\b)",
+      "source_any": "(?is:(?=.*\\bbackbones?\\b)(?=.*\\b(?:network|internet|fiber|isp|router|architecture|infrastructure)\\b))",
+      "context_none": "(?i:\\b(?:tubuh|manusia|skoliosis|medis|dokter|postur|ekonomi|keluarga|ekosistem|hewan)\\b)",
+      "enabled": true,
+      "note": "Networking: Context-guarded Network Backbone"
+    },
+    {
+      "id": "networking.cookie",
+      "category": "networking",
+      "pattern": "(?i:\\bKue\\b)",
+      "replacement": "Cookie",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:HTTP|HTTPS|browser|peramban|sesi|session|header|Set-Cookie|SameSite|HttpOnly|domain|otentikasi|autentikasi|CORS)\\b)",
+      "source_any": "(?is:(?=.*\\bcookies?\\b)(?=.*\\b(?:http|browser|session|header|auth|domain|samesite|httponly)\\b))",
+      "context_none": "(?i:\\b(?:cokelat|panggang|tepung|gula|mentega|oven|roti|bolu|lebaran|makan|resep|rasa)\\b)",
+      "enabled": true,
+      "note": "Networking: Context-guarded HTTP Cookie"
+    },
+    {
+      "id": "networking.cdn",
+      "category": "networking",
+      "pattern": "(?i:\\bJaringan pengiriman konten\\b(?:\\s*\\(CDN\\))?)",
+      "replacement": "Content Delivery Network (CDN)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Networking: Content Delivery Network (CDN)"
+    },
+    {
+      "id": "networking.dns",
+      "category": "networking",
+      "pattern": "(?i:\\bSistem nama domain\\b(?:\\s*\\(DNS\\))?)",
+      "replacement": "Domain Name System (DNS)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Networking: Domain Name System (DNS)"
+    },
+    {
+      "id": "networking.nat",
+      "category": "networking",
+      "pattern": "(?i:\\bTerjemahan alamat jaringan\\b(?:\\s*\\(NAT\\))?)",
+      "replacement": "Network Address Translation (NAT)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Networking: Network Address Translation (NAT)"
+    },
+    {
+      "id": "networking.vpn",
+      "category": "networking",
+      "pattern": "(?i:\\bJaringan pribadi virtual\\b(?:\\s*\\(VPN\\))?)",
+      "replacement": "Virtual Private Network (VPN)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Networking: Virtual Private Network (VPN)"
+    },
+    {
+      "id": "networking.packet_loss",
+      "category": "networking",
+      "pattern": "(?i:\\bKehilangan paket\\b)",
+      "replacement": "Packet Loss",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:jaringan|network|TCP|UDP|latensi|latency|ping|koneksi|bandwidth|router|Wi-Fi|sinyal)\\b)",
+      "source_any": "(?i:\\bpacket\\s+loss\\b)",
+      "context_none": "(?i:\\b(?:kurir|ekspedisi|pos|belanja|pengiriman barang|alamat|resi)\\b)",
+      "enabled": true,
+      "note": "Networking: Context-guarded Packet Loss"
+    },
+    {
+      "id": "networking.rtt",
+      "category": "networking",
+      "pattern": "(?i:\\bWaktu pulang pergi\\b(?:\\s*\\(RTT\\))?)",
+      "replacement": "Round-Trip Time (RTT)",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:latensi|latency|jaringan|network|ping|HTTP|TCP|server|permintaan|request|respons)\\b)",
+      "source_any": "(?i:\\bround[- ]trip\\s+time\\b)",
+      "context_none": "(?i:\\b(?:tiket|pesawat|kereta|liburan|penerbangan|perjalanan|wisata)\\b)",
+      "enabled": true,
+      "note": "Networking: Context-guarded Round-Trip Time (RTT)"
+    },
+    {
+      "id": "networking.keep_alive",
+      "category": "networking",
+      "pattern": "(?i:\\bTetap hidup\\b)",
+      "replacement": "Keep-Alive",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:HTTP|TCP|koneksi|connection|socket|soket|header|server|Ollama|timeout)\\b)",
+      "source_any": "(?is:(?=.*\\bkeep[- ]?alive\\b)(?=.*\\b(?:http|tcp|connection|socket|header|server|timeout|ollama)\\b))",
+      "context_none": "(?i:\\b(?:binatang|tanaman|hewan|orang|manusia|korban|bertahan)\\b)",
+      "enabled": true,
+      "note": "Networking: Context-guarded HTTP/TCP Keep-Alive"
+    },
+    {
+      "id": "networking.mtls",
+      "category": "networking",
+      "pattern": "(?i:\\bTLS timbal balik\\b(?:\\s*\\(mTLS\\))?)",
+      "replacement": "Mutual TLS (mTLS)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "Networking: Mutual TLS (mTLS)"
+    },
+    {
+      "id": "ui_ux_general.breadcrumb",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bRemah roti\\b)",
+      "replacement": "Breadcrumb",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:navigasi|navigation|UI|UX|halaman|page|menu|tautan|link|hierarki|web|rute|route|komponen|bilah)\\b)",
+      "source_any": "(?is:(?=.*\\bbreadcrumbs?\\b)(?=.*\\b(?:nav|ui|ux|page|menu|link|component|route)\\b))",
+      "context_none": "(?i:\\b(?:ayam|goreng|tepung|makanan|dapur|resep|sarapan|burung|meja makan)\\b)",
+      "enabled": true,
+      "note": "UI/UX: Context-guarded Breadcrumb navigation"
+    },
+    {
+      "id": "ui_ux_general.skeleton_screen",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bLayar kerangka\\b)",
+      "replacement": "Skeleton Screen",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Skeleton Screen"
+    },
+    {
+      "id": "ui_ux_general.infinite_scroll",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bGulir tak terbatas\\b)",
+      "replacement": "Infinite Scroll",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Infinite Scroll"
+    },
+    {
+      "id": "ui_ux_general.responsive_design",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bDesain tanggap\\b)",
+      "replacement": "Responsive Design",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Responsive Design"
+    },
+    {
+      "id": "ui_ux_general.spa",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bAplikasi halaman tunggal\\b(?:\\s*\\(SPA\\))?)",
+      "replacement": "Single-Page Application (SPA)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Single-Page Application (SPA)"
+    },
+    {
+      "id": "ui_ux_general.pwa",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bAplikasi web progresif\\b(?:\\s*\\(PWA\\))?)",
+      "replacement": "Progressive Web App (PWA)",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Progressive Web App (PWA)"
+    },
+    {
+      "id": "ui_ux_general.toast_notification",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bNotifikasi roti panggang\\b)",
+      "replacement": "Toast Notification",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Literal Toast Notification"
+    },
+    {
+      "id": "ui_ux_general.tooltip",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bKiat alat\\b)",
+      "replacement": "Tooltip",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Tooltip"
+    },
+    {
+      "id": "ui_ux_general.focus_trap",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bPerangkap fokus\\b)",
+      "replacement": "Focus Trap",
+      "case_mode": "exact",
+      "enabled": true,
+      "note": "UI/UX: Focus Trap"
+    },
+    {
+      "id": "ui_ux_general.above_the_fold",
+      "category": "ui_ux_general",
+      "pattern": "(?i:\\bDi atas lipatan\\b)",
+      "replacement": "Above the Fold",
+      "case_mode": "exact",
+      "context_any": "(?i:\\b(?:halaman|page|web|LCP|viewport|layar|gulir|scroll|UI|konten|render)\\b)",
+      "source_any": "(?i:\\babove\\s+the\\s+fold\\b)",
+      "context_none": "(?i:\\b(?:kertas|baju|kain|origami|surat)\\b)",
+      "enabled": true,
+      "note": "UI/UX: Context-guarded Above the Fold"
     }
   ]
 }

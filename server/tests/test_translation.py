@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, patch
 import pytest
 from app.services.cache_service import TranslationCacheService
@@ -659,3 +660,173 @@ async def test_translate_retries_with_inline_code_masking_on_missing_token(mock_
         source, "translate", service.translation_profile()
     )
     assert cached == expected
+
+
+@pytest.mark.asyncio
+async def test_translate_batch_stream_yields_wave1_before_micro_batches(mock_ollama_client):
+    service = TranslatorService()
+    profile = service.translation_profile()
+    await service.cache.set("Cached line", "translate", "Baris cache", profile)
+
+    mock_ollama_client.generate.side_effect = [
+        "[1] Satu\n[2] Dua",
+        "[1] Tiga",
+    ]
+
+    items = [
+        TranslateItem(id="skip-1", text="Ini adalah kalimat bahasa Indonesia yang cukup panjang."),
+        TranslateItem(id="cache-1", text="Cached line"),
+        TranslateItem(id="u1", text="First item"),
+        TranslateItem(id="u2", text="Second item"),
+        TranslateItem(id="u2-dup", text="Second item"),
+        TranslateItem(id="u3", text="Third item"),
+    ]
+
+    stream = service.translate_batch_stream(items, "translate", micro_batch_size=2)
+
+    wave1 = await anext(stream)
+    assert wave1 == [
+        ("skip-1", "Ini adalah kalimat bahasa Indonesia yang cukup panjang.", False),
+        ("cache-1", "Baris cache", True),
+    ]
+    assert mock_ollama_client.generate.await_count == 0
+
+    wave2 = await anext(stream)
+    assert wave2 == [
+        ("u1", "Satu", False),
+        ("u2", "Dua", False),
+        ("u2-dup", "Dua", False),
+    ]
+    assert mock_ollama_client.generate.await_count == 1
+
+    wave3 = await anext(stream)
+    assert wave3 == [("u3", "Tiga", False)]
+    assert mock_ollama_client.generate.await_count == 2
+
+    with pytest.raises(StopAsyncIteration):
+        await anext(stream)
+
+
+@pytest.mark.asyncio
+async def test_translate_batch_stream_respects_micro_batch_and_max_chars(mock_ollama_client):
+    mock_ollama_client.generate.side_effect = [
+        "[1] Hasil 1",
+        "[1] Hasil 2",
+        "[1] Hasil 3",
+        "[1] Hasil 4",
+    ]
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="1", text="First sentence!"),
+        TranslateItem(id="2", text="Second sentence"),
+        TranslateItem(id="3", text="Third sentence!"),
+        TranslateItem(id="4", text="Fourth sentence"),
+    ]
+
+    with patch("app.services.translator_service.settings.MAX_BATCH_CHARS", 20):
+        waves = [
+            wave
+            async for wave in service.translate_batch_stream(
+                items, "translate", micro_batch_size=3
+            )
+        ]
+
+    assert len(waves) == 4
+    assert mock_ollama_client.generate.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_translate_batch_stream_fallback_on_parse_error_and_missing_item(mock_ollama_client):
+    mock_ollama_client.generate.side_effect = [
+        "unstructured output",
+        "Satu",
+        "Dua",
+        "[1] Tiga",
+        "Empat",
+    ]
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="1", text="One"),
+        TranslateItem(id="2", text="Two"),
+        TranslateItem(id="3", text="Three"),
+        TranslateItem(id="4", text="Four"),
+    ]
+
+    waves = [
+        wave
+        async for wave in service.translate_batch_stream(
+            items, "translate", micro_batch_size=2
+        )
+    ]
+
+    assert waves == [
+        [("1", "Satu", False), ("2", "Dua", False)],
+        [("3", "Tiga", False)],
+        [("4", "Empat", False)],
+    ]
+
+
+@pytest.mark.asyncio
+async def test_translate_batch_stream_propagates_cancellation(mock_ollama_client):
+    started = asyncio.Event()
+
+    async def slow_generate(*args, **kwargs):
+        started.set()
+        await asyncio.sleep(10)
+        return "[1] Tidak tercapai"
+
+    mock_ollama_client.generate.side_effect = slow_generate
+    service = TranslatorService()
+
+    async def consume():
+        async for _ in service.translate_batch_stream(
+            [TranslateItem(id="1", text="Cancel test")],
+            "translate",
+            micro_batch_size=1,
+        ):
+            pass
+
+    task = asyncio.create_task(consume())
+    await started.wait()
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.asyncio
+async def test_translate_batch_stream_explain_single_item_chunk(mock_ollama_client):
+    five_point_1 = (
+        "1. Maksud utama: Mengelola state.\n"
+        "2. Penjelasan sederhana: Menyimpan nilai.\n"
+        "3. Istilah penting: state.\n"
+        "4. Contoh pemahaman: Counter.\n"
+        "5. Kesimpulan singkat: Data lokal."
+    )
+    five_point_2 = (
+        "1. Maksud utama: Menjalankan efek.\n"
+        "2. Penjelasan sederhana: Setelah render.\n"
+        "3. Istilah penting: effect.\n"
+        "4. Contoh pemahaman: Fetch.\n"
+        "5. Kesimpulan singkat: Sinkronisasi."
+    )
+    mock_ollama_client.generate.side_effect = [five_point_1, five_point_2]
+
+    service = TranslatorService()
+    waves = [
+        wave
+        async for wave in service.translate_batch_stream(
+            [
+                TranslateItem(id="e1", text="React state"),
+                TranslateItem(id="e2", text="React effect"),
+            ],
+            "explain",
+            micro_batch_size=1,
+        )
+    ]
+
+    assert waves == [
+        [("e1", five_point_1, False)],
+        [("e2", five_point_2, False)],
+    ]
+    assert "<text_to_explain>" in mock_ollama_client.generate.call_args_list[0].args[0]
