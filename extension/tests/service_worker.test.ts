@@ -11,8 +11,16 @@ import {
   resetWorkerStateForTests,
   WorkerApiError,
 } from '~/lib/background/worker_logic';
-import { SETTINGS_STORAGE_KEY, TOKEN_STORAGE_KEY } from '~/utils/constants';
-import type { NativeHostResponse } from '~/utils/types';
+import {
+  SETTINGS_STORAGE_KEY,
+  SESSION_CACHE_GET_MESSAGE,
+  SESSION_CACHE_PUT_MESSAGE,
+  SESSION_CACHE_STORAGE_KEY,
+  SESSION_PROFILE_STORAGE_KEY,
+  TOKEN_STORAGE_KEY,
+  WS_PORT_NAME,
+} from '~/utils/constants';
+import type { NativeHostResponse, SessionCacheSnapshot } from '~/utils/types';
 
 const TOKEN = 'abcdefghijklmnopqrstuvwxyz-0123456789-token';
 
@@ -30,6 +38,7 @@ async function seedConnectionConfig({
 
 describe('service worker logic', () => {
   const originalFetch = globalThis.fetch;
+  const originalWebSocket = globalThis.WebSocket;
   const runtimeMutable = fakeBrowser.runtime as unknown as {
     sendNativeMessage?: (application: string, message: unknown) => Promise<unknown>;
   };
@@ -37,11 +46,13 @@ describe('service worker logic', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     delete runtimeMutable.sendNativeMessage;
+    globalThis.WebSocket = originalWebSocket;
     resetWorkerStateForTests();
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    globalThis.WebSocket = originalWebSocket;
     delete runtimeMutable.sendNativeMessage;
     fakeBrowser.reset();
     vi.restoreAllMocks();
@@ -299,5 +310,492 @@ describe('service worker logic', () => {
         keep_alive: '15m',
       },
     });
+  });
+
+  it('requestBackend aborts immediately on external AbortSignal without timeout confusion', async () => {
+    await seedConnectionConfig();
+
+    const alreadyAborted = new AbortController();
+    alreadyAborted.abort();
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      return {} as Response;
+    }) as typeof fetch;
+
+    await expect(
+      requestBackend('translate', { mode: 'translate', items: [] }, alreadyAborted.signal),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof WorkerApiError && err.code === 'ABORTED' && err.status === 0,
+    );
+    expect(fetchCalled).toBe(false);
+
+    const inflightController = new AbortController();
+    let fetchEntered = false;
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        fetchEntered = true;
+        init?.signal?.addEventListener('abort', () => {
+          const abortErr = new Error('Aborted');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        });
+      })) as typeof fetch;
+
+    const promise = requestBackend(
+      'translate',
+      { mode: 'translate', items: [{ id: '1', text: 'Hello' }] },
+      inflightController.signal,
+    );
+    await vi.waitFor(() => {
+      expect(fetchEntered).toBe(true);
+    });
+    inflightController.abort();
+
+    await expect(promise).rejects.toSatisfy(
+      (err: unknown) => err instanceof WorkerApiError && err.code === 'ABORTED' && err.status === 0,
+    );
+  });
+
+  function createFakePort(name = WS_PORT_NAME) {
+    const messageListeners: Array<(msg: unknown) => void> = [];
+    const disconnectListeners: Array<() => void> = [];
+    const posted: unknown[] = [];
+    return {
+      name,
+      posted,
+      postMessage: vi.fn((msg: unknown) => {
+        posted.push(msg);
+      }),
+      onMessage: {
+        addListener: (cb: (msg: unknown) => void) => {
+          messageListeners.push(cb);
+        },
+      },
+      onDisconnect: {
+        addListener: (cb: () => void) => {
+          disconnectListeners.push(cb);
+        },
+      },
+      emitMessage: (msg: unknown) => {
+        for (const cb of messageListeners) cb(msg);
+      },
+      emitDisconnect: () => {
+        for (const cb of disconnectListeners) cb();
+      },
+    };
+  }
+
+  function installFakeWebSocket() {
+    const instances: Array<{
+      url: string;
+      readyState: number;
+      sent: Array<Record<string, unknown>>;
+      onopen: (() => void) | null;
+      onmessage: ((ev: { data: string }) => void) | null;
+      onerror: (() => void) | null;
+      onclose: (() => void) | null;
+      send: (raw: string) => void;
+      close: () => void;
+      emitServer: (payload: unknown) => void;
+      emitClose: () => void;
+      emitError: () => void;
+    }> = [];
+
+    class FakeWebSocket {
+      static OPEN = 1;
+      url: string;
+      readyState = 1;
+      sent: Array<Record<string, unknown>> = [];
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+
+      constructor(url: string) {
+        this.url = url;
+        instances.push(this);
+        queueMicrotask(() => {
+          this.onopen?.();
+        });
+      }
+
+      send(raw: string) {
+        this.sent.push(JSON.parse(raw) as Record<string, unknown>);
+      }
+
+      close() {
+        this.readyState = 3;
+      }
+
+      emitServer(payload: unknown) {
+        this.onmessage?.({ data: JSON.stringify(payload) });
+      }
+
+      emitClose() {
+        this.readyState = 3;
+        this.onclose?.();
+      }
+
+      emitError() {
+        this.onerror?.();
+      }
+    }
+
+    globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+    return instances;
+  }
+
+  it('streams progressive translated_item and batch_done over WS port and stores into L1.5 session cache', async () => {
+    await seedConnectionConfig();
+    const wsInstances = installFakeWebSocket();
+
+    let connectListener: ((port: unknown) => void) | undefined;
+    vi.spyOn(fakeBrowser.runtime.onConnect, 'addListener').mockImplementation((fn) => {
+      connectListener = fn as (port: unknown) => void;
+    });
+    vi.spyOn(fakeBrowser.contextMenus.onClicked, 'addListener').mockImplementation(() => {});
+    registerBackgroundListeners();
+
+    const port = createFakePort(WS_PORT_NAME);
+    connectListener?.(port);
+
+    port.emitMessage({
+      type: 'translate_stream',
+      requestId: 'req-ws-1',
+      payload: {
+        mode: 'translate',
+        micro_batch_size: 5,
+        items: [
+          { id: '1', text: 'Hello world' },
+          { id: '2', text: 'Save changes' },
+        ],
+        options: { num_ctx: 1024 },
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(wsInstances.length).toBe(1);
+      expect(wsInstances[0]?.sent[0]).toEqual({ action: 'auth', token: TOKEN });
+    });
+    const ws = wsInstances[0]!;
+    expect(ws.url).toBe('ws://127.0.0.1:8000/api/v1/ws/translate');
+
+    ws.emitServer({ event: 'authenticated', channel: 'translate' });
+
+    await vi.waitFor(() => {
+      expect(ws.sent.length).toBe(2);
+    });
+    expect(ws.sent[1]).toEqual({
+      action: 'translate',
+      request_id: 'req-ws-1',
+      mode: 'translate',
+      items: [
+        { id: '1', text: 'Hello world' },
+        { id: '2', text: 'Save changes' },
+      ],
+      options: { num_ctx: 1024 },
+      micro_batch_size: 5,
+    });
+
+    ws.emitServer({
+      event: 'translated_item',
+      request_id: 'req-ws-1',
+      id: '1',
+      original_text: 'Hello world',
+      translated_text: 'Halo dunia',
+      cached: true,
+      model: 'qwen3:4b',
+      translation_profile: 'prof-1',
+    });
+
+    expect(port.posted).toHaveLength(1);
+    expect(port.posted[0]).toMatchObject({
+      event: 'translated_item',
+      id: '1',
+      translated_text: 'Halo dunia',
+      cached: true,
+    });
+
+    ws.emitServer({
+      event: 'translated_item',
+      request_id: 'req-ws-1',
+      id: '2',
+      original_text: 'Save changes',
+      translated_text: 'Simpan perubahan',
+      cached: false,
+      model: 'qwen3:4b',
+      translation_profile: 'prof-1',
+    });
+    ws.emitServer({
+      event: 'batch_done',
+      request_id: 'req-ws-1',
+      model: 'qwen3:4b',
+      translation_profile: 'prof-1',
+      count: 2,
+    });
+
+    expect(port.posted).toHaveLength(3);
+    expect(port.posted[2]).toMatchObject({ event: 'batch_done', request_id: 'req-ws-1', count: 2 });
+
+    const sendResponse = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger(
+      { type: SESSION_CACHE_GET_MESSAGE },
+      {},
+      sendResponse,
+    );
+    await vi.waitFor(() => {
+      expect(sendResponse).toHaveBeenCalled();
+    });
+    const snapshot = (sendResponse.mock.calls[0]?.[0] as { ok: boolean; data: SessionCacheSnapshot })
+      .data;
+    expect(snapshot.context).toEqual({
+      translationProfile: 'prof-1',
+      model: 'qwen3:4b',
+      optionsFingerprint: JSON.stringify({ numCtx: 1024 }),
+    });
+    const expectedKey = JSON.stringify([
+      'translate',
+      'prof-1',
+      'qwen3:4b',
+      JSON.stringify({ numCtx: 1024 }),
+      'Hello world',
+    ]);
+    expect(snapshot.entries[expectedKey]).toBe('Halo dunia');
+  });
+
+  it('propagates cancel message and port.onDisconnect to active WS and HTTP requests', async () => {
+    await seedConnectionConfig();
+    const wsInstances = installFakeWebSocket();
+
+    let connectListener: ((port: unknown) => void) | undefined;
+    vi.spyOn(fakeBrowser.runtime.onConnect, 'addListener').mockImplementation((fn) => {
+      connectListener = fn as (port: unknown) => void;
+    });
+    vi.spyOn(fakeBrowser.contextMenus.onClicked, 'addListener').mockImplementation(() => {});
+    registerBackgroundListeners();
+
+    const port = createFakePort(WS_PORT_NAME);
+    connectListener?.(port);
+
+    port.emitMessage({
+      type: 'translate_stream',
+      requestId: 'req-cancel-1',
+      payload: { mode: 'translate', items: [{ id: '1', text: 'One' }] },
+    });
+    await vi.waitFor(() => expect(wsInstances[0]?.sent.length).toBe(1));
+    const ws = wsInstances[0]!;
+    ws.emitServer({ event: 'authenticated' });
+    await vi.waitFor(() => expect(ws.sent.length).toBe(2));
+
+    port.emitMessage({ type: 'cancel', requestId: 'req-cancel-1' });
+    expect(ws.sent[2]).toEqual({ action: 'cancel', request_id: 'req-cancel-1' });
+    expect(port.posted).toContainEqual({ event: 'cancelled', request_id: 'req-cancel-1' });
+
+    // Second request cancelled by port.onDisconnect
+    port.emitMessage({
+      type: 'translate_stream',
+      requestId: 'req-disconnect-2',
+      payload: { mode: 'translate', items: [{ id: '2', text: 'Two' }] },
+    });
+    await vi.waitFor(() => expect(ws.sent.length).toBe(4));
+
+    port.emitDisconnect();
+    expect(ws.sent[4]).toEqual({ action: 'cancel', request_id: 'req-disconnect-2' });
+  });
+
+  it('falls back transparently to HTTP when WebSocket is unavailable or drops before any item, and supports HTTP cancel', async () => {
+    await seedConnectionConfig();
+    // Case 1: WebSocket unavailable
+    (globalThis as Record<string, unknown>).WebSocket = undefined;
+
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [{ id: '1', translated_text: 'Teks terjemahan', cached: false }],
+          model: 'qwen3:4b',
+          translation_profile: 'prof-http',
+        }),
+      }) as Response) as typeof fetch;
+
+    let connectListener: ((port: unknown) => void) | undefined;
+    vi.spyOn(fakeBrowser.runtime.onConnect, 'addListener').mockImplementation((fn) => {
+      connectListener = fn as (port: unknown) => void;
+    });
+    vi.spyOn(fakeBrowser.contextMenus.onClicked, 'addListener').mockImplementation(() => {});
+    registerBackgroundListeners();
+
+    const port1 = createFakePort(WS_PORT_NAME);
+    connectListener?.(port1);
+    port1.emitMessage({
+      type: 'translate_stream',
+      requestId: 'req-http-1',
+      payload: { mode: 'translate', items: [{ id: '1', text: 'Source text' }] },
+    });
+
+    await vi.waitFor(() => {
+      expect(port1.posted).toHaveLength(2);
+    });
+    expect(port1.posted[0]).toMatchObject({
+      event: 'translated_item',
+      request_id: 'req-http-1',
+      id: '1',
+      translated_text: 'Teks terjemahan',
+    });
+    expect(port1.posted[1]).toMatchObject({
+      event: 'batch_done',
+      request_id: 'req-http-1',
+      model: 'qwen3:4b',
+      translation_profile: 'prof-http',
+    });
+
+    // Case 2: WebSocket drops before any item -> falls back to HTTP, then gets aborted by cancel
+    const wsInstances = installFakeWebSocket();
+    let fetchEntered = false;
+    let abortedFetch = false;
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        fetchEntered = true;
+        init?.signal?.addEventListener('abort', () => {
+          abortedFetch = true;
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      })) as typeof fetch;
+
+    const port2 = createFakePort(WS_PORT_NAME);
+    connectListener?.(port2);
+    port2.emitMessage({
+      type: 'translate_stream',
+      requestId: 'req-ws-drop-2',
+      payload: { mode: 'translate', items: [{ id: '1', text: 'Drop fallback' }] },
+    });
+
+    await vi.waitFor(() => expect(wsInstances.length).toBe(1));
+    const ws = wsInstances[0]!;
+    ws.emitServer({ event: 'authenticated' });
+    await vi.waitFor(() => expect(ws.sent.length).toBe(2));
+
+    // Close WS before sending any translated_item
+    ws.emitClose();
+
+    await vi.waitFor(() => {
+      expect(fetchEntered).toBe(true);
+    });
+    port2.emitMessage({ type: 'cancel', requestId: 'req-ws-drop-2' });
+
+    await vi.waitFor(() => {
+      expect(abortedFetch).toBe(true);
+      expect(port2.posted).toContainEqual({ event: 'cancelled', request_id: 'req-ws-drop-2' });
+    });
+  });
+
+  it('manages L1.5 session cache hydration, context-change invalidation, and settings/model clear', async () => {
+    await seedConnectionConfig();
+    const sessionStore: Record<string, unknown> = {
+      [SESSION_PROFILE_STORAGE_KEY]: {
+        translationProfile: 'prof-a',
+        model: 'model-a',
+        optionsFingerprint: '{}',
+      },
+      [SESSION_CACHE_STORAGE_KEY]: {
+        '["translate","prof-a","model-a","{}","Hello"]': 'Halo',
+      },
+    };
+    const storageMutable = fakeBrowser.storage as unknown as {
+      session?: {
+        get: (keys: string[]) => Promise<Record<string, unknown>>;
+        set: (items: Record<string, unknown>) => Promise<void>;
+        remove: (keys: string[]) => Promise<void>;
+      };
+    };
+    storageMutable.session = {
+      get: vi.fn(async () => ({ ...sessionStore })),
+      set: vi.fn(async (items: Record<string, unknown>) => {
+        Object.assign(sessionStore, items);
+      }),
+      remove: vi.fn(async (keys: string[]) => {
+        for (const k of keys) delete sessionStore[k];
+      }),
+    };
+
+    vi.spyOn(fakeBrowser.contextMenus.onClicked, 'addListener').mockImplementation(() => {});
+    registerBackgroundListeners();
+
+    // 1. Lazy hydrate from storage.session
+    const getResp1 = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger({ type: SESSION_CACHE_GET_MESSAGE }, {}, getResp1);
+    await vi.waitFor(() => expect(getResp1).toHaveBeenCalled());
+    expect((getResp1.mock.calls[0]?.[0] as { data: SessionCacheSnapshot }).data).toEqual({
+      context: { translationProfile: 'prof-a', model: 'model-a', optionsFingerprint: '{}' },
+      entries: { '["translate","prof-a","model-a","{}","Hello"]': 'Halo' },
+    });
+
+    // 2. Put with changed model clears old entries
+    const putResp = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger(
+      {
+        type: SESSION_CACHE_PUT_MESSAGE,
+        context: { translationProfile: 'prof-b', model: 'model-b', optionsFingerprint: '{}' },
+        entries: { '["translate","prof-b","model-b","{}","World"]': 'Dunia' },
+      },
+      {},
+      putResp,
+    );
+    await vi.waitFor(() => expect(putResp).toHaveBeenCalled());
+
+    const getResp2 = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger({ type: SESSION_CACHE_GET_MESSAGE }, {}, getResp2);
+    await vi.waitFor(() => expect(getResp2).toHaveBeenCalled());
+    expect((getResp2.mock.calls[0]?.[0] as { data: SessionCacheSnapshot }).data).toEqual({
+      context: { translationProfile: 'prof-b', model: 'model-b', optionsFingerprint: '{}' },
+      entries: { '["translate","prof-b","model-b","{}","World"]': 'Dunia' },
+    });
+
+    // 3. activateModel clears session cache
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({ active_model: 'model-c' }),
+      }) as Response) as typeof fetch;
+    await requestBackend('activateModel', { model: 'model-c' });
+
+    const getResp3 = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger({ type: SESSION_CACHE_GET_MESSAGE }, {}, getResp3);
+    await vi.waitFor(() => expect(getResp3).toHaveBeenCalled());
+    expect((getResp3.mock.calls[0]?.[0] as { data: SessionCacheSnapshot }).data).toEqual({
+      context: null,
+      entries: {},
+    });
+
+    // 4. SETTINGS_STORAGE_KEY change clears session cache
+    const putResp2 = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger(
+      {
+        type: SESSION_CACHE_PUT_MESSAGE,
+        context: { translationProfile: 'prof-c', model: 'model-c', optionsFingerprint: '{}' },
+        entries: { k1: 'v1' },
+      },
+      {},
+      putResp2,
+    );
+    await vi.waitFor(() => expect(putResp2).toHaveBeenCalled());
+
+    await fakeBrowser.storage.sync.set({
+      [SETTINGS_STORAGE_KEY]: { apiBaseUrl: 'http://127.0.0.1:8000', numCtx: 4096 },
+    });
+    const getResp4 = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger({ type: SESSION_CACHE_GET_MESSAGE }, {}, getResp4);
+    await vi.waitFor(() => expect(getResp4).toHaveBeenCalled());
+    expect((getResp4.mock.calls[0]?.[0] as { data: SessionCacheSnapshot }).data).toEqual({
+      context: null,
+      entries: {},
+    });
+
+    delete storageMutable.session;
   });
 });

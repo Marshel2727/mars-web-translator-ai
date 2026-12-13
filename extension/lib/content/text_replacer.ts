@@ -5,6 +5,7 @@ import {
   LEGACY_CACHE_STORAGE_KEY,
   MAX_PERSISTENT_CACHE_ITEMS,
 } from '~/utils/constants';
+import type { SessionCacheSnapshot } from '~/utils/types';
 import type { DomScannerOptions } from './dom_scanner';
 
 export interface CacheContext {
@@ -26,6 +27,10 @@ export interface CreateTextReplacerDeps {
   getApplyingState: () => boolean;
   setApplyingState: (value: boolean) => void;
   getCacheContext: () => CacheContext | null | undefined;
+  onCacheUpdated?: (
+    context: CacheContext | null,
+    entries: Record<string, string>,
+  ) => void;
 }
 
 export interface TextReplacer {
@@ -43,6 +48,10 @@ export interface TextReplacer {
     text: string | null | undefined,
     context?: CacheContext | null,
   ) => string | undefined;
+  hydrateFromSessionSnapshot?: (
+    snapshot: SessionCacheSnapshot | null | undefined,
+    currentOptionsFingerprint?: string,
+  ) => CacheContext | null;
   isElementFrozen: (el: Element | null | undefined) => boolean;
   recordExternalRevert: (node: Node) => boolean;
   resetFlickerTracking: () => void;
@@ -58,6 +67,7 @@ export interface TextReplacer {
 const FLICKER_WINDOW_MS = 5000;
 const MAX_REVERTS_IN_WINDOW = 2;
 const MAX_SAME_TEXT_WRITES_IN_WINDOW = 3;
+const SESSION_SYNC_DELAY_MS = 250;
 
 interface WriteActivity {
   lastOriginal: string;
@@ -90,8 +100,12 @@ export function createTextReplacer({
   getApplyingState: _getApplyingState,
   setApplyingState,
   getCacheContext,
+  onCacheUpdated,
 }: CreateTextReplacerDeps): TextReplacer {
   let cacheSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let sessionSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingSessionContext: CacheContext | null = null;
+  let pendingSessionEntries: Record<string, string> = {};
   let activeApplyBatchDepth = 0;
   let writePassCounter = 0;
   let activeBatchPassId = 0;
@@ -251,6 +265,48 @@ export function createTextReplacer({
     }, CACHE_SAVE_DELAY_MS);
   }
 
+  function getContextKey(ctx: CacheContext | null | undefined): string {
+    if (!ctx?.translationProfile || !ctx?.model) return '';
+    return `${ctx.translationProfile}\0${ctx.model}\0${ctx.optionsFingerprint || ''}`;
+  }
+
+  function flushPendingSessionSync(): void {
+    if (!onCacheUpdated) return;
+    const entries = pendingSessionEntries;
+    const ctx = pendingSessionContext;
+    pendingSessionEntries = {};
+    pendingSessionContext = null;
+    if (ctx && Object.keys(entries).length > 0) {
+      onCacheUpdated(ctx, entries);
+    }
+  }
+
+  function scheduleSessionCacheSync(
+    ctx: CacheContext | null | undefined,
+    cacheKey: string,
+    translatedText: string,
+  ): void {
+    if (!onCacheUpdated || !ctx?.translationProfile || !ctx?.model) return;
+    if (
+      pendingSessionContext &&
+      getContextKey(pendingSessionContext) !== getContextKey(ctx)
+    ) {
+      flushPendingSessionSync();
+    }
+    pendingSessionContext = {
+      translationProfile: ctx.translationProfile,
+      model: ctx.model,
+      optionsFingerprint: ctx.optionsFingerprint || '',
+    };
+    pendingSessionEntries[cacheKey] = translatedText;
+
+    if (sessionSyncTimer) clearTimeout(sessionSyncTimer);
+    sessionSyncTimer = setTimeout(() => {
+      sessionSyncTimer = null;
+      flushPendingSessionSync();
+    }, SESSION_SYNC_DELAY_MS);
+  }
+
   function setCachedTranslation(
     text: string | null | undefined,
     translatedText: string | null | undefined,
@@ -266,6 +322,43 @@ export function createTextReplacer({
     translationCache.set(cacheKey, translatedText as string);
     trimTranslationCache();
     schedulePersistentCacheSave();
+    scheduleSessionCacheSync(
+      context || getCacheContext?.() || null,
+      cacheKey,
+      translatedText as string,
+    );
+  }
+
+  function hydrateFromSessionSnapshot(
+    snapshot: SessionCacheSnapshot | null | undefined,
+    currentOptionsFingerprint?: string,
+  ): CacheContext | null {
+    const ctx = snapshot?.context;
+    if (!ctx?.translationProfile || !ctx?.model) {
+      return null;
+    }
+    if (
+      currentOptionsFingerprint &&
+      ctx.optionsFingerprint !== currentOptionsFingerprint
+    ) {
+      return null;
+    }
+
+    if (snapshot?.entries && typeof snapshot.entries === 'object') {
+      for (const [key, value] of Object.entries(snapshot.entries)) {
+        if (typeof key === 'string' && typeof value === 'string') {
+          if (translationCache.has(key)) translationCache.delete(key);
+          translationCache.set(key, value);
+        }
+      }
+      trimTranslationCache();
+    }
+
+    return {
+      translationProfile: ctx.translationProfile,
+      model: ctx.model,
+      optionsFingerprint: ctx.optionsFingerprint || '',
+    };
   }
 
   async function initializePersistentCache(): Promise<void> {
@@ -371,6 +464,7 @@ export function createTextReplacer({
     endApplying,
     getAppliedTranslation,
     getCachedTranslation,
+    hydrateFromSessionSnapshot,
     isElementFrozen,
     recordExternalRevert,
     resetFlickerTracking,

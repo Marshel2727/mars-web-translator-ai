@@ -760,4 +760,566 @@ describe('DOM, language detection, perf caching, and settings', () => {
       expect(rapidNode.nodeValue).toBe('Submit form');
     });
   });
+
+  it('aggressive pre-filter rejects CLI, code, URLs, metadata while keeping English prose and 3-word ID phrases', async () => {
+    await withDomEnvironment({}, ({ body }) => {
+      const plainDiv = createMockElement({ tagName: 'DIV', parentElement: body });
+
+      for (const rejected of [
+        'npm install react-dom',
+        'git checkout -b feat/perf',
+        'docker compose up -d',
+        'pip install -r requirements.txt',
+        'curl https://example.com/api',
+        'const res = await fetch(url);',
+        'import { useState } from "react";',
+        'def run_task(ctx):',
+        'SELECT id, name FROM users WHERE active = 1',
+        'items.map((x) => { return x.id; })',
+        '(https://example.com/docs)',
+        '[mailto:team@example.com]',
+        '(/var/log/server.log)',
+        '@octocat · 2h ago',
+        '#TypeScript',
+        '2026-12-13T14:30:00Z',
+        '128.5 MB',
+        'HTTP 404',
+        'v2.4.1 beta',
+        'a1b2c3d4e5f6a1b2c3d4',
+      ]) {
+        expect(
+          domScanner.isGoodText(rejected, plainDiv as unknown as Element),
+          `Expected pre-filter to reject: ${rejected}`,
+        ).toBe(false);
+      }
+
+      for (const accepted of [
+        'Install React in 5 minutes',
+        'Click Submit to save',
+        'Select an item from the menu',
+        'Update your account settings',
+        'Return to the previous page',
+      ]) {
+        expect(
+          domScanner.isGoodText(accepted, plainDiv as unknown as Element),
+          `Expected pre-filter to accept: ${accepted}`,
+        ).toBe(true);
+      }
+
+      expect(detectLanguage('Simpan pengaturan baru').language).toBe('id');
+      expect(detectLanguage('Tampilkan semua komentar').language).toBe('id');
+      expect(detectLanguage('Buka halaman beranda').language).toBe('id');
+      expect(detectLanguage('Simpan pengaturan').language).toBe('unknown');
+      expect(detectLanguage('Open home page').language).toBe('unknown');
+    });
+  });
+
+  it('viewportTranslator renders items progressively on onItem before stream resolves', async () => {
+    const textNodes: Text[] = [];
+
+    await withDomEnvironment({ textNodes }, async ({ body }) => {
+      const container = createMockElement({ tagName: 'DIV', parentElement: body });
+      const node1 = createTextNode('First stream item', container);
+      const node2 = createTextNode('Second stream item', container);
+      textNodes.push(node1, node2);
+
+      const state: ContentTranslationState = {
+        originalTextMap: new Map(),
+        translationCache: new Map(),
+        priorityQueue: [],
+        backgroundQueue: [],
+        queuedNodeSet: new Set(),
+        priorityNodeSet: new Set(),
+        backgroundNodeSet: new Set(),
+        autoTranslatePreference: true,
+        autoTranslateEnabled: true,
+        maxBatchSize: MAX_BATCH_SIZE,
+        activeModel: null,
+        translationProfile: null,
+        optionsFingerprint: '',
+        cacheContext: null,
+        priorityTimer: null,
+        backgroundTimer: null,
+        isProcessingQueue: false,
+        isApplyingTranslations: false,
+        activePageToken: 1,
+      };
+
+      const textReplacer = createTextReplacer({
+        originalTextMap: state.originalTextMap,
+        translationCache: state.translationCache,
+        isTranslatableNode: (node, options = {}) =>
+          domScanner.isTranslatableNode(node, options, state.originalTextMap),
+        getApplyingState: () => state.isApplyingTranslations,
+        setApplyingState: (val) => {
+          state.isApplyingTranslations = val;
+        },
+        getCacheContext: () => state.cacheContext,
+      });
+
+      let resolveSecondWave!: () => void;
+      const secondWaveGate = new Promise<void>((resolve) => {
+        resolveSecondWave = resolve;
+      });
+      let streamStarted!: () => void;
+      const streamStartedPromise = new Promise<void>((resolve) => {
+        streamStarted = resolve;
+      });
+
+      const mockApi: ViewportTranslatorApi = {
+        async translateBatch() {
+          throw new Error('Should use translateBatchStream');
+        },
+        async translateBatchStream(items, options) {
+          options?.onProfile?.('profile-stream', 'test-model');
+          const first = items[0]!;
+          const second = items[1]!;
+          options?.onItem?.({
+            id: first.id,
+            translated_text: 'Item aliran pertama',
+            model: 'test-model',
+            translation_profile: 'profile-stream',
+          });
+          streamStarted();
+          await secondWaveGate;
+          options?.onItem?.({
+            id: second.id,
+            translated_text: 'Item aliran kedua',
+            model: 'test-model',
+            translation_profile: 'profile-stream',
+          });
+          return {
+            model: 'test-model',
+            translation_profile: 'profile-stream',
+            results: [
+              { id: first.id, translated_text: 'Item aliran pertama' },
+              { id: second.id, translated_text: 'Item aliran kedua' },
+            ],
+          };
+        },
+      };
+
+      const translator = createViewportTranslator({
+        state,
+        domScanner,
+        textReplacer,
+        api: mockApi,
+      });
+
+      const pendingTranslate = translator.translateViewportNow();
+      await streamStartedPromise;
+
+      expect(node1.nodeValue).toBe('Item aliran pertama');
+      expect(node2.nodeValue).toBe('Second stream item');
+      expect(state.cacheContext?.translationProfile).toBe('profile-stream');
+      expect(
+        textReplacer.getCachedTranslation('First stream item', state.cacheContext),
+      ).toBe('Item aliran pertama');
+
+      resolveSecondWave();
+      const res = await pendingTranslate;
+      expect(res.ok).toBe(true);
+      expect(node2.nodeValue).toBe('Item aliran kedua');
+    });
+  });
+
+  it('viewportTranslator aborts in-flight requests on page change, restore, background preemption, and >=80% scroll displacement', async () => {
+    const textNodes: Text[] = [];
+
+    await withDomEnvironment({ textNodes }, async ({ body }) => {
+      const makeState = (): ContentTranslationState => ({
+        originalTextMap: new Map(),
+        translationCache: new Map(),
+        priorityQueue: [],
+        backgroundQueue: [],
+        queuedNodeSet: new Set(),
+        priorityNodeSet: new Set(),
+        backgroundNodeSet: new Set(),
+        autoTranslatePreference: true,
+        autoTranslateEnabled: true,
+        maxBatchSize: MAX_BATCH_SIZE,
+        activeModel: 'test-model',
+        translationProfile: 'p1',
+        optionsFingerprint: '',
+        cacheContext: { translationProfile: 'p1', model: 'test-model', optionsFingerprint: '' },
+        priorityTimer: null,
+        backgroundTimer: null,
+        isProcessingQueue: false,
+        isApplyingTranslations: false,
+        activePageToken: 1,
+      });
+
+      // 1. handlePageChange and restoreOriginalText abort active signal
+      {
+        const container = createMockElement({ tagName: 'DIV', parentElement: body });
+        const n1 = createTextNode('Page change sentence one', container);
+        textNodes.push(n1);
+
+        const state = makeState();
+        const replacer = createTextReplacer({
+          originalTextMap: state.originalTextMap,
+          translationCache: state.translationCache,
+          isTranslatableNode: (node, options = {}) =>
+            domScanner.isTranslatableNode(node, options, state.originalTextMap),
+          getApplyingState: () => state.isApplyingTranslations,
+          setApplyingState: (val) => {
+            state.isApplyingTranslations = val;
+          },
+          getCacheContext: () => state.cacheContext,
+        });
+
+        const capturedSignals: AbortSignal[] = [];
+        const translator = createViewportTranslator({
+          state,
+          domScanner,
+          textReplacer: replacer,
+          api: {
+            async translateBatch() {
+              return { results: [] };
+            },
+            translateBatchStream(_items, options) {
+              if (options?.signal) capturedSignals.push(options.signal);
+              return new Promise((_resolve, reject) => {
+                options?.signal?.addEventListener('abort', () => {
+                  const err = new Error('Aborted');
+                  err.name = 'AbortError';
+                  reject(err);
+                });
+              });
+            },
+          },
+        });
+
+        const run1 = translator.translateViewportNow();
+        await Promise.resolve();
+        expect(capturedSignals).toHaveLength(1);
+        expect(capturedSignals[0]?.aborted).toBe(false);
+
+        translator.handlePageChange();
+        expect(capturedSignals[0]?.aborted).toBe(true);
+        await run1;
+        translator.clearTimers();
+
+        // restoreOriginalText abort
+        const run2 = translator.translateViewportNow();
+        await Promise.resolve();
+        expect(capturedSignals).toHaveLength(2);
+        expect(capturedSignals[1]?.aborted).toBe(false);
+
+        translator.restoreOriginalText();
+        expect(capturedSignals[1]?.aborted).toBe(true);
+        await run2;
+        translator.dispose();
+      }
+
+      // 2. Priority preempts active background batch and re-queues untranslated background nodes
+      {
+        textNodes.length = 0;
+        const offscreenEl = createMockElement({
+          tagName: 'P',
+          parentElement: body,
+          rect: { top: 2000, left: 0, bottom: 2020, right: 200, width: 200, height: 20 },
+        });
+        const bg1 = createTextNode('Background text alpha', offscreenEl);
+        const bg2 = createTextNode('Background text beta', offscreenEl);
+        textNodes.push(bg1, bg2);
+
+        const state = makeState();
+        const replacer = createTextReplacer({
+          originalTextMap: state.originalTextMap,
+          translationCache: state.translationCache,
+          isTranslatableNode: (node, options = {}) =>
+            domScanner.isTranslatableNode(node, options, state.originalTextMap),
+          getApplyingState: () => state.isApplyingTranslations,
+          setApplyingState: (val) => {
+            state.isApplyingTranslations = val;
+          },
+          getCacheContext: () => state.cacheContext,
+        });
+
+        let bgStarted!: () => void;
+        const bgStartedPromise = new Promise<void>((r) => {
+          bgStarted = r;
+        });
+        const callLog: Array<{ texts: string[]; aborted: boolean }> = [];
+
+        const translator = createViewportTranslator({
+          state,
+          domScanner,
+          textReplacer: replacer,
+          api: {
+            async translateBatch() {
+              return { results: [] };
+            },
+            translateBatchStream(items, options) {
+              const entry = { texts: items.map((i) => i.text), aborted: false };
+              callLog.push(entry);
+              if (items[0]?.text === 'Background text alpha') {
+                options?.onItem?.({ id: items[0].id, translated_text: 'Teks latar alfa' });
+                bgStarted();
+                return new Promise((_resolve, reject) => {
+                  options?.signal?.addEventListener('abort', () => {
+                    entry.aborted = true;
+                    const err = new Error('Aborted');
+                    err.name = 'AbortError';
+                    reject(err);
+                  });
+                });
+              }
+              return Promise.resolve({
+                model: 'test-model',
+                translation_profile: 'p1',
+                results: items.map((item) => ({
+                  id: item.id,
+                  translated_text: `ID:${item.text}`,
+                })),
+              });
+            },
+          },
+        });
+
+        vi.useFakeTimers();
+        translator.scheduleBackgroundTranslate(0);
+        vi.advanceTimersByTime(10);
+        await bgStartedPromise;
+        expect(bg1.nodeValue).toBe('Teks latar alfa');
+
+        // New priority node appears in viewport -> preempts background batch
+        const visibleEl = createMockElement({ tagName: 'P', parentElement: body });
+        const prio1 = createTextNode('Priority viewport heading', visibleEl);
+        textNodes.push(prio1);
+
+        vi.useRealTimers();
+        const res = await translator.translateViewportNow();
+        expect(res.ok).toBe(true);
+        await vi.waitFor(() => {
+          expect(state.isProcessingQueue).toBe(false);
+          expect(bg2.nodeValue).toBe('ID:Background text beta');
+        });
+        expect(callLog[0]?.aborted).toBe(true);
+        expect(prio1.nodeValue).toBe('ID:Priority viewport heading');
+        translator.dispose();
+      }
+
+      // 3. >= 80% off-screen displacement aborts active priority batch and demotes to background
+      {
+        textNodes.length = 0;
+        const pEls = Array.from({ length: 5 }, () =>
+          createMockElement({ tagName: 'P', parentElement: body }),
+        );
+        const pNodes = pEls.map((el, idx) =>
+          createTextNode(`Viewport sentence number ${idx + 1}`, el),
+        );
+        textNodes.push(...pNodes);
+
+        const state = makeState();
+        const replacer = createTextReplacer({
+          originalTextMap: state.originalTextMap,
+          translationCache: state.translationCache,
+          isTranslatableNode: (node, options = {}) =>
+            domScanner.isTranslatableNode(node, options, state.originalTextMap),
+          getApplyingState: () => state.isApplyingTranslations,
+          setApplyingState: (val) => {
+            state.isApplyingTranslations = val;
+          },
+          getCacheContext: () => state.cacheContext,
+        });
+
+        let firstPriorityStarted!: () => void;
+        const firstStartedPromise = new Promise<void>((r) => {
+          firstPriorityStarted = r;
+        });
+        let firstAborted = false;
+        let streamCallCount = 0;
+
+        const translator = createViewportTranslator({
+          state,
+          domScanner,
+          textReplacer: replacer,
+          api: {
+            async translateBatch() {
+              return { results: [] };
+            },
+            translateBatchStream(items, options) {
+              streamCallCount += 1;
+              if (streamCallCount === 1) {
+                firstPriorityStarted();
+                return new Promise((_resolve, reject) => {
+                  options?.signal?.addEventListener('abort', () => {
+                    firstAborted = true;
+                    const err = new Error('Aborted');
+                    err.name = 'AbortError';
+                    reject(err);
+                  });
+                });
+              }
+              return Promise.resolve({
+                model: 'test-model',
+                translation_profile: 'p1',
+                results: items.map((item) => ({
+                  id: item.id,
+                  translated_text: `ID:${item.text}`,
+                })),
+              });
+            },
+          },
+        });
+
+        const firstRun = translator.translateViewportNow();
+        await firstStartedPromise;
+
+        // Scroll past 4 of 5 (80%) elements and introduce a new visible element
+        for (let i = 0; i < 4; i += 1) {
+          pEls[i]!._rect = {
+            top: -1000,
+            left: 0,
+            bottom: -980,
+            right: 200,
+            width: 200,
+            height: 20,
+          };
+        }
+        const newVisibleEl = createMockElement({ tagName: 'P', parentElement: body });
+        const newPrio = createTextNode('Newly scrolled into view', newVisibleEl);
+        textNodes.push(newPrio);
+
+        await translator.translateViewportNow();
+        await firstRun;
+        await vi.waitFor(() => {
+          expect(state.isProcessingQueue).toBe(false);
+          expect(pNodes[0]?.nodeValue).toBe('ID:Viewport sentence number 1');
+        });
+
+        expect(firstAborted).toBe(true);
+        expect(newPrio.nodeValue).toBe('ID:Newly scrolled into view');
+        translator.dispose();
+      }
+    });
+  });
+
+  it('IntersectionObserver tracks visibility without getBoundingClientRect reflows and disconnects on dispose', async () => {
+    const textNodes: Text[] = [];
+    const g = globalThis as Record<string, unknown>;
+    const prevIO = g.IntersectionObserver;
+
+    let ioCallback:
+      | ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void)
+      | null = null;
+    const observed: Element[] = [];
+    let disconnected = false;
+
+    g.IntersectionObserver = class MockIntersectionObserver {
+      constructor(
+        cb: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void,
+      ) {
+        ioCallback = cb;
+      }
+      observe(el: Element) {
+        observed.push(el);
+      }
+      disconnect() {
+        disconnected = true;
+      }
+    };
+
+    try {
+      await withDomEnvironment({ textNodes }, async ({ body }) => {
+        const visibleCounters: MockCounters = { closest: 0, getBoundingClientRect: 0 };
+        const visibleEl = createMockElement({
+          tagName: 'P',
+          parentElement: body,
+          counters: visibleCounters,
+        });
+        const hiddenEl = createMockElement({
+          tagName: 'P',
+          parentElement: body,
+          style: { display: 'none', visibility: 'visible', opacity: '1' },
+        });
+        const visibleNode = createTextNode('Visible IO paragraph text', visibleEl);
+        const hiddenNode = createTextNode('Hidden display none text', hiddenEl);
+        textNodes.push(visibleNode, hiddenNode);
+
+        // domScanner skips getBoundingClientRect when visibleElements contains parent,
+        // while still filtering out display: none elements
+        const visibleSet = new Set<Element>([
+          visibleEl as unknown as Element,
+          hiddenEl as unknown as Element,
+        ]);
+        const collected = domScanner.collectTextNodes(
+          { visibleOnly: true, visibleElements: visibleSet },
+          new Map(),
+        );
+        expect(collected).toEqual([visibleNode]);
+        expect(visibleCounters.getBoundingClientRect).toBe(0);
+
+        // ViewportTranslator observes candidates and demotes elements marked non-intersecting
+        const state: ContentTranslationState = {
+          originalTextMap: new Map(),
+          translationCache: new Map(),
+          priorityQueue: [],
+          backgroundQueue: [],
+          queuedNodeSet: new Set(),
+          priorityNodeSet: new Set(),
+          backgroundNodeSet: new Set(),
+          autoTranslatePreference: true,
+          autoTranslateEnabled: true,
+          maxBatchSize: MAX_BATCH_SIZE,
+          activeModel: 'm1',
+          translationProfile: 'p1',
+          optionsFingerprint: '',
+          cacheContext: { translationProfile: 'p1', model: 'm1', optionsFingerprint: '' },
+          priorityTimer: null,
+          backgroundTimer: null,
+          isProcessingQueue: false,
+          isApplyingTranslations: false,
+          activePageToken: 1,
+        };
+        const replacer = createTextReplacer({
+          originalTextMap: state.originalTextMap,
+          translationCache: state.translationCache,
+          isTranslatableNode: (node, options = {}) =>
+            domScanner.isTranslatableNode(node, options, state.originalTextMap),
+          getApplyingState: () => false,
+          setApplyingState: () => {},
+          getCacheContext: () => state.cacheContext,
+        });
+
+        const translator = createViewportTranslator({
+          state,
+          domScanner,
+          textReplacer: replacer,
+          api: {
+            async translateBatch(items) {
+              return {
+                model: 'm1',
+                translation_profile: 'p1',
+                results: items.map((i) => ({ id: i.id, translated_text: `ID:${i.text}` })),
+              };
+            },
+          },
+        });
+
+        vi.useFakeTimers();
+        translator.scheduleViewportTranslate(0);
+        vi.advanceTimersByTime(0);
+        expect(observed).toContain(visibleEl as unknown as Element);
+
+        // Mark visibleEl as out-of-viewport via IntersectionObserver before queue processes
+        ioCallback?.([{ target: visibleEl as unknown as Element, isIntersecting: false }]);
+        await vi.advanceTimersByTimeAsync(20);
+
+        // Node was demoted from priorityQueue to backgroundQueue and translated there
+        expect(visibleNode.nodeValue).toBe('ID:Visible IO paragraph text');
+
+        translator.dispose();
+        expect(disconnected).toBe(true);
+      });
+    } finally {
+      if (prevIO === undefined) {
+        delete g.IntersectionObserver;
+      } else {
+        g.IntersectionObserver = prevIO;
+      }
+    }
+  });
 });

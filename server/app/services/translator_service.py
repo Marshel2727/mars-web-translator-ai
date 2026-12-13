@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import AsyncIterator
 import logging
 import re
 
@@ -159,7 +160,7 @@ class TranslatorService:
             keep_alive=options.keep_alive if options else None,
         )
         sanitized = self._sanitize_model_output(original_text=text, translated_text=result)
-        validated, feedback = self._run_qa_pipeline(text, sanitized)
+        validated, feedback = self._run_qa_pipeline(text, sanitized, mode=mode)
 
         if (
             validated is None
@@ -180,7 +181,7 @@ class TranslatorService:
                 retry_sanitized = self._sanitize_model_output(
                     original_text=text, translated_text=unmasked
                 )
-                validated, feedback = self._run_qa_pipeline(text, retry_sanitized)
+                validated, feedback = self._run_qa_pipeline(text, retry_sanitized, mode=mode)
 
         if feedback == UNCHANGED_RESULT_FEEDBACK:
             logger.info("Translation unchanged; keeping the original text.")
@@ -333,7 +334,7 @@ class TranslatorService:
                     sanitized = self._sanitize_model_output(
                         original_text=item.text, translated_text=text,
                     )
-                    validated, feedback = self._run_qa_pipeline(item.text, sanitized)
+                    validated, feedback = self._run_qa_pipeline(item.text, sanitized, mode=mode)
                     if validated is not None:
                         unique_results[item.id] = validated
                         all_cache_entries.append((item.text, mode, validated, profile))
@@ -372,6 +373,176 @@ class TranslatorService:
         translated_results.update(skipped_translations)
 
         return translated_results
+
+    def _deduplicate_items(
+        self, items: list[TranslateItem]
+    ) -> tuple[dict[str, list[TranslateItem]], dict[str, str], list[TranslateItem]]:
+        """Group items by normalized text so identical strings are translated once."""
+        norm_groups: dict[str, list[TranslateItem]] = {}
+        item_norm_key: dict[str, str] = {}
+        unique_items: list[TranslateItem] = []
+        for item in items:
+            norm = item.text.replace("\r\n", "\n").replace("\r", "\n")
+            item_norm_key[item.id] = norm
+            if norm not in norm_groups:
+                norm_groups[norm] = []
+                unique_items.append(item)
+            norm_groups[norm].append(item)
+        return norm_groups, item_norm_key, unique_items
+
+    def _build_micro_chunks(
+        self,
+        unique_items: list[TranslateItem],
+        micro_batch_size: int | None,
+    ) -> list[list[TranslateItem]]:
+        """Split unique items by both micro_batch_size (when set) and MAX_BATCH_CHARS."""
+        if micro_batch_size is not None and micro_batch_size > 0:
+            chunks: list[list[TranslateItem]] = []
+            for idx in range(0, len(unique_items), micro_batch_size):
+                slice_items = unique_items[idx : idx + micro_batch_size]
+                chunks.extend(self._chunk_items(slice_items, settings.MAX_BATCH_CHARS))
+            return chunks
+        return self._chunk_items(unique_items, settings.MAX_BATCH_CHARS)
+
+    async def translate_batch_stream(
+        self,
+        items: list[TranslateItem],
+        mode: str,
+        options: OllamaOptionsPayload | None = None,
+        *,
+        micro_batch_size: int | None = None,
+    ) -> AsyncIterator[list[tuple[str, str, bool]]]:
+        """Stream translated items in progressive waves: (item_id, translated_text, is_cached)."""
+        skipped_translations = {
+            item.id: item.text
+            for item in items
+            if mode in ("translate", "subtitle") and should_skip_translation(item.text)
+        }
+        translatable_items = [
+            item for item in items if item.id not in skipped_translations
+        ]
+
+        profile = self.translation_profile(options)
+        cached_results: dict[str, str] = {}
+        uncached_items: list[TranslateItem] = []
+
+        if translatable_items:
+            cached_results, uncached_items = await self._lookup_batch_cache(
+                translatable_items, mode, profile
+            )
+            if cached_results:
+                logger.info(
+                    "Batch cache: %d hits, %d misses",
+                    len(cached_results),
+                    len(uncached_items),
+                )
+
+        wave1: list[tuple[str, str, bool]] = []
+        for item in items:
+            if item.id in skipped_translations:
+                wave1.append((item.id, skipped_translations[item.id], False))
+            elif item.id in cached_results:
+                wave1.append((item.id, cached_results[item.id], True))
+        if wave1:
+            yield wave1
+
+        if not uncached_items:
+            return
+
+        norm_groups, item_norm_key, unique_items = self._deduplicate_items(uncached_items)
+        chunks = self._build_micro_chunks(unique_items, micro_batch_size)
+        logger.info(
+            "Streaming batch split into %d micro-chunk(s) for %d unique uncached items (%d total uncached)",
+            len(chunks),
+            len(unique_items),
+            len(uncached_items),
+        )
+
+        def _expand_wave(
+            chunk_items: list[TranslateItem],
+            resolved: dict[str, str],
+        ) -> list[tuple[str, str, bool]]:
+            wave: list[tuple[str, str, bool]] = []
+            for rep_item in chunk_items:
+                if rep_item.id not in resolved:
+                    continue
+                translated = resolved[rep_item.id]
+                for dup_item in norm_groups[item_norm_key[rep_item.id]]:
+                    wave.append((dup_item.id, translated, False))
+            return wave
+
+        for chunk in chunks:
+            if mode == "explain" and len(chunk) == 1:
+                fallback = await self._translate_items_individually(
+                    items=chunk, mode=mode, options=options,
+                )
+                wave = _expand_wave(chunk, fallback)
+                if wave:
+                    yield wave
+                continue
+
+            prompt_items = [{"id": item.id, "text": item.text} for item in chunk]
+            prompt = build_batch_translate_prompt(items=prompt_items, mode=mode)
+            raw_result = await self.ollama_client.generate(
+                prompt,
+                model=self.model,
+                options=_options_to_dict(options),
+                keep_alive=options.keep_alive if options else None,
+            )
+
+            try:
+                parsed_results = self._parse_batch_result(raw_result, len(chunk))
+            except ValueError as exc:
+                logger.warning(
+                    "Batch translation list parsing failed (chunk of %d items): %s",
+                    len(chunk),
+                    exc,
+                )
+                logger.debug("Raw model output for failed batch chunk:\n%s", raw_result)
+                fallback = await self._translate_items_individually(
+                    items=chunk, mode=mode, options=options,
+                )
+                wave = _expand_wave(chunk, fallback)
+                if wave:
+                    yield wave
+                continue
+
+            chunk_results: dict[str, str] = {}
+            chunk_cache_entries: list[tuple[str, str, str, str]] = []
+            for idx, text in parsed_results.items():
+                item = chunk[idx]
+                sanitized = self._sanitize_model_output(
+                    original_text=item.text, translated_text=text,
+                )
+                validated, feedback = self._run_qa_pipeline(item.text, sanitized, mode=mode)
+                if validated is not None:
+                    chunk_results[item.id] = validated
+                    chunk_cache_entries.append((item.text, mode, validated, profile))
+                elif feedback == UNCHANGED_RESULT_FEEDBACK:
+                    chunk_results[item.id] = item.text
+                elif feedback:
+                    logger.warning("Batch QA rejected item id=%s: %s", item.id, feedback)
+
+            if chunk_cache_entries:
+                try:
+                    await self.cache.set_batch(chunk_cache_entries)
+                except Exception as exc:
+                    logger.warning("Failed to cache batch results: %s", exc)
+
+            resolved_items = [item for item in chunk if item.id in chunk_results]
+            if resolved_items:
+                wave = _expand_wave(resolved_items, chunk_results)
+                if wave:
+                    yield wave
+
+            missing_items = [item for item in chunk if item.id not in chunk_results]
+            if missing_items:
+                fallback_results = await self._translate_items_individually(
+                    items=missing_items, mode=mode, options=options,
+                )
+                wave = _expand_wave(missing_items, fallback_results)
+                if wave:
+                    yield wave
 
     def _chunk_items(
         self, items: list[TranslateItem], max_chars: int
@@ -538,6 +709,7 @@ class TranslatorService:
         self,
         original_text: str,
         translated_text: str | None,
+        mode: str | None = None,
     ) -> tuple[str | None, str | None]:
         """Validate and post-process a sanitized model result."""
         if not translated_text or not translated_text.strip():
@@ -563,7 +735,7 @@ class TranslatorService:
         if feedback:
             return None, feedback
 
-        corrected = GlossaryService.apply(candidate)
+        corrected = GlossaryService.apply(candidate, source_text=original_text, mode=mode)
         return corrected, None
 
     async def _translate_items_individually(
@@ -592,7 +764,7 @@ class TranslatorService:
                 sanitized = self._sanitize_model_output(
                     original_text=item.text, translated_text=unmasked
                 )
-                validated, feedback = self._run_qa_pipeline(item.text, sanitized)
+                validated, feedback = self._run_qa_pipeline(item.text, sanitized, mode=mode)
                 results[item.id] = validated or item.text
 
                 if validated is not None:

@@ -22,7 +22,7 @@ import {
   SETTINGS_STORAGE_KEY,
 } from '~/utils/constants';
 import { MESSAGE_TYPES } from '~/utils/message_types';
-import type { BadgeState, MarsSettings } from '~/utils/types';
+import type { BadgeState, MarsSettings, SessionCacheContext } from '~/utils/types';
 
 interface ContentRuntimeMessage {
   type?: string;
@@ -116,6 +116,21 @@ export default defineContentScript({
         }
       },
       getCacheContext: () => state.cacheContext,
+      onCacheUpdated: (context, entries) => {
+        if (
+          !context?.translationProfile ||
+          !context?.model ||
+          Object.keys(entries).length === 0
+        ) {
+          return;
+        }
+        const sessionContext: SessionCacheContext = {
+          translationProfile: context.translationProfile,
+          model: context.model,
+          optionsFingerprint: context.optionsFingerprint ?? state.optionsFingerprint,
+        };
+        api.putSessionCacheEntries?.(sessionContext, entries).catch(() => {});
+      },
     });
 
     function prefillCache(originalText: string, translatedText: string): void {
@@ -264,6 +279,7 @@ export default defineContentScript({
         if (state.isApplyingTranslations) return;
 
         let hasRelevantMutation = false;
+        const immediateNodes: Text[] = [];
         for (const mutation of mutations) {
           if (isMarsUiNode(mutation.target)) continue;
 
@@ -282,9 +298,11 @@ export default defineContentScript({
               const frozen = textReplacer.recordExternalRevert(textNode);
               if (!frozen) {
                 hasRelevantMutation = true;
+                immediateNodes.push(textNode);
               }
             } else if (!textReplacer.isElementFrozen(textNode.parentElement)) {
               hasRelevantMutation = true;
+              immediateNodes.push(textNode);
             }
           } else if (mutation.type === 'childList' && mutation.addedNodes?.length) {
             const targetElement =
@@ -301,12 +319,33 @@ export default defineContentScript({
                   : added.parentElement ?? targetElement;
               if (textReplacer.isElementFrozen(addedElement)) continue;
               hasRelevantMutation = true;
-              break;
+
+              if (state.cacheContext?.translationProfile) {
+                if (added.nodeType === 3) {
+                  immediateNodes.push(added as Text);
+                } else if (added.nodeType === 1) {
+                  const walker = document.createTreeWalker(added, NodeFilter.SHOW_TEXT);
+                  let currentNode = walker.nextNode();
+                  while (currentNode) {
+                    if (
+                      !isMarsUiNode(currentNode) &&
+                      !textReplacer.isElementFrozen(currentNode.parentElement)
+                    ) {
+                      immediateNodes.push(currentNode as Text);
+                    }
+                    currentNode = walker.nextNode();
+                  }
+                }
+              }
             }
           }
         }
 
         if (!hasRelevantMutation) return;
+
+        if (immediateNodes.length > 0 && state.cacheContext?.translationProfile) {
+          textReplacer.applyCachedTranslations(immediateNodes, state.cacheContext);
+        }
 
         viewportTranslator.scheduleViewportTranslate();
         viewportTranslator.scheduleBackgroundTranslate();
@@ -491,7 +530,7 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       clearNavigationRetries();
-      viewportTranslator.clearTimers();
+      viewportTranslator.dispose();
       bodyObserver?.disconnect();
       extBrowser.runtime?.onMessage?.removeListener(onRuntimeMessage);
       extBrowser.storage?.onChanged?.removeListener(onStorageChanged);
@@ -504,14 +543,34 @@ export default defineContentScript({
         console.warn('Mars Translator gagal memuat cache:', error);
       }),
       loadRuntimeSettings(),
-    ]).finally(() => {
-      if (ctx.isInvalid) return;
-      if (isCurrentPageBlocked()) {
-        console.log('Mars Translator melewati halaman:', location.hostname);
-      }
+      api.getSessionCacheSnapshot?.().catch(() => null) ?? Promise.resolve(null),
+    ])
+      .then(([, , sessionSnapshot]) => {
+        if (ctx.isInvalid) return;
+        if (sessionSnapshot && textReplacer.hydrateFromSessionSnapshot) {
+          const hydratedContext = textReplacer.hydrateFromSessionSnapshot(
+            sessionSnapshot,
+            state.optionsFingerprint,
+          );
+          if (
+            hydratedContext &&
+            (!state.activeModel || hydratedContext.model === state.activeModel)
+          ) {
+            updateTranslationProfile(
+              hydratedContext.translationProfile ?? '',
+              hydratedContext.model ?? '',
+            );
+          }
+        }
+      })
+      .finally(() => {
+        if (ctx.isInvalid) return;
+        if (isCurrentPageBlocked()) {
+          console.log('Mars Translator melewati halaman:', location.hostname);
+        }
 
-      setupAutoTranslate();
-      sendBadgeUpdate();
-    });
+        setupAutoTranslate();
+        sendBadgeUpdate();
+      });
   },
 });
