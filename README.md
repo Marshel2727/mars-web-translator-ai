@@ -101,7 +101,7 @@ mars-web-translator-ai/
 │   │   └── utils/             # Deteksi bahasa
 │   └── tests/                 # Unit test backend
 ├── scripts/                   # Build model, startup, dan eval runner
-├── dataset/                   # Train, validation, dan eval data
+├── dataset/eval/              # Korpus evaluasi, uji glosarium, dan dokumentasi sumber
 ├── docs/                      # Dokumentasi teknis
 ├── mars_translator_adapter/   # Artefak eksperimen Qwen2.5 terdahulu
 ├── Modelfile                  # Konfigurasi model resmi Gemma 4
@@ -302,9 +302,12 @@ Unit test memeriksa perilaku deterministik tersebut. Folder `dataset/eval/` meny
 
 ## Dataset
 
-Dataset versi 3 mempunyai 1.071 pasangan train, 120 validation, dan 200 eval setelah pembersihan serta deduplikasi. Statistik ringkas tersedia di `dataset/stats.json`.
+Korpus evaluasi berada di `dataset/eval/` dan digunakan untuk evaluasi terotomasi serta pengujian unit tanpa *fine-tuning* bobot model:
 
-Kategori data mencakup dokumentasi, programming, DevOps, AI, UI, subtitle, artikel, berita, dan transkrip video. Split eval harus dipakai sebagai data pengukuran dan tidak dicampurkan kembali ke data training.
+- `dataset/eval/eval.jsonl`: 300 pasangan segmen evaluasi (200 segmen dokumentasi teknis resmi lintas 11 situs sumber terbuka + 100 segmen variasi kondisi *whitespace*/multiline, HTML/XML/JSX/generics/entities, kode berpagar/JSON/SQL/regex/error/operator, placeholder/template, CLI/path/URL/semver/unit, UI *microcopy*, *technical subtitles*, serta AI/GPU/Chrome MV3) untuk evaluasi mutu (`chrF`, `Token F1`), pelestarian token teknis (`TTPR`), dan audit QA.
+- `dataset/eval/glossary_stress.jsonl`: 41 segmen uji tekanan terminologi untuk ablasi aturan pada `glossary.json`.
+- `dataset/eval/glossary_negative_guards.jsonl`: korpus penjaga negatif untuk memastikan aturan glosarium tidak mengubah istilah di luar konteks.
+- `dataset/eval/SOURCES.md`: dokumentasi lengkap sumber URL resmi, rincian 300 segmen evaluasi, dan proses kurasi referensi.
 
 ## Roadmap
 
@@ -316,7 +319,7 @@ Kategori data mencakup dokumentasi, programming, DevOps, AI, UI, subtitle, artik
 - [x] Token, Origin, model, GPU telemetry, dan safe VRAM switching.
 - [x] Mode khusus `subtitle`, preset RTX 4060, dan jeda per situs (`disabledHosts`).
 - [x] Unit test backend (`pytest`) dan extension (`vitest`).
-- [x] Dataset train, validation, dan eval.
+- [x] Korpus evaluasi resmi (`eval.jsonl`), uji glosarium (`glossary_stress.jsonl`), dan penjaga negatif.
 - [x] Eval runner untuk golden dataset.
 - [x] Baseline semantic fidelity dan naturalness.
 - [x] Scorer untuk code, URL, placeholder, struktur, dan prompt leak.
