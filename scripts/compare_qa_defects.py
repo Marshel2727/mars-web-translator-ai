@@ -485,7 +485,9 @@ def render_markdown_report(
         ("Mean chrF (0-100)", [f"{s['mean_chrf']:.2f}" for s in summaries]),
         ("Mean Token F1 (0-100)", [f"{s['mean_token_f1']:.2f}" for s in summaries]),
         (
-            "TTPR Semua 200 (0-1)",
+            f"TTPR Semua {summaries[0]['total_items']} (0-1)"
+            if summaries and len({s["total_items"] for s in summaries}) == 1
+            else "TTPR Semua (0-1)",
             [f"{s['mean_technical_preservation']:.4f}" for s in summaries],
         ),
         (
@@ -875,14 +877,57 @@ def update_excel_workbook(
             return float(rep[key]["mean"])
         return float(rpt.get(key, default))
 
+    def _load_matching_report(rel_path: str, expected_total: int) -> dict[str, Any] | None:
+        candidate = REPO_ROOT / rel_path
+        if not candidate.exists():
+            return None
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        if int(data.get("total_items", 0)) != expected_total:
+            return None
+        return data
+
+    s2_specs = [
+        ("S2-B", "gemma4:e2b-it-qat (2B, QAT)", "Artikel/eval_results/s2_e2b.json"),
+        ("S2-C", "qwen3.5:4b (4B)", "Artikel/eval_results/s2_qwen35_4b.json"),
+        ("S2-D", "qwen3:8b (8B)", "Artikel/eval_results/s2_qwen3_8b.json"),
+        ("S2-E", "gemma4:12b-it-qat (12B, QAT)ᵇ", "Artikel/eval_results/s2_12b.json"),
+    ]
+    s2_reports = {
+        code: _load_matching_report(src_p, total_items) for code, _, src_p in s2_specs
+    }
+    s3_bs1_rpt = _load_matching_report("Artikel/eval_results/s3_bs1.json", total_items)
+    s3_bs5_rpt = _load_matching_report("Artikel/eval_results/s3_bs5.json", total_items)
+    s3_bs20_rpt = _load_matching_report("Artikel/eval_results/s3_bs20.json", total_items)
+    s4_cold_rpt = _load_matching_report("Artikel/eval_results/s4_cold.json", total_items)
+    s4_cold_src = (
+        "Artikel/eval_results/s4_cold.json"
+        if s4_cold_rpt is not None
+        else "Artikel/eval_results/s1_mask_t0.json"
+    )
+    if s4_cold_rpt is None:
+        s4_cold_rpt = on_report
+    s4_warm_src = "Artikel/eval_results/s4_warm_bs10.json"
+    s4_warm_rpt = _load_matching_report(s4_warm_src, total_items)
+    if s4_warm_rpt is None:
+        s4_warm_rpt = _load_matching_report("Artikel/eval_results/s4_warm.json", total_items)
+        if s4_warm_rpt is not None:
+            s4_warm_src = "Artikel/eval_results/s4_warm.json"
+
     # 1. Checklist_Data_Bab3
     if "Checklist_Data_Bab3" in wb.sheetnames:
         ws1 = wb["Checklist_Data_Bab3"]
-        for cell_ref in ("D7", "D8", "D14"):
+        for cell_ref in ("D7", "D8", "D10", "D11", "D14"):
             val = ws1[cell_ref].value
             if isinstance(val, str):
-                val = val.replace("11-tok", f"{tok_items}-tok").replace(
-                    "11/200", f"{tok_items}/{total_items}"
+                val = re.sub(r"N=\d+", f"N={total_items}", val)
+                val = re.sub(r"\b\d+-tok\b", f"{tok_items}-tok", val)
+                val = re.sub(
+                    r"\b\d+/\d+(?=\s+item bertoken\b)",
+                    f"{tok_items}/{total_items}",
+                    val,
                 )
                 ws1[cell_ref].value = val
         ws1["C7"].value = "Tabel 3 (S1-A: QA-Off)"
@@ -892,6 +937,26 @@ def update_excel_workbook(
         ws1["C11"].value = "Tabel 6 & Gambar 5b (S4: Cache)"
         ws1["E7"].value = "SUDAH ADA"
         ws1["E8"].value = "SUDAH ADA"
+        if all(s2_reports[c] is not None for c, _, _ in s2_specs):
+            ws1["E9"].value = "SUDAH ADA"
+            ws1["F9"].value = (
+                "Terisi dari s1_mask_t0.json (S2-A) + s2_e2b.json, s2_qwen35_4b.json, "
+                "s2_qwen3_8b.json, s2_12b.json (N=" + str(total_items) + ", T=0.0, warmup=1, n=3)."
+            )
+        else:
+            ws1["E9"].value = "PERLU DIJALANKAN"
+        if s3_bs1_rpt is not None and s3_bs5_rpt is not None and s3_bs20_rpt is not None:
+            ws1["E10"].value = "SUDAH ADA"
+            ws1["F10"].value = (
+                "Terisi dari s3_bs1.json, s3_bs5.json, s1_mask_t0.json (BS=10), dan s3_bs20.json."
+            )
+        else:
+            ws1["E10"].value = "PERLU DIJALANKAN"
+        if s4_warm_rpt is not None:
+            ws1["E11"].value = "SUDAH ADA"
+            ws1["F11"].value = f"Terisi dari {s4_cold_src} (cold) dan {s4_warm_src} (warm cache)."
+        else:
+            ws1["E11"].value = "PERLU DIJALANKAN"
         ws1["F12"].value = (
             "Dibuat otomatis lewat matplotlib/Chrome SVG 300 DPI setelah Tabel 3 dan Tabel 6 terisi angka live."
         )
@@ -1033,11 +1098,11 @@ def update_excel_workbook(
             ],
             False,
         ),
-        (_t3_row_vals("S2-A", "gemma4:e4b-it-qat (4B, QAT)ᵃ", f"{on_label} (ON)", on_report, "Artikel/eval_results/s1_mask_t0.json"), False),
-        (_t3_row_vals("S2-B", "[Nama Model 4B]", f"{on_label} (ON)", None, "Artikel/eval_results/s2_4b_alt.json"), True),
-        (_t3_row_vals("S2-C", "[Nama Model 8B #1]", f"{on_label} (ON)", None, "Artikel/eval_results/s2_8b_1.json"), True),
-        (_t3_row_vals("S2-D", "[Nama Model 8B #2]", f"{on_label} (ON)", None, "Artikel/eval_results/s2_8b_2.json"), True),
-        (_t3_row_vals("S2-E", "[Nama Model 12B — mis. gemma4:12b-it-qat]ᵇ", f"{on_label} (ON)", None, "Artikel/eval_results/s2_12b.json"), True),
+        (_t3_row_vals("S2-A", "mars-translator-gemma4:latest (gemma4:e4b-it-qat, 4B QAT)ᵃ", f"{on_label} (ON)", on_report, "Artikel/eval_results/s1_mask_t0.json"), False),
+        *[
+            (_t3_row_vals(code, desc, f"{on_label} (ON)", s2_reports[code], src_p), s2_reports[code] is None)
+            for code, desc, src_p in s2_specs
+        ],
     ]
 
     t3_fmts = {5: "0.00", 6: "0.00", 7: "0.0000", 8: "0.0000", 10: "0", 11: "0.0", 12: "0", 14: "0.0", 15: "0.0", 16: "0.0"}
@@ -1065,9 +1130,10 @@ def update_excel_workbook(
         ws3.row_dimensions[idx_r].height = 24
 
     ws3["A14"] = (
-        "Catatan: S1-A dan S1-B dijalankan dengan greedy decoding (T=0.0, top_p=1.0, 1 warm-up batch, n=3). "
+        "Catatan: Seluruh pengujian S1 & S2 dijalankan dengan greedy decoding (T=0.0, top_p=1.0, 1 warm-up batch, n=3). "
         "Kolom N–P mencatat VRAM perangkat keras aktual via nvidia-smi (puncak, delta dari idle, % dari 8.188 MiB). "
-        "ᵃ S2-A merujuk pada konfigurasi penuh S1-B (QA-On). ᵇ Uji 12B pada 8 GB VRAM juga memvalidasi gerbang GPU (HTTP 502 GPU_REQUIRED bila size_vram==0 vs partial offload)."
+        "ᵃ S2-A adalah model berkonfigurasi Modelfile (mars-translator-gemma4:latest), sedangkan S2-B..S2-E adalah model dasar Ollama standar (prompts.py, think=False, num_ctx=4096). "
+        "ᵇ S2-E (gemma4:12b-it-qat) berjalan dengan partial GPU offload (70% GPU / 30% CPU RAM) pada RTX 4060 8 GB."
     )
     ws3["A14"].font = subtitle_font
     ws3.merge_cells("A14:P14")
@@ -1238,11 +1304,16 @@ def update_excel_workbook(
     for c_idx, w in enumerate([36, 20, 22, 13, 14, 12, 20, 38], start=1):
         ws_glos.column_dimensions[get_column_letter(c_idx)].width = w
 
-    # 4. Tabel6_Kinerja_Model_Batch_Cache (replaces Tabel4_Batch_dan_Cache)
-    for old_name in ("Tabel4_Batch_dan_Cache", "Tabel6_Kinerja_Model_Batch_Cache"):
+    # 4. Tabel6_Model_Batch_Cache (replaces Tabel4_Batch_dan_Cache & overlong names)
+    for old_name in (
+        "Tabel4_Batch_dan_Cache",
+        "Tabel6_Kinerja_Model_Batch_Cache",
+        "Tabel6_Kinerja_Model_Batch_Cach",
+        "Tabel6_Model_Batch_Cache",
+    ):
         if old_name in wb.sheetnames:
             del wb[old_name]
-    ws6 = wb.create_sheet(title="Tabel6_Kinerja_Model_Batch_Cache")
+    ws6 = wb.create_sheet(title="Tabel6_Model_Batch_Cache")
     ws6.views.sheetView[0].showGridLines = True
 
     ws6["A1"] = "Tabel 6 — Pengujian Kinerja Model (S2), Ukuran Batch (S3), dan Efisiensi Cache (S4)"
@@ -1271,12 +1342,13 @@ def update_excel_workbook(
     ]
 
     r6 = 4
-    ws6.cell(row=r6, column=1, value="BLOK A — Skenario 2: Perbandingan Model Lokal (RTX 4060 8 GB, BS = 10, N = 200)").font = section_font
+    ws6.cell(row=r6, column=1, value=f"BLOK A — Skenario 2: Perbandingan Model Lokal (RTX 4060 8 GB, BS = 10, N = {total_items})").font = section_font
     r6 += 1
     _style_table_header_row(ws6, r6, t6_headers, header_font, navy_fill, thin_border, center_cols=set(range(2, 12)))
     r6 += 1
+    s2a_row_idx = r6
     s2a_row = (
-        "S2-A: gemma4:e4b-it-qat (4B, QAT)ᵃ",
+        "S2-A: mars-translator-gemma4:latest (gemma4:e4b-it-qat, 4B QAT)ᵃ",
         round(_rpt_val(on_report, "total_elapsed_s", 0.0), 2),
         round(_rpt_val(on_report, "latency_p50_ms", 0.0), 1),
         round(_rpt_val(on_report, "latency_p95_ms", 0.0), 1),
@@ -1289,60 +1361,88 @@ def update_excel_workbook(
         f"rata-rata n={on_report.get('repeats', 1)} (T=0.0, warmup=1)",
         "Artikel/eval_results/s1_mask_t0.json",
     )
+    t6_num_fmts = {2: "0.00", 3: "0.0", 4: "0.0", 5: "0.0", 6: "0.0", 7: "0.00", 8: "0.0", 9: "0.00", 10: "0.00"}
     for c_idx, val in enumerate(s2a_row, start=1):
         cell = ws6.cell(row=r6, column=c_idx, value=val)
         cell.font = body_font
         cell.fill = alt_fill
         cell.border = thin_border
         cell.alignment = Alignment(horizontal="left" if c_idx in (1, 12) else "center", vertical="center", wrap_text=True)
-        if c_idx in {2: "0.00", 3: "0.0", 4: "0.0", 5: "0.0", 6: "0.0", 7: "0.00", 8: "0.0", 9: "0.00", 10: "0.00"}:
-            cell.number_format = {2: "0.00", 3: "0.0", 4: "0.0", 5: "0.0", 6: "0.0", 7: "0.00", 8: "0.0", 9: "0.00", 10: "0.00"}[c_idx]
+        if c_idx in t6_num_fmts:
+            cell.number_format = t6_num_fmts[c_idx]
     ws6.row_dimensions[r6].height = 24
     r6 += 1
 
-    s2_configs = [
-        ("S2-B: [Nama Model 4B]", "Artikel/eval_results/s2_4b_alt.json"),
-        ("S2-C: [Nama Model 8B #1]", "Artikel/eval_results/s2_8b_1.json"),
-        ("S2-D: [Nama Model 8B #2]", "Artikel/eval_results/s2_8b_2.json"),
-        ("S2-E: [Nama Model 12B]", "Artikel/eval_results/s2_12b.json"),
-    ]
-    for idx_s2, (cfg_name, src_p) in enumerate(s2_configs, start=1):
-        vals = [cfg_name, None, None, None, None, None, None, None, None, None, "rata-rata ± SD (n=3)", src_p]
+    def _round_ms(v: float) -> float:
+        return round(v, 2) if abs(v) < 10.0 else round(v, 1)
+
+    def _apply_t6_num_format(cell: Any, c_idx: int, val: Any) -> None:
+        if val == "N/A" or val is None:
+            return
+        if c_idx in (3, 4, 5, 6) and isinstance(val, (int, float)) and abs(float(val)) < 10.0:
+            cell.number_format = "0.00"
+        elif c_idx in t6_num_fmts:
+            cell.number_format = t6_num_fmts[c_idx]
+
+    def _t6_perf_metrics(rpt: dict[str, Any] | None) -> list[Any]:
+        if rpt is None:
+            return [None, None, None, None, None, None, None, None]
+        tok_s = _rpt_val(rpt, "tokens_per_sec", 0.0)
+        tok_cell: Any = "N/A" if (rpt.get("use_cache") and tok_s == 0.0) else round(tok_s, 1)
+        return [
+            round(_rpt_val(rpt, "total_elapsed_s", 0.0), 2),
+            _round_ms(_rpt_val(rpt, "latency_p50_ms", 0.0)),
+            _round_ms(_rpt_val(rpt, "latency_p95_ms", 0.0)),
+            _round_ms(_rpt_val(rpt, "per_item_latency_p50_ms", 0.0)),
+            _round_ms(_rpt_val(rpt, "per_item_latency_p95_ms", 0.0)),
+            round(_rpt_val(rpt, "segments_per_sec", 0.0), 2),
+            tok_cell,
+            round(float(rpt.get("fallback_rate", 0.0)), 2),
+        ]
+
+    for idx_s2, (code, desc, src_p) in enumerate(s2_specs, start=1):
+        rpt = s2_reports[code]
+        is_todo = rpt is None
+        metrics = _t6_perf_metrics(rpt)
+        sp_formula = f'=IF(AND(ISNUMBER(B{r6}),ISNUMBER($B${s2a_row_idx}),B{r6}>0),$B${s2a_row_idx}/B{r6},"")'
+        fmt_lbl = (
+            f"rata-rata n={rpt.get('repeats', 1)} (T=0.0, warmup={rpt.get('warmup_batches', 0)})"
+            if rpt is not None
+            else "rata-rata ± SD (n=3)"
+        )
+        vals = [f"{code}: {desc}", *metrics, sp_formula, fmt_lbl, src_p]
         for c_idx, val in enumerate(vals, start=1):
             cell = ws6.cell(row=r6, column=c_idx, value=val)
             cell.font = body_font
-            cell.fill = yellow_todo_fill if 2 <= c_idx <= 10 else (alt_fill if idx_s2 % 2 == 0 else white_fill)
+            cell.fill = yellow_todo_fill if (is_todo and 2 <= c_idx <= 10) else (alt_fill if idx_s2 % 2 == 0 else white_fill)
             cell.border = thin_border
             cell.alignment = Alignment(horizontal="left" if c_idx in (1, 12) else "center", vertical="center", wrap_text=True)
+            _apply_t6_num_format(cell, c_idx, val)
         ws6.row_dimensions[r6].height = 24
         r6 += 1
 
     r6 += 1
-    ws6.cell(row=r6, column=1, value="BLOK B — Skenario 3: Variasi Ukuran Batch (mars-translator-gemma4:latest, Cold Cache, N = 200)").font = section_font
+    ws6.cell(row=r6, column=1, value=f"BLOK B — Skenario 3: Variasi Ukuran Batch (mars-translator-gemma4:latest, Cold Cache, N = {total_items})").font = section_font
     r6 += 1
     _style_table_header_row(ws6, r6, t6_headers, header_font, navy_fill, thin_border, center_cols=set(range(2, 12)))
     r6 += 1
     bs1_row = r6
+    bs1_batches = total_items
+    bs5_batches = (total_items + 4) // 5
+    bs10_batches = (total_items + 9) // 10
+    bs20_batches = (total_items + 19) // 20
     s3_rows = [
-        ("BS-1 (Baseline per item, 200 batch)", None, None, None, None, None, None, None, None, "rata-rata ± SD (n=3)", "Artikel/eval_results/s3_bs1.json", True),
-        ("BS-5 (40 batch)", None, None, None, None, None, None, None, None, "rata-rata ± SD (n=3)", "Artikel/eval_results/s3_bs5.json", True),
+        (f"BS-1 (Baseline per item, {bs1_batches} batch)", *_t6_perf_metrics(s3_bs1_rpt), f"rata-rata n={s3_bs1_rpt.get('repeats', 1)} (T=0.0, warmup={s3_bs1_rpt.get('warmup_batches', 0)})" if s3_bs1_rpt else "rata-rata ± SD (n=3)", "Artikel/eval_results/s3_bs1.json", s3_bs1_rpt is None),
+        (f"BS-5 ({bs5_batches} batch)", *_t6_perf_metrics(s3_bs5_rpt), f"rata-rata n={s3_bs5_rpt.get('repeats', 1)} (T=0.0, warmup={s3_bs5_rpt.get('warmup_batches', 0)})" if s3_bs5_rpt else "rata-rata ± SD (n=3)", "Artikel/eval_results/s3_bs5.json", s3_bs5_rpt is None),
         (
-            "BS-10 (Default evaluasi, 20 batch)ᵃ",
-            round(_rpt_val(on_report, "total_elapsed_s", 0.0), 2),
-            round(_rpt_val(on_report, "latency_p50_ms", 0.0), 1),
-            round(_rpt_val(on_report, "latency_p95_ms", 0.0), 1),
-            round(_rpt_val(on_report, "per_item_latency_p50_ms", 0.0), 1),
-            round(_rpt_val(on_report, "per_item_latency_p95_ms", 0.0), 1),
-            round(_rpt_val(on_report, "segments_per_sec", 0.0), 2),
-            round(_rpt_val(on_report, "tokens_per_sec", 0.0), 1),
-            round(float(on_report.get("fallback_rate", 0.0)), 2),
-            f"rata-rata n={on_report.get('repeats', 1)} (T=0.0, warmup=1)",
+            f"BS-10 (Default evaluasi, {bs10_batches} batch)ᵃ",
+            *_t6_perf_metrics(on_report),
+            f"rata-rata n={on_report.get('repeats', 1)} (T=0.0, warmup={on_report.get('warmup_batches', 0)})",
             "Artikel/eval_results/s1_mask_t0.json",
             False,
         ),
-        ("BS-20 (Maksimum batch, 10 batch)", None, None, None, None, None, None, None, None, "rata-rata ± SD (n=3)", "Artikel/eval_results/s3_bs20.json", True),
+        (f"BS-20 (Maksimum batch, {bs20_batches} batch)", *_t6_perf_metrics(s3_bs20_rpt), f"rata-rata n={s3_bs20_rpt.get('repeats', 1)} (T=0.0, warmup={s3_bs20_rpt.get('warmup_batches', 0)})" if s3_bs20_rpt else "rata-rata ± SD (n=3)", "Artikel/eval_results/s3_bs20.json", s3_bs20_rpt is None),
     ]
-    s3_fmts = {2: "0.00", 3: "0.0", 4: "0.0", 5: "0.0", 6: "0.0", 7: "0.00", 8: "0.0", 9: "0.00", 10: "0.00"}
     for idx_s3, (cfg, t_s, bp50, bp95, ip50, ip95, segs, toks, fb_r, fmt_lbl, src_p, is_todo) in enumerate(s3_rows):
         sp_formula = f'=IF(AND(ISNUMBER(B{r6}),ISNUMBER($B${bs1_row}),B{r6}>0),$B${bs1_row}/B{r6},"")'
         vals = [cfg, t_s, bp50, bp95, ip50, ip95, segs, toks, fb_r, sp_formula, fmt_lbl, src_p]
@@ -1352,31 +1452,43 @@ def update_excel_workbook(
             cell.fill = yellow_todo_fill if (is_todo and 2 <= c_idx <= 9) else (alt_fill if idx_s3 % 2 == 0 else white_fill)
             cell.border = thin_border
             cell.alignment = Alignment(horizontal="left" if c_idx in (1, 12) else "center", vertical="center", wrap_text=True)
-            if c_idx in s3_fmts:
-                cell.number_format = s3_fmts[c_idx]
+            _apply_t6_num_format(cell, c_idx, val)
         ws6.row_dimensions[r6].height = 24
         r6 += 1
 
     r6 += 1
-    ws6.cell(row=r6, column=1, value="BLOK C — Skenario 4: Cold Cache vs Warm Cache SQLite WAL V2 (BS = 10, N = 200)").font = section_font
+    ws6.cell(row=r6, column=1, value=f"BLOK C — Skenario 4: Cold Cache vs Warm Cache SQLite WAL V2 (BS = 10, N = {total_items})").font = section_font
     r6 += 1
     _style_table_header_row(ws6, r6, t6_headers, header_font, navy_fill, thin_border, center_cols=set(range(2, 12)))
     r6 += 1
     cold_row = r6
     s4_rows = [
-        ("Cold Cache (DB kosong, 20 panggilan Ollama)", f'=IF(AND(ISNUMBER(B{cold_row}),B{cold_row}>0),1,"")', "Artikel/eval_results/s4_cold.json"),
-        ("Warm Cache (--use-cache, hit 100%, 0 panggilan Ollama)", f'=IF(AND(ISNUMBER(B{cold_row}),ISNUMBER(B{cold_row+1}),B{cold_row+1}>0),B{cold_row}/B{cold_row+1},"")', "Artikel/eval_results/s4_warm.json"),
+        (
+            f"Cold Cache (DB kosong, {bs10_batches} panggilan Ollama)ᵃ",
+            *_t6_perf_metrics(s4_cold_rpt),
+            f'=IF(AND(ISNUMBER(B{cold_row}),B{cold_row}>0),1,"")',
+            f"rata-rata n={s4_cold_rpt.get('repeats', 1)} (T=0.0, warmup={s4_cold_rpt.get('warmup_batches', 0)})",
+            s4_cold_src,
+            False,
+        ),
+        (
+            "Warm Cache (--use-cache, hit 100%, 0 panggilan Ollama)",
+            *_t6_perf_metrics(s4_warm_rpt),
+            f'=IF(AND(ISNUMBER(B{cold_row}),ISNUMBER(B{cold_row+1}),B{cold_row+1}>0),B{cold_row}/B{cold_row+1},"")',
+            f"rata-rata n={s4_warm_rpt.get('repeats', 1)} (T=0.0, warmup={s4_warm_rpt.get('warmup_batches', 0)})" if s4_warm_rpt else "rata-rata ± SD (n=3)",
+            s4_warm_src,
+            s4_warm_rpt is None,
+        ),
     ]
-    for idx_s4, (cfg, sp_f, src_p) in enumerate(s4_rows):
-        vals = [cfg, None, None, None, None, None, None, None, None, sp_f, "rata-rata ± SD (n=3)", src_p]
+    for idx_s4, (cfg, t_s, bp50, bp95, ip50, ip95, segs, toks, fb_r, sp_f, fmt_lbl, src_p, is_todo) in enumerate(s4_rows):
+        vals = [cfg, t_s, bp50, bp95, ip50, ip95, segs, toks, fb_r, sp_f, fmt_lbl, src_p]
         for c_idx, val in enumerate(vals, start=1):
             cell = ws6.cell(row=r6, column=c_idx, value=val)
             cell.font = body_font
-            cell.fill = yellow_todo_fill if 2 <= c_idx <= 9 else (alt_fill if idx_s4 % 2 == 0 else white_fill)
+            cell.fill = yellow_todo_fill if (is_todo and 2 <= c_idx <= 9) else (alt_fill if idx_s4 % 2 == 0 else white_fill)
             cell.border = thin_border
             cell.alignment = Alignment(horizontal="left" if c_idx in (1, 12) else "center", vertical="center", wrap_text=True)
-            if c_idx == 10:
-                cell.number_format = "0.00"
+            _apply_t6_num_format(cell, c_idx, val)
         ws6.row_dimensions[r6].height = 24
         r6 += 1
 
@@ -1840,7 +1952,7 @@ def update_excel_workbook(
             "metric",
         ),
         (
-            "TTPR Semua 200 (0–1)",
+            f"TTPR Semua {total_items} (0–1)",
             round(off_summary["mean_technical_preservation"], 4),
             round(on_summary["mean_technical_preservation"], 4),
             "__DIFF_FORMULA__",
@@ -2076,7 +2188,7 @@ def update_excel_workbook(
         ),
         ("Mean chrF (0–100)", [round(s["mean_chrf"], 2) for s in summaries], "Kesamaan karakter terhadap referensi emas", "0.00"),
         ("Mean Token F1 (0–100)", [round(s["mean_token_f1"], 2) for s in summaries], "Kesamaan kata terhadap referensi emas", "0.00"),
-        ("TTPR Semua 200 (0–1)", [round(s["mean_technical_preservation"], 4) for s in summaries], "Rata-rata rasio pelestarian token seluruh segmen", "0.0000"),
+        (f"TTPR Semua {total_items} (0–1)", [round(s["mean_technical_preservation"], 4) for s in summaries], "Rata-rata rasio pelestarian token seluruh segmen", "0.0000"),
         (f"TTPR {tok_items} Bertoken (0–1)", [round(s["mean_technical_preservation_with_tokens"], 4) for s in summaries], "Rata-rata rasio pelestarian khusus segmen bertoken teknis", "0.0000"),
         ("Penolakan Awal / Batch Fallback Calls", [f"{s['fallback_calls']} ({s['fallback_rate']:.2f}%)" for s in summaries], "Jumlah panggilan fallback satu-per-satu (+ masking {{CODE_n}})", None),
         ("VRAM size_vram (MB)", [round(float(s["gpu_vram_mb"]), 1) if s["gpu_vram_mb"] is not None else "N/A" for s in summaries], "Alokasi VRAM GPU lokal", None),
@@ -2211,7 +2323,7 @@ def update_excel_workbook(
         "Checklist_Data_Bab3",
         "Tabel3_Mutu_dan_Model",
         "Tabel5_Ablasi_Glosarium",
-        "Tabel6_Kinerja_Model_Batch_Cache",
+        "Tabel6_Model_Batch_Cache",
         "Tabel7_Kualitatif",
         "Ringkasan_Uji_Unit_3_1",
         "Audit_Kerusakan_QA",
