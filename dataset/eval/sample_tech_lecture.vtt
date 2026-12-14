@@ -1,0 +1,181 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:04.200
+Welcome back everyone, today we're going to build
+a local translation service with FastAPI and Ollama.
+
+00:00:04.500 --> 00:00:08.400
+Let's start by checking if your local server
+responds at http://127.0.0.1:8000/api/v1/health.
+
+00:00:08.700 --> 00:00:12.600
+Don't forget to pass the X-Mars-Token header
+on every authenticated HTTP request.
+
+00:00:12.900 --> 00:00:16.800
+If the token is missing or invalid, the middleware
+rejects the request with HTTP 401 immediately.
+
+00:00:17.100 --> 00:00:21.000
+Now let's look at how Manifest V3 handles
+network traffic inside service workers.
+
+00:00:21.300 --> 00:00:25.200
+You can't access window.document directly from
+the background worker, so we inject a content script.
+
+00:00:25.500 --> 00:00:29.400
+First we scan DOM text nodes and skip
+any code, pre, or textarea elements.
+
+00:00:29.700 --> 00:00:33.600
+Notice how we prioritize visible viewport blocks
+before queueing the rest of the page.
+
+00:00:33.900 --> 00:00:37.800
+When a user navigates a single-page app,
+MutationObserver detects newly rendered paragraphs.
+
+00:00:38.100 --> 00:00:42.000
+Instead of waiting for one giant JSON response,
+we stream results over WebSocket /api/v1/ws/translate.
+
+00:00:42.300 --> 00:00:46.200
+Each wave delivers a small micro-batch of items
+using micro_batch_size=5 for faster first paint.
+
+00:00:46.500 --> 00:00:50.400
+Let's inspect the Python backend inside
+server/app/services/translator_service.py.
+
+00:00:50.700 --> 00:00:54.600
+We run concurrent HTTP calls safely with
+asyncio.gather() while respecting GPU timeouts.
+
+00:00:54.900 --> 00:00:58.800
+To prevent prompt injection, every segment is
+wrapped inside <item> XML tags with escaping.
+
+00:00:59.100 --> 00:01:03.000
+Before running QA checks, our sanitizer restores
+escaped entities only when the source contained them.
+
+00:01:03.300 --> 00:01:07.200
+Next, let's talk about temporary masking
+for inline code tokens using {{CODE_0}} placeholders.
+
+00:01:07.500 --> 00:01:11.400
+If a batch item loses a function name like
+parse_config() or fetchUserData(), QA triggers fallback.
+
+00:01:11.700 --> 00:01:15.600
+That fallback translates the failed item alone,
+keeping snake_case and camelCase identifiers intact.
+
+00:01:15.900 --> 00:01:19.800
+And what if we run docker compose up --build
+with an 8 GB VRAM GPU like RTX 4060?
+
+00:01:20.100 --> 00:01:24.000
+A 4B QAT model such as gemma4:e4b-it-qat fits
+completely inside GPU memory at 2,842 MiB.
+
+00:01:24.300 --> 00:01:28.200
+If someone tries a 12B model, partial offloading
+drops throughput sharply when layers spill to RAM.
+
+00:01:28.500 --> 00:01:32.400
+Look at what happens when you pass --batch-size 10
+and --temperature 0.0 during evaluation.
+
+00:01:32.700 --> 00:01:36.600
+Greedy decoding gives us deterministic outputs
+so our benchmark metrics remain reproducible.
+
+00:01:36.900 --> 00:01:40.800
+Let's also check how SQLite WAL V2 caching
+avoids redundant Ollama inference on reload.
+
+00:01:41.100 --> 00:01:45.000
+Every cache key hashes the source text together
+with translation_profile via SHA-256.
+
+00:01:45.300 --> 00:01:49.200
+If you change system prompts, glossary rules,
+or num_ctx=4096, old entries won't cause stale hits.
+
+00:01:49.500 --> 00:01:53.400
+Let's test route parameter templates like
+/users/{user_id}/settings in our documentation corpus.
+
+00:01:53.700 --> 00:01:56.000
+Notice that {user_id} must stay unmodified
+even when the surrounding sentence is Indonesian.
+
+00:01:56.100 --> 00:01:57.400
+You'll also preserve environment templates like
+${API_PORT:-8080} and {{variable}} without drift.
+
+00:01:57.500 --> 00:01:58.700
+That ensures DevOps configs stay valid even after
+automated glossary and batch post-processing runs.
+
+00:01:58.800 --> 00:01:59.900
+And remember to use Ctrl+Shift+P in VS Code
+when inspecting DevTools logs side by side.
+
+00:02:00.000 --> 00:02:03.900
+When capturing subtitles, interceptor.ts hooks
+window.fetch for YouTube timedtext JSON responses.
+
+00:02:04.200 --> 00:02:08.100
+We parse every cue startMs and durationMs,
+then translate chunks through mode="subtitle".
+
+00:02:08.400 --> 00:02:12.300
+Our subtitle_matcher.ts aligns translated lines
+with video.currentTime without blocking playback.
+
+00:02:12.600 --> 00:02:16.500
+And if a request times out after 10 to 60 seconds,
+we fall back gracefully to original English cues.
+
+00:02:16.800 --> 00:02:20.700
+Let's switch gears and check Git workflows:
+run git status -s before staging modified files.
+
+00:02:21.000 --> 00:02:24.900
+You'll often want git diff --stat to verify
+no temporary lock files entered your commit.
+
+00:02:25.200 --> 00:02:29.100
+When configuring Windows paths like
+C:\Program Files\Ollama, always quote spaces properly.
+
+00:02:29.400 --> 00:02:33.300
+On Linux servers, verify /etc/nginx/nginx.conf
+for WebSocket Upgrade and Connection headers.
+
+00:02:33.600 --> 00:02:37.500
+Before releasing v2.14.0-rc.1, run pytest
+with --strict flags on your local environment.
+
+00:02:37.800 --> 00:02:41.700
+Make sure vitest passes inside the extension/
+directory so WXT path aliases resolve cleanly.
+
+00:02:42.000 --> 00:02:45.900
+Finally, review the chrF, Token F1, and TTPR
+numbers side by side in the evaluation workbook.
+
+00:02:46.200 --> 00:02:50.100
+If Real-Time Factor stays well below 1.0,
+subtitles finish translating faster than playback.
+
+00:02:50.400 --> 00:02:54.300
+With warm cache enabled, reloading a watched
+lecture serves every cue in just a few milliseconds.
+
+00:02:54.600 --> 00:03:00.000
+Thanks for watching, and let's test this live
+against http://127.0.0.1:8000 right now.
