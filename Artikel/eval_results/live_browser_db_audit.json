@@ -1,0 +1,500 @@
+{
+  "generated_at": "2026-12-14T10:57:30.574118+00:00",
+  "db_path": "C:\\project AI\\mars-web-translator-ai\\server\\data\\translation_cache.db",
+  "log_path": "C:\\project AI\\mars-web-translator-ai\\.runtime\\server.log",
+  "total_cached_nodes": 1699,
+  "total_source_chars": 74740,
+  "mean_words": 7.5,
+  "median_words": 5,
+  "max_words": 61,
+  "mode_counts": {
+    "translate": 1699
+  },
+  "unique_profiles": [
+    "303947f0d160"
+  ],
+  "time_range_utc": {
+    "start": "2026-12-14 07:00:18",
+    "end": "2026-12-14 07:21:32"
+  },
+  "detected_sites": [
+    "Python Docs (asyncio)",
+    "FastAPI Docs (path-params)",
+    "Docker Docs (best-practices)",
+    "MDN Web Docs (Using Fetch)",
+    "TypeScript Docs (Narrowing)",
+    "Ollama / GitHub Docs (docs.ollama.com)"
+  ],
+  "defect_audit": {
+    "xml_leaks": 0,
+    "cjk_leaks": 0,
+    "unchanged_failsafe": 0,
+    "pure_code_blocks_sent": 0,
+    "tech_token_items": 13,
+    "tech_tokens_preserved": 14,
+    "tech_tokens_total": 14,
+    "ttpr_all": 1.0,
+    "ttpr_tok": 1.0
+  },
+  "server_log_inference": {
+    "total_calls": 701,
+    "http_200_calls": 673,
+    "cancelled_or_non200_calls": 28,
+    "mean_ms": 1528.1,
+    "p50_ms": 1078.1,
+    "p95_ms": 4000.5,
+    "min_ms": 57.7,
+    "max_ms": 16291.9
+  },
+  "deep_analysis": {
+    "sessions": [
+      {
+        "session_id": "Sesi 1",
+        "label": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "time_start_utc": "2026-12-14 07:00:18",
+        "time_end_utc": "2026-12-14 07:21:32",
+        "mode_counts": {
+          "translate": 1699
+        },
+        "nodes": 1699,
+        "src_chars": 74740,
+        "hyp_chars": 83299,
+        "expansion_ratio": 1.1145,
+        "mean_words": 7.5,
+        "median_words": 5,
+        "max_words": 61,
+        "xml_leaks": 0,
+        "cjk_leaks": 0,
+        "unchanged_failsafe": 0,
+        "pure_code_blocks_sent": 0,
+        "tech_token_items": 13,
+        "tech_tokens_total": 14,
+        "tech_tokens_preserved": 14,
+        "ttpr_all": 1.0,
+        "ttpr_tok": 1.0
+      },
+      {
+        "session_id": "Sesi 2",
+        "label": "Sesi 2: Web Sosial & Umum (X / Login)",
+        "time_start_utc": "2026-12-14 09:17:05",
+        "time_end_utc": "2026-12-14 09:50:30",
+        "mode_counts": {
+          "translate": 326
+        },
+        "nodes": 326,
+        "src_chars": 27858,
+        "hyp_chars": 32373,
+        "expansion_ratio": 1.1621,
+        "mean_words": 15.4,
+        "median_words": 8.0,
+        "max_words": 65,
+        "xml_leaks": 0,
+        "cjk_leaks": 0,
+        "unchanged_failsafe": 0,
+        "pure_code_blocks_sent": 1,
+        "tech_token_items": 7,
+        "tech_tokens_total": 10,
+        "tech_tokens_preserved": 10,
+        "ttpr_all": 1.0,
+        "ttpr_tok": 1.0
+      },
+      {
+        "session_id": "Sesi 3",
+        "label": "Sesi 3: YouTube & Subtitel Live",
+        "time_start_utc": "2026-12-14 10:01:08",
+        "time_end_utc": "2026-12-14 10:10:17",
+        "mode_counts": {
+          "translate": 153,
+          "subtitle": 139
+        },
+        "nodes": 292,
+        "src_chars": 24038,
+        "hyp_chars": 27546,
+        "expansion_ratio": 1.1459,
+        "mean_words": 15.2,
+        "median_words": 11.0,
+        "max_words": 79,
+        "xml_leaks": 0,
+        "cjk_leaks": 0,
+        "unchanged_failsafe": 0,
+        "pure_code_blocks_sent": 0,
+        "tech_token_items": 9,
+        "tech_tokens_total": 10,
+        "tech_tokens_preserved": 10,
+        "ttpr_all": 1.0,
+        "ttpr_tok": 1.0
+      },
+      {
+        "session_id": "Sesi 4",
+        "label": "Sesi 4: Web Sosial & Umum",
+        "time_start_utc": "2026-12-14 10:20:17",
+        "time_end_utc": "2026-12-14 10:46:27",
+        "mode_counts": {
+          "translate": 344
+        },
+        "nodes": 344,
+        "src_chars": 30529,
+        "hyp_chars": 33985,
+        "expansion_ratio": 1.1132,
+        "mean_words": 16.0,
+        "median_words": 11.5,
+        "max_words": 218,
+        "xml_leaks": 0,
+        "cjk_leaks": 0,
+        "unchanged_failsafe": 0,
+        "pure_code_blocks_sent": 0,
+        "tech_token_items": 20,
+        "tech_tokens_total": 22,
+        "tech_tokens_preserved": 22,
+        "ttpr_all": 1.0,
+        "ttpr_tok": 1.0
+      }
+    ],
+    "word_length_buckets": [
+      {
+        "bucket": "1–2 kata (Nav/Label UI)",
+        "doc_count": 403,
+        "social_count": 93,
+        "subtitle_count": 26,
+        "total_count": 522
+      },
+      {
+        "bucket": "3–5 kata (Subjudul/Menu)",
+        "doc_count": 554,
+        "social_count": 125,
+        "subtitle_count": 57,
+        "total_count": 736
+      },
+      {
+        "bucket": "6–15 kata (Kalimat Pendek)",
+        "doc_count": 552,
+        "social_count": 228,
+        "subtitle_count": 105,
+        "total_count": 885
+      },
+      {
+        "bucket": "16–30 kata (Paragraf Sedang)",
+        "doc_count": 147,
+        "social_count": 120,
+        "subtitle_count": 68,
+        "total_count": 335
+      },
+      {
+        "bucket": ">30 kata (Paragraf Panjang)",
+        "doc_count": 43,
+        "social_count": 104,
+        "subtitle_count": 36,
+        "total_count": 183
+      }
+    ],
+    "site_breakdown": [
+      {
+        "site": "Python Docs (asyncio)",
+        "nodes": 26,
+        "src_chars": 1060,
+        "hyp_chars": 1220,
+        "mean_words": 6.9,
+        "tech_token_items": 0,
+        "defects": 0
+      },
+      {
+        "site": "FastAPI Docs (path-params)",
+        "nodes": 591,
+        "src_chars": 26568,
+        "hyp_chars": 29740,
+        "mean_words": 7.7,
+        "tech_token_items": 1,
+        "defects": 0
+      },
+      {
+        "site": "Docker Docs (best-practices)",
+        "nodes": 306,
+        "src_chars": 14982,
+        "hyp_chars": 16713,
+        "mean_words": 8.0,
+        "tech_token_items": 2,
+        "defects": 0
+      },
+      {
+        "site": "MDN Web Docs (Using Fetch)",
+        "nodes": 230,
+        "src_chars": 8459,
+        "hyp_chars": 9360,
+        "mean_words": 6.6,
+        "tech_token_items": 0,
+        "defects": 0
+      },
+      {
+        "site": "TypeScript Docs (Narrowing)",
+        "nodes": 88,
+        "src_chars": 5184,
+        "hyp_chars": 5852,
+        "mean_words": 10.0,
+        "tech_token_items": 0,
+        "defects": 0
+      },
+      {
+        "site": "Ollama / GitHub Docs (docs.ollama.com)",
+        "nodes": 458,
+        "src_chars": 18487,
+        "hyp_chars": 20414,
+        "mean_words": 6.9,
+        "tech_token_items": 10,
+        "defects": 0
+      }
+    ],
+    "server_log_latest": {
+      "total_calls": 505,
+      "http_200_calls": 480,
+      "cancelled_or_non200_calls": 25,
+      "mean_ms": 1703.4,
+      "p50_ms": 1082.9,
+      "p95_ms": 4691.3,
+      "min_ms": 424.9,
+      "max_ms": 22979.0,
+      "hours_included": [
+        17,
+        18
+      ]
+    },
+    "latency_buckets_latest": [
+      {
+        "bucket": "< 500 ms",
+        "count": 25,
+        "pct": 5.21
+      },
+      {
+        "bucket": "500–999 ms",
+        "count": 193,
+        "pct": 40.21
+      },
+      {
+        "bucket": "1.000–1.999 ms",
+        "count": 163,
+        "pct": 33.96
+      },
+      {
+        "bucket": "2.000–3.999 ms",
+        "count": 60,
+        "pct": 12.5
+      },
+      {
+        "bucket": ">= 4.000 ms",
+        "count": 39,
+        "pct": 8.12
+      }
+    ],
+    "tech_token_samples": [
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 42356,
+        "created_at": "2026-12-14 07:09:26",
+        "tokens": [
+          "create_task"
+        ],
+        "source": "argument allows specifying\nif the task should execute eagerly during the call to create_task,\nor be scheduled later. If",
+        "translated": "arg ini memungkinkan penentuan apakah tugas harus dieksekusi secara eager selama pemanggilan `create_task`, atau dijadwalkan untuk dieksekusi nanti. Jika",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 42917,
+        "created_at": "2026-12-14 07:13:23",
+        "tokens": [
+          "--pull"
+        ],
+        "source": "Use --pull to get fresh base images",
+        "translated": "Gunakan `--pull` untuk mendapatkan base image terbaru",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 42918,
+        "created_at": "2026-12-14 07:13:23",
+        "tokens": [
+          "--no-cache"
+        ],
+        "source": "Use --no-cache for clean builds",
+        "translated": "Gunakan `--no-cache` untuk build yang bersih",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43570,
+        "created_at": "2026-12-14 07:18:11",
+        "tokens": [
+          "document_audio_capability"
+        ],
+        "source": "from ollama/document_audio_capability",
+        "translated": "dari ollama/document_audio_capability",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43600,
+        "created_at": "2026-12-14 07:18:23",
+        "tokens": [
+          "num_predict"
+        ],
+        "source": "integration: default num_predict to 8k (",
+        "translated": "integrasi: atur default num_predict ke 8k (",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43602,
+        "created_at": "2026-12-14 07:18:24",
+        "tokens": [
+          "macOS"
+        ],
+        "source": "app: remove Claude and ChatGPT switches from the macOS menu bar (",
+        "translated": "aplikasi: hapus sakelar Claude dan ChatGPT dari menu bar macOS",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43746,
+        "created_at": "2026-12-14 07:19:22",
+        "tokens": [
+          "macOS"
+        ],
+        "source": "- GTK4 client for Linux and macOS",
+        "translated": "Klien GTK4 untuk Linux dan macOS",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43747,
+        "created_at": "2026-12-14 07:19:22",
+        "tokens": [
+          "iOS"
+        ],
+        "source": "- Cross-platform including iOS, Android, and Apple Vision Pro",
+        "translated": "Lintas platform termasuk iOS, Android, dan Apple Vision Pro",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43748,
+        "created_at": "2026-12-14 07:19:22",
+        "tokens": [
+          "iOS",
+          "macOS"
+        ],
+        "source": "- Native macOS and iOS client",
+        "translated": "Klien asli macOS dan iOS",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43752,
+        "created_at": "2026-12-14 07:19:23",
+        "tokens": [
+          "macOS"
+        ],
+        "source": "- macOS client for Ollama and ChatGPT",
+        "translated": "- Klien macOS untuk Ollama dan ChatGPT",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43762,
+        "created_at": "2026-12-14 07:19:26",
+        "tokens": [
+          "macOS"
+        ],
+        "source": "- AI-powered assistant for macOS",
+        "translated": "Asisten bertenaga AI untuk macOS",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43763,
+        "created_at": "2026-12-14 07:19:26",
+        "tokens": [
+          "macOS"
+        ],
+        "source": "- AI writing assistant for macOS",
+        "translated": "Asisten penulisan AI untuk macOS",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 1: Dokumentasi Teknis Resmi (6 Situs)",
+        "db_id": 43771,
+        "created_at": "2026-12-14 07:19:32",
+        "tokens": [
+          "iOS"
+        ],
+        "source": "- Native iOS client for Ollama Cloud",
+        "translated": "Klien iOS asli untuk Ollama Cloud",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 2: Web Sosial & Umum (X / Login)",
+        "db_id": 44041,
+        "created_at": "2026-12-14 09:22:18",
+        "tokens": [
+          "xQc"
+        ],
+        "source": "xQc filmed himself doing a dodge roll with his camera, then had Codex add it to his game.\n\nA few minutes later, the knight in the game actually recreated his dodge roll, and xQc cracked up on the spot😭\n\nThis got me thinking: as models like GPT-6.3 get more capable, will we even",
+        "translated": "xQc merekam dirinya melakukan *dodge roll* dengan kameranya, lalu meminta Codex menambahkannya ke permainannya.\n\nBeberapa menit kemudian, ksatria di dalam game benar-benar meniru *dodge roll*-nya, dan xQc tertawa terbahak-bahak di tempat 😭\n\nIni membuatku berpikir: seiring model seperti GPT-6.3 menjadi semakin mampu, apakah kita bahkan",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 2: Web Sosial & Umum (X / Login)",
+        "db_id": 44066,
+        "created_at": "2026-12-14 09:26:23",
+        "tokens": [
+          "xQc"
+        ],
+        "source": "xQc: \"but [gpt-6.3-astra] is the best model now right?\"\nTibo: \"yeah, I dont know... well we will see next week, I used to work at anthropic\"",
+        "translated": "xQc: \"tapi [gpt-6.3-astra] adalah model terbaik sekarang, kan?\"\nTibo: \"ya, aku tidak tahu... yah kita lihat minggu depan, aku dulu pernah kerja di anthropic\"",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 3: YouTube & Subtitel Live",
+        "db_id": 44517,
+        "created_at": "2026-12-14 10:04:23",
+        "tokens": [
+          "xQc"
+        ],
+        "source": "Besides his signature yelling prompts, xQc invented a new way to prompt today.\n\nTo teach Codex how to do a roll in a game, xQc first rolled around on the floor twice.\nAnd GPT6.3 Astra actually understood, giving his character a rolling dodge ability.\n\nxQc: “Could this be the",
+        "translated": "Selain perintah teriakan khasnya, xQc menemukan cara baru untuk memberikan perintah hari ini.\n\nUntuk mengajari Codex cara melakukan gulingan dalam sebuah game, xQc pertama-tama berguling di lantai dua kali.\nDan GPT6.3 Astra benar-benar memahaminya, memberikan kemampuan menghindar berguling pada karakternya.\n\nxQc: \"Mungkinkah ini adalah",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 3: YouTube & Subtitel Live",
+        "db_id": 44531,
+        "created_at": "2026-12-14 10:05:14",
+        "tokens": [
+          "xQc"
+        ],
+        "source": "Besides his signature yelling prompts, xQc invented a new way to prompt today.\n\nTo teach Codex how to do a roll in a game, xQc first rolled around on the floor twice.\nAnd GPT6.3 Astra actually understood, giving his character a rolling dodge ability.\n\nxQc: “Could this be the start of a new era?”\n\nMaster! I’ve achieved enlightenment!!!!\nTurns out if you can’t write prompts, you can just act it out for the AI!!! 🤣",
+        "translated": "Selain *prompt* teriakan khasnya, xQc menemukan cara baru untuk memberikan *prompt* hari ini.\nUntuk mengajari Codex cara melakukan *roll* dalam sebuah game, xQc pertama-tama berguling di lantai dua kali.\nDan GPT6.3 Astra benar-benar memahaminya, memberikan kemampuan *rolling dodge* pada karakternya.\n\nxQc: “Mungkinkah ini awal dari era baru?”\n\nMaster! Aku telah mencapai pencerahan!!!!\nTernyata jika kamu tidak bisa menulis *prompt*, kamu bisa menunjukkannya langsung kepada AI!!! 🤣",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 4: Web Sosial & Umum",
+        "db_id": 44606,
+        "created_at": "2026-12-14 10:20:23",
+        "tokens": [
+          "xQc"
+        ],
+        "source": "xQc is currently filming his own motion capture for his AAA game 😭\n\n🎬",
+        "translated": "xQc saat ini sedang merekam motion capture miliknya sendiri untuk game AAA miliknya 😭\n\n🎬",
+        "ttpr": 1.0
+      },
+      {
+        "session": "Sesi 4: Web Sosial & Umum",
+        "db_id": 44611,
+        "created_at": "2026-12-14 10:20:28",
+        "tokens": [
+          "_sw_rpc"
+        ],
+        "source": "🚨 Critical Vite bug (CVE-2026-140097, CVSS 9.1) is now being exploited in the wild to backdoor dev servers and steal Claude Code, Codex & Gemini CLI credentials.\n\n> Hidden /_sw_rpc implant inside the dev server\n> Grabs .env, AWS, K8s, Docker & Cloudflare configs\n> Plants SSH",
+        "translated": "🚨 Bug kritis Vite (CVE-2026-140097, CVSS 9.1) kini dieksploitasi di alam liar untuk membuat backdoor pada server dev dan mencuri kredensial Claude Code, Codex & Gemini CLI.\n\n> Implant /_sw_rpc tersembunyi di dalam server dev\n> Mengambil konfigurasi .env, AWS, K8s, Docker & Cloudflare\n> Menanam SSH",
+        "ttpr": 1.0
+      }
+    ]
+  }
+}

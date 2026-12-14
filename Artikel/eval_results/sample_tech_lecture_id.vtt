@@ -1,0 +1,136 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:04.200
+Selamat datang kembali semuanya, hari ini kita akan membangun layanan terjemahan lokal menggunakan FastAPI dan Ollama.
+
+00:00:04.500 --> 00:00:08.400
+Mari kita mulai dengan memeriksa apakah server lokal Anda merespons di http://127.0.0.1:8000/api/v1/health.
+
+00:00:08.700 --> 00:00:12.600
+Jangan lupa untuk meneruskan header X-Mars-Token pada setiap permintaan HTTP yang terautentikasi.
+
+00:00:12.900 --> 00:00:16.800
+Jika token hilang atau tidak valid, middleware akan langsung menolak permintaan dengan HTTP 401.
+
+00:00:17.100 --> 00:00:21.000
+Sekarang mari kita lihat bagaimana Manifest V3 menangani lalu lintas jaringan di dalam service worker.
+
+00:00:21.300 --> 00:00:25.200
+Anda tidak bisa mengakses window.document secara langsung dari background worker, jadi kita menyuntikkan content script.
+
+00:00:25.500 --> 00:00:29.400
+Pertama, kita memindai node teks DOM dan melewati elemen kode, pre, atau textarea.
+
+00:00:29.700 --> 00:00:33.600
+Perhatikan bagaimana kita memprioritaskan blok viewport yang terlihat sebelum mengantre sisa halaman.
+
+00:00:33.900 --> 00:00:37.800
+Ketika pengguna menavigasi single-page app, MutationObserver mendeteksi paragraf yang baru dirender.
+
+00:00:38.100 --> 00:00:42.000
+Alih-alih menunggu satu respons JSON besar, kita melakukan streaming hasil melalui WebSocket /api/v1/ws/translate.
+
+00:00:42.300 --> 00:00:46.200
+Setiap wave mengirimkan micro-batch item kecil menggunakan micro_batch_size=5 untuk paint pertama yang lebih cepat.
+
+00:00:46.500 --> 00:00:50.400
+Mari kita periksa backend Python di dalam server/app/services/translator_service.py.
+
+00:00:50.700 --> 00:00:54.600
+Kita menjalankan panggilan HTTP secara konkuren dengan asyncio.gather() sambil menghormati timeout GPU.
+
+00:00:54.900 --> 00:00:58.800
+Untuk mencegah prompt injection, setiap segmen dibungkus di dalam tag XML <item> dengan escaping.
+
+00:00:59.100 --> 00:01:03.000
+Sebelum menjalankan pemeriksaan QA, sanitizer kita hanya memulihkan entitas yang di-escape jika sumbernya mengandung entitas tersebut.
+
+00:01:03.300 --> 00:01:07.200
+Selanjutnya, mari kita bahas masking sementara untuk token kode inline menggunakan placeholder {{CODE_0}}.
+
+00:01:07.500 --> 00:01:11.400
+Jika sebuah item batch kehilangan nama fungsi seperti `parse_config()` atau `fetchUserData()`, QA akan memicu fallback.
+
+00:01:11.700 --> 00:01:15.600
+Fallback tersebut menerjemahkan item yang gagal saja, sambil menjaga identifier `snake_case` dan `camelCase` tetap utuh.
+
+00:01:15.900 --> 00:01:19.800
+Bagaimana jika kita menjalankan `docker compose up --build` dengan GPU VRAM 8 GB seperti RTX 4060?
+
+00:01:20.100 --> 00:01:24.000
+Model QAT 4B seperti `gemma4:e4b-it-qat` muat sepenuhnya di memori GPU hanya 2.842 MiB.
+
+00:01:24.300 --> 00:01:28.200
+Jika seseorang mencoba model 12B, offloading parsial akan menurunkan throughput secara drastis saat layer meluap ke RAM.
+
+00:01:28.500 --> 00:01:32.400
+Lihat apa yang terjadi saat Anda meneruskan `--batch-size 10` dan `--temperature 0.0` selama evaluasi.
+
+00:01:32.700 --> 00:01:36.600
+Decoding greedy memberikan output deterministik sehingga metrik benchmark kita tetap dapat direproduksi.
+
+00:01:36.900 --> 00:01:40.800
+Mari kita juga periksa bagaimana caching SQLite WAL V2 menghindari inferensi Ollama yang berulang saat reload.
+
+00:01:41.100 --> 00:01:45.000
+Setiap cache key melakukan hashing teks sumber bersama dengan `translation_profile` melalui SHA-256.
+
+00:01:45.300 --> 00:01:49.200
+Jika Anda mengubah system prompts, aturan glosarium, atau `num_ctx=4096`, entri lama tidak akan menyebabkan hit yang usang.
+
+00:01:49.500 --> 00:01:53.400
+Mari kita uji template parameter rute seperti `/users/{user_id}/settings` dalam korpus dokumentasi kita.
+
+00:01:53.700 --> 00:01:56.000
+Perhatikan bahwa `{user_id}` harus tetap tidak diubah meskipun kalimat di sekitarnya dalam bahasa Indonesia.
+
+00:01:56.100 --> 00:01:57.400
+Anda juga akan mempertahankan template environment seperti `${API_PORT:-8080}` dan `{{variable}}` tanpa pergeseran.
+
+00:01:57.500 --> 00:01:58.700
+Itu memastikan konfigurasi DevOps tetap valid bahkan setelah proses pasca-pemrosesan batch dan glosarium otomatis berjalan.
+
+00:01:58.800 --> 00:01:59.900
+Dan ingat, gunakan Ctrl+Shift+P di VS Code saat memeriksa log DevTools berdampingan.
+
+00:02:00.000 --> 00:02:03.900
+Saat menangkap subtitle, interceptor.ts akan mencegat window.fetch untuk respons JSON timedtext YouTube.
+
+00:02:04.200 --> 00:02:08.100
+Kami mem-parsing setiap cue startMs dan durationMs, lalu menerjemahkan potongan-potongan tersebut melalui mode="subtitle".
+
+00:02:08.400 --> 00:02:12.300
+subtitle_matcher.ts kami menyelaraskan baris terjemahan dengan video.currentTime tanpa memblokir pemutaran.
+
+00:02:12.600 --> 00:02:16.500
+Dan jika permintaan *timeout* setelah 10 hingga 60 detik, kami akan kembali dengan elegan ke *cue* bahasa Inggris aslinya.
+
+00:02:16.800 --> 00:02:20.700
+Mari kita ganti topik dan periksa alur kerja Git: jalankan git status -s sebelum men-stage file yang dimodifikasi.
+
+00:02:21.000 --> 00:02:24.900
+Anda sering ingin menggunakan git diff --stat untuk memverifikasi tidak ada file *lock* sementara yang masuk ke commit Anda.
+
+00:02:25.200 --> 00:02:29.100
+Saat mengkonfigurasi path Windows seperti C:\Program Files\Ollama, selalu kutip spasi dengan benar.
+
+00:02:29.400 --> 00:02:33.300
+Di server Linux, verifikasi /etc/nginx/nginx.conf untuk header WebSocket Upgrade dan Connection.
+
+00:02:33.600 --> 00:02:37.500
+Sebelum merilis v2.14.0-rc.1, jalankan pytest dengan flag --strict di lingkungan lokal Anda.
+
+00:02:37.800 --> 00:02:41.700
+Pastikan vitest lolos di dalam direktori extension agar alias path WXT terselesaikan dengan bersih.
+
+00:02:42.000 --> 00:02:45.900
+Terakhir, tinjau angka chrF, Token F1, dan TTPR berdampingan di workbook evaluasi.
+
+00:02:46.200 --> 00:02:50.100
+Jika Real-Time Factor tetap jauh di bawah 1.0, subtitle selesai diterjemahkan lebih cepat daripada pemutaran.
+
+00:02:50.400 --> 00:02:54.300
+Dengan *cache* hangat diaktifkan, memuat ulang kuliah yang sedang ditonton akan melayani setiap *cue* hanya dalam beberapa milidetik.
+
+00:02:54.600 --> 00:03:00.000
+Terima kasih sudah menonton, dan mari kita uji ini secara langsung terhadap http://127.0.0.1:8000 sekarang.

@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 680" width="1600" height="680">
+<rect x="0" y="0" width="1600" height="680" fill="#FFFFFF"/>
+<text x="800" y="34" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#0F172A">Evaluasi Komparatif Model Lokal (Skenario 2) dan Variasi Ukuran Batch (Skenario 3)</text>
+<text x="800" y="57" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="13.5" fill="#475569">Korpus uji N = 300 segmen (208 bertoken teknis), greedy decoding (T = 0,0, top_p = 1,0), 1 warm-up batch, rata-rata ± SD (n = 3) pada RTX 4060 8 GB</text>
+<rect x="24" y="76" width="762" height="584" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="814" y="76" width="762" height="584" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="46" y="106" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="16.5" font-weight="700" fill="#1E3A5F">(a) Kurva Pareto Skenario 2: Mutu (chrF) vs Total Waktu (Skala Log)</text>
+<circle cx="56" cy="128" r="6" fill="#059669" stroke="#065F46" stroke-width="1.5"/>
+<text x="68" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#334155">Pareto Optimal (100% GPU)</text>
+<circle cx="242" cy="128" r="6" fill="#2563EB" stroke="#1E40AF" stroke-width="1.5"/>
+<text x="254" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#334155">Pembanding 100% GPU</text>
+<circle cx="412" cy="128" r="6" fill="#DC2626" stroke="#991B1B" stroke-width="1.5"/>
+<text x="424" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#334155">Partial Offload (70% GPU)</text>
+<line x1="595" y1="128" x2="625" y2="128" stroke="#059669" stroke-width="2" stroke-dasharray="5,4"/>
+<text x="632" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#334155">Frontir Pareto</text>
+<rect x="104" y="152" width="656" height="410" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+<line x1="104" y1="500.9" x2="760" y2="500.9" stroke="#E2E8F0" stroke-width="1"/>
+<text x="94" y="504.9" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">76</text>
+<line x1="104" y1="457.3" x2="760" y2="457.3" stroke="#E2E8F0" stroke-width="1"/>
+<line x1="104" y1="413.7" x2="760" y2="413.7" stroke="#E2E8F0" stroke-width="1"/>
+<text x="94" y="417.7" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">78</text>
+<line x1="104" y1="370.1" x2="760" y2="370.1" stroke="#E2E8F0" stroke-width="1"/>
+<line x1="104" y1="326.5" x2="760" y2="326.5" stroke="#E2E8F0" stroke-width="1"/>
+<text x="94" y="330.5" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">80</text>
+<line x1="104" y1="282.9" x2="760" y2="282.9" stroke="#E2E8F0" stroke-width="1"/>
+<line x1="104" y1="239.2" x2="760" y2="239.2" stroke="#E2E8F0" stroke-width="1"/>
+<text x="94" y="243.2" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">82</text>
+<line x1="104" y1="195.6" x2="760" y2="195.6" stroke="#E2E8F0" stroke-width="1"/>
+<line x1="104" y1="152.0" x2="760" y2="152.0" stroke="#E2E8F0" stroke-width="1"/>
+<text x="94" y="156.0" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">84</text>
+<line x1="131.6" y1="152" x2="131.6" y2="562" stroke="#E2E8F0" stroke-width="1"/>
+<text x="131.6" y="582" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">200</text>
+<line x1="237.9" y1="152" x2="237.9" y2="562" stroke="#E2E8F0" stroke-width="1"/>
+<text x="237.9" y="582" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">300</text>
+<line x1="371.7" y1="152" x2="371.7" y2="562" stroke="#E2E8F0" stroke-width="1"/>
+<text x="371.7" y="582" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">500</text>
+<line x1="553.4" y1="152" x2="553.4" y2="562" stroke="#E2E8F0" stroke-width="1"/>
+<text x="553.4" y="582" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">1.000</text>
+<line x1="659.6" y1="152" x2="659.6" y2="562" stroke="#E2E8F0" stroke-width="1"/>
+<text x="659.6" y="582" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">1.500</text>
+<line x1="735.0" y1="152" x2="735.0" y2="562" stroke="#E2E8F0" stroke-width="1"/>
+<text x="735.0" y="582" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">2.000</text>
+<text x="432.0" y="614" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="13" font-weight="600" fill="#1E293B">Total Waktu Eksekusi per Lintasan, Skala Log (s) — lebih kiri lebih cepat</text>
+<text x="48" y="357.0" text-anchor="middle" transform="rotate(-90 48 357.0)" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="13" font-weight="600" fill="#1E293B">Mean chrF (0–100) — lebih atas lebih akurat</text>
+<line x1="227.7" y1="297.7" x2="678.7" y2="215.9" stroke="#059669" stroke-width="2.2" stroke-dasharray="6,4" opacity="0.8"/>
+<line x1="193.6" y1="297.7" x2="257.8" y2="297.7" stroke="#64748B" stroke-width="1.6"/>
+<line x1="193.6" y1="293.7" x2="193.6" y2="301.7" stroke="#64748B" stroke-width="1.6"/>
+<line x1="257.8" y1="293.7" x2="257.8" y2="301.7" stroke="#64748B" stroke-width="1.6"/>
+<line x1="227.7" y1="298.7" x2="227.7" y2="296.6" stroke="#64748B" stroke-width="1.6"/>
+<circle cx="227.7" cy="297.7" r="15.1" fill="#10B981" fill-opacity="0.82" stroke="#065F46" stroke-width="2.2"/>
+<line x1="227.7" y1="297.7" x2="227.7" y2="263.7" stroke="#059669" stroke-width="1.2" opacity="0.75"/>
+<rect x="112.0" y="205.7" width="248" height="58" rx="6" fill="#ECFDF5" stroke="#059669" stroke-width="1.2"/>
+<text x="120.0" y="222.7" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.8" font-weight="700" fill="#0F172A">S2-A: mars-translator-gemma4 (4B)*</text>
+<text x="120.0" y="238.7" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#1E293B">chrF 80,66 | 288,5 s</text>
+<text x="120.0" y="253.7" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" fill="#475569">VRAM 2.842 MiB (100% GPU) | FB 6,7%</text>
+<line x1="470.7" y1="414.0" x2="481.6" y2="414.0" stroke="#64748B" stroke-width="1.6"/>
+<line x1="470.7" y1="410.0" x2="470.7" y2="418.0" stroke="#64748B" stroke-width="1.6"/>
+<line x1="481.6" y1="410.0" x2="481.6" y2="418.0" stroke="#64748B" stroke-width="1.6"/>
+<line x1="476.2" y1="426.7" x2="476.2" y2="401.3" stroke="#64748B" stroke-width="1.6"/>
+<circle cx="476.2" cy="414.0" r="12.9" fill="#3B82F6" fill-opacity="0.82" stroke="#1E40AF" stroke-width="2.2"/>
+<line x1="476.2" y1="414.0" x2="500.2" y2="414.0" stroke="#2563EB" stroke-width="1.2" opacity="0.75"/>
+<rect x="500.2" y="402.0" width="224" height="58" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2"/>
+<text x="508.2" y="419.0" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.8" font-weight="700" fill="#0F172A">S2-B: gemma4:e2b-it-qat (2B)</text>
+<text x="508.2" y="435.0" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#1E293B">chrF 77,99 | 745,0 s</text>
+<text x="508.2" y="450.0" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" fill="#475569">VRAM 1.472 MiB (100% GPU) | FB 86,7%</text>
+<line x1="326.9" y1="472.7" x2="338.9" y2="472.7" stroke="#64748B" stroke-width="1.6"/>
+<line x1="326.9" y1="468.7" x2="326.9" y2="476.7" stroke="#64748B" stroke-width="1.6"/>
+<line x1="338.9" y1="468.7" x2="338.9" y2="476.7" stroke="#64748B" stroke-width="1.6"/>
+<circle cx="333.0" cy="472.7" r="15.0" fill="#3B82F6" fill-opacity="0.82" stroke="#1E40AF" stroke-width="2.2"/>
+<line x1="333.0" y1="472.7" x2="333.0" y2="494.7" stroke="#2563EB" stroke-width="1.2" opacity="0.75"/>
+<rect x="141.0" y="494.7" width="212" height="56" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2"/>
+<text x="149.0" y="511.7" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.8" font-weight="700" fill="#0F172A">S2-C: qwen3.5:4b (4B)</text>
+<text x="149.0" y="527.7" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#1E293B">chrF 76,65 | 431,2 s</text>
+<text x="149.0" y="542.7" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" fill="#475569">VRAM 2.762 MiB (100% GPU) | FB 33,3%</text>
+<line x1="305.3" y1="464.6" x2="311.7" y2="464.6" stroke="#64748B" stroke-width="1.6"/>
+<line x1="305.3" y1="460.6" x2="305.3" y2="468.6" stroke="#64748B" stroke-width="1.6"/>
+<line x1="311.7" y1="460.6" x2="311.7" y2="468.6" stroke="#64748B" stroke-width="1.6"/>
+<line x1="308.5" y1="465.0" x2="308.5" y2="464.3" stroke="#64748B" stroke-width="1.6"/>
+<circle cx="308.5" cy="464.6" r="17.9" fill="#3B82F6" fill-opacity="0.82" stroke="#1E40AF" stroke-width="2.2"/>
+<line x1="308.5" y1="464.6" x2="308.5" y2="432.6" stroke="#2563EB" stroke-width="1.2" opacity="0.75"/>
+<rect x="112.0" y="376.6" width="212" height="56" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2"/>
+<text x="120.0" y="393.6" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.8" font-weight="700" fill="#0F172A">S2-D: qwen3:8b (8B)</text>
+<text x="120.0" y="409.6" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#1E293B">chrF 76,83 | 392,8 s</text>
+<text x="120.0" y="424.6" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" fill="#475569">VRAM 5.320 MiB (100% GPU) | FB 16,7%</text>
+<line x1="645.7" y1="215.9" x2="708.0" y2="215.9" stroke="#64748B" stroke-width="1.6"/>
+<line x1="645.7" y1="211.9" x2="645.7" y2="219.9" stroke="#64748B" stroke-width="1.6"/>
+<line x1="708.0" y1="211.9" x2="708.0" y2="219.9" stroke="#64748B" stroke-width="1.6"/>
+<line x1="678.7" y1="218.1" x2="678.7" y2="213.6" stroke="#64748B" stroke-width="1.6"/>
+<circle cx="678.7" cy="215.9" r="18.2" fill="#EF4444" fill-opacity="0.82" stroke="#991B1B" stroke-width="2.2"/>
+<line x1="678.7" y1="215.9" x2="672.7" y2="239.9" stroke="#DC2626" stroke-width="1.2" opacity="0.75"/>
+<rect x="430.7" y="239.9" width="242" height="58" rx="6" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.2"/>
+<text x="438.7" y="256.9" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.8" font-weight="700" fill="#0F172A">S2-E: gemma4:12b-it-qat (12B)</text>
+<text x="438.7" y="272.9" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#1E293B">chrF 82,54 | 1.613,2 s</text>
+<text x="438.7" y="287.9" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" fill="#475569">VRAM 5.658 MiB (70% GPU) | FB 0,0%</text>
+<text x="46" y="644" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" fill="#64748B">*S2-A memakai Modelfile (mars-translator-gemma4:latest); S2-B..S2-E memakai prompt runtime standar (T = 0,0, think = False).</text>
+<text x="836" y="106" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="16.5" font-weight="700" fill="#1E3A5F">(b) Dampak Ukuran Batch Skenario 3: Waktu, Percepatan &amp; Fallback Rate</text>
+<rect x="844" y="121" width="14" height="12" rx="2" fill="#3B82F6"/>
+<text x="864" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#334155">Total Waktu (s)</text>
+<rect x="976" y="121" width="14" height="12" rx="2" fill="#059669"/>
+<text x="996" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#334155">Titik Optimal (BS-10)</text>
+<line x1="1148" y1="127" x2="1176" y2="127" stroke="#DC2626" stroke-width="2.5"/>
+<circle cx="1162" cy="127" r="4.5" fill="#DC2626"/>
+<text x="1184" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#334155">Batch Fallback Rate (%) [Sumbu Kanan]</text>
+<rect x="898" y="152" width="590" height="410" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+<line x1="898" y1="562.0" x2="1488" y2="562.0" stroke="#E2E8F0" stroke-width="1"/>
+<text x="888" y="566.0" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">0</text>
+<line x1="898" y1="487.5" x2="1488" y2="487.5" stroke="#E2E8F0" stroke-width="1"/>
+<text x="888" y="491.5" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">200</text>
+<line x1="898" y1="412.9" x2="1488" y2="412.9" stroke="#E2E8F0" stroke-width="1"/>
+<text x="888" y="416.9" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">400</text>
+<line x1="898" y1="338.4" x2="1488" y2="338.4" stroke="#E2E8F0" stroke-width="1"/>
+<text x="888" y="342.4" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">600</text>
+<line x1="898" y1="263.8" x2="1488" y2="263.8" stroke="#E2E8F0" stroke-width="1"/>
+<text x="888" y="267.8" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">800</text>
+<line x1="898" y1="189.3" x2="1488" y2="189.3" stroke="#E2E8F0" stroke-width="1"/>
+<text x="888" y="193.3" text-anchor="end" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#475569">1.000</text>
+<text x="1498" y="566.0" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#DC2626">0%</text>
+<text x="1498" y="463.5" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#DC2626">4%</text>
+<text x="1498" y="361.0" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#DC2626">8%</text>
+<text x="1498" y="258.5" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#DC2626">12%</text>
+<text x="1498" y="156.0" text-anchor="start" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12" fill="#DC2626">16%</text>
+<text x="840" y="357.0" text-anchor="middle" transform="rotate(-90 840 357.0)" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="13" font-weight="600" fill="#1E293B">Total Waktu Eksekusi, rata-rata ± SD (s)</text>
+<text x="1552" y="357.0" text-anchor="middle" transform="rotate(90 1552 357.0)" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="13" font-weight="600" fill="#DC2626">Persentase Batch Fallback (%)</text>
+<text x="1193.0" y="614" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="13" font-weight="600" fill="#1E293B">Konfigurasi Ukuran Batch (N = 300 segmen, mars-translator-gemma4:latest)</text>
+<rect x="932.8" y="223.4" width="78.0" height="338.6" rx="4" fill="#3B82F6" fill-opacity="0.88" stroke="#1D4ED8" stroke-width="1.6"/>
+<line x1="971.8" y1="217.0" x2="971.8" y2="229.8" stroke="#0F172A" stroke-width="2"/>
+<line x1="964.8" y1="217.0" x2="978.8" y2="217.0" stroke="#0F172A" stroke-width="2"/>
+<line x1="964.8" y1="229.8" x2="978.8" y2="229.8" stroke="#0F172A" stroke-width="2"/>
+<text x="971.8" y="194.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">908,42 s</text>
+<text x="971.8" y="209.0" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#1D4ED8">(1,00×)</text>
+<text x="971.8" y="581" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">BS-1</text>
+<text x="971.8" y="595" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.8" fill="#64748B">300 batch</text>
+<rect x="1080.2" y="432.7" width="78.0" height="129.3" rx="4" fill="#3B82F6" fill-opacity="0.88" stroke="#1D4ED8" stroke-width="1.6"/>
+<line x1="1119.2" y1="430.3" x2="1119.2" y2="435.1" stroke="#0F172A" stroke-width="2"/>
+<line x1="1112.2" y1="430.3" x2="1126.2" y2="430.3" stroke="#0F172A" stroke-width="2"/>
+<line x1="1112.2" y1="435.1" x2="1126.2" y2="435.1" stroke="#0F172A" stroke-width="2"/>
+<text x="1119.2" y="407.3" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">346,94 s</text>
+<text x="1119.2" y="422.3" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#1D4ED8">(2,62×)</text>
+<text x="1119.2" y="581" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">BS-5</text>
+<text x="1119.2" y="595" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.8" fill="#64748B">60 batch</text>
+<rect x="1227.8" y="454.5" width="78.0" height="107.5" rx="4" fill="#10B981" fill-opacity="0.88" stroke="#047857" stroke-width="1.6"/>
+<line x1="1266.8" y1="441.3" x2="1266.8" y2="467.6" stroke="#0F172A" stroke-width="2"/>
+<line x1="1259.8" y1="441.3" x2="1273.8" y2="441.3" stroke="#0F172A" stroke-width="2"/>
+<line x1="1259.8" y1="467.6" x2="1273.8" y2="467.6" stroke="#0F172A" stroke-width="2"/>
+<text x="1266.8" y="418.3" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">288,53 s</text>
+<text x="1266.8" y="433.3" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#047857">(3,15×)</text>
+<text x="1266.8" y="581" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">BS-10</text>
+<text x="1266.8" y="595" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.8" fill="#64748B">30 batch (Optimal)</text>
+<rect x="1375.2" y="466.1" width="78.0" height="95.9" rx="4" fill="#3B82F6" fill-opacity="0.88" stroke="#1D4ED8" stroke-width="1.6"/>
+<line x1="1414.2" y1="462.8" x2="1414.2" y2="469.5" stroke="#0F172A" stroke-width="2"/>
+<line x1="1407.2" y1="462.8" x2="1421.2" y2="462.8" stroke="#0F172A" stroke-width="2"/>
+<line x1="1407.2" y1="469.5" x2="1421.2" y2="469.5" stroke="#0F172A" stroke-width="2"/>
+<text x="1414.2" y="439.8" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">257,22 s</text>
+<text x="1414.2" y="454.8" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#1D4ED8">(3,53×)</text>
+<text x="1414.2" y="581" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">BS-20</text>
+<text x="1414.2" y="595" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.8" fill="#64748B">15 batch</text>
+<polyline points="971.8,544.8 1119.2,476.7 1266.8,391.1 1414.2,220.4" fill="none" stroke="#DC2626" stroke-width="2.8"/>
+<circle cx="971.8" cy="544.8" r="5.5" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="933.8" y="516.8" width="76" height="20" rx="4" fill="#FFFFFF" fill-opacity="0.95" stroke="#DC2626" stroke-width="1"/>
+<text x="971.8" y="530.8" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#DC2626">FB 0,67%</text>
+<circle cx="1119.2" cy="476.7" r="5.5" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="1081.2" y="449.7" width="76" height="20" rx="4" fill="#FFFFFF" fill-opacity="0.95" stroke="#DC2626" stroke-width="1"/>
+<text x="1119.2" y="463.7" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#DC2626">FB 3,33%</text>
+<circle cx="1266.8" cy="391.1" r="5.5" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
+<line x1="1266.8" y1="391.1" x2="1266.8" y2="339.1" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3,2"/>
+<rect x="1197.8" y="301.1" width="138" height="38" rx="5" fill="#FFFFFF" stroke="#059669" stroke-width="1.3"/>
+<text x="1266.8" y="316.1" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.2" font-weight="700" fill="#DC2626">FB 6,67%</text>
+<text x="1266.8" y="331.1" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" font-weight="600" fill="#047857">0 regresi (TTPR 1,0000)</text>
+<circle cx="1414.2" cy="220.4" r="5.5" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="1326.2" y="168.4" width="152" height="40" rx="5" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.2"/>
+<text x="1402.2" y="184.4" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#B91C1C">FB 13,33%</text>
+<text x="1402.2" y="200.4" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="10.5" fill="#991B1B">1 regresi token (TTPR 0,9967)</text>
+<text x="836" y="644" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11" fill="#64748B">Catatan: Percepatan (Speedup) dihitung relatif terhadap BS-1 (908,42 s); BS-10 mempertahankan TTPR 1,0000 dan chrF tertinggi kedua (80,66).</text>
+</svg>

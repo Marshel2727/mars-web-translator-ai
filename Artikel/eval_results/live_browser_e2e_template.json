@@ -1,0 +1,83 @@
+{
+  "browser": "Brave (Chromium MV3)",
+  "notes": "Salin template ini menjadi Artikel/eval_results/live_browser_e2e.json lalu isi hasil dari scripts/browser_dom_probe.js dan DevTools Network.",
+  "sites": [
+    {
+      "code": "WEB-1",
+      "target": "Python Docs — asyncio Tasks (https://docs.python.org/3/library/asyncio-task.html)",
+      "translated_nodes": null,
+      "protected_code_blocks": null,
+      "code_corruption_pct": null,
+      "ttft_cold_s": null,
+      "warm_reload_ms": null,
+      "ui_spa_integrity": "PASS",
+      "status": null
+    },
+    {
+      "code": "WEB-2",
+      "target": "FastAPI Docs — Path Params (https://fastapi.tiangolo.com/tutorial/path-params/)",
+      "translated_nodes": null,
+      "protected_code_blocks": null,
+      "code_corruption_pct": null,
+      "ttft_cold_s": null,
+      "warm_reload_ms": null,
+      "ui_spa_integrity": "PASS",
+      "status": null
+    },
+    {
+      "code": "WEB-3",
+      "target": "Docker Docs — Build Best Practices (https://docs.docker.com/build/building/best-practices/)",
+      "translated_nodes": null,
+      "protected_code_blocks": null,
+      "code_corruption_pct": null,
+      "ttft_cold_s": null,
+      "warm_reload_ms": null,
+      "ui_spa_integrity": "PASS",
+      "status": null
+    },
+    {
+      "code": "WEB-4",
+      "target": "MDN Web Docs — Using Fetch (https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)",
+      "translated_nodes": null,
+      "protected_code_blocks": null,
+      "code_corruption_pct": null,
+      "ttft_cold_s": null,
+      "warm_reload_ms": null,
+      "ui_spa_integrity": "PASS",
+      "status": null
+    },
+    {
+      "code": "WEB-5",
+      "target": "TypeScript Docs — Narrowing (https://www.typescriptlang.org/docs/handbook/2/narrowing.html)",
+      "translated_nodes": null,
+      "protected_code_blocks": null,
+      "code_corruption_pct": null,
+      "ttft_cold_s": null,
+      "warm_reload_ms": null,
+      "ui_spa_integrity": "PASS",
+      "status": null
+    },
+    {
+      "code": "WEB-6",
+      "target": "GitHub README — Repositori Sumber Terbuka (isi URL repo)",
+      "translated_nodes": null,
+      "protected_code_blocks": null,
+      "code_corruption_pct": null,
+      "ttft_cold_s": null,
+      "warm_reload_ms": null,
+      "ui_spa_integrity": "PASS",
+      "status": null
+    },
+    {
+      "code": "WEB-7",
+      "target": "YouTube — Video Kuliah Teknis + timedtext (isi URL video)",
+      "translated_nodes": null,
+      "protected_code_blocks": null,
+      "code_corruption_pct": null,
+      "ttft_cold_s": null,
+      "warm_reload_ms": null,
+      "ui_spa_integrity": "PASS",
+      "status": null
+    }
+  ]
+}

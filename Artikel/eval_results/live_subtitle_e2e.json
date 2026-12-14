@@ -1,0 +1,31 @@
+{
+  "base_url": "http://127.0.0.1:8000",
+  "timestamp": "2026-12-14T06:39:53.358256+00:00",
+  "vtt_source": "C:\\project AI\\mars-web-translator-ai\\dataset\\eval\\sample_tech_lecture.vtt",
+  "vtt_output": "C:\\project AI\\mars-web-translator-ai\\Artikel\\eval_results\\sample_tech_lecture_id.vtt",
+  "chunk_size": 15,
+  "runs": [
+    {
+      "code": "SUB-1",
+      "mode": "cold",
+      "cue_count": 45,
+      "video_duration_s": 180.0,
+      "elapsed_s": 22.96,
+      "rtf": 0.1276,
+      "timestamp_integrity_pct": 100.0,
+      "ttpr": 1.0,
+      "parser_status": "PASS"
+    },
+    {
+      "code": "SUB-2",
+      "mode": "warm",
+      "cue_count": 45,
+      "video_duration_s": 180.0,
+      "elapsed_s": 0.01,
+      "rtf": 0.0,
+      "timestamp_integrity_pct": 100.0,
+      "ttpr": 1.0,
+      "parser_status": "PASS"
+    }
+  ]
+}
