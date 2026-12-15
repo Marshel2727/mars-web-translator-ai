@@ -2,7 +2,7 @@
 """Experiment S1-A: Baseline LLM without sanitization, QA, or glossary (QA-Off).
 
 Scientific protocol:
-  - Dataset  : dataset/eval/eval.jsonl (N=300 pairs, 397 technical tokens)
+  - Dataset  : dataset/eval/eval.jsonl (N=500 pairs, 680 technical tokens)
   - Model    : mars-translator-gemma4:latest (default Modelfile model)
   - Mode     : --qa-mode off (no XML unescape, no masking, no QA gate, no glossary)
   - Decoding : --temperature 0.0 --top-p 1.0 (greedy deterministic decoding)
@@ -25,7 +25,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
     "code": "S1-A",
     "title": "Skenario 1-A: Baseline LLM Tanpa Sanitasi/QA/Glosarium (QA-Off)",
     "description": (
-        "Evaluasi live korpus N=300 tanpa lapisan sanitasi, gerbang QA, maupun glosarium "
+        "Evaluasi live korpus N=500 tanpa lapisan sanitasi, gerbang QA, maupun glosarium "
         "pada protokol decoding terkunci (T=0.0, top_p=1.0, warmup=1, n=3)."
     ),
     "runner": "venv",

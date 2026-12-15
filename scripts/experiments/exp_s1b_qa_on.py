@@ -2,9 +2,9 @@
 """Experiment S1-B (also S2-A & S3 BS-10): Full MarsTranslator pipeline (QA-Mask).
 
 Scientific protocol:
-  - Dataset  : dataset/eval/eval.jsonl (N=300 pairs, 397 technical tokens)
+  - Dataset  : dataset/eval/eval.jsonl (N=500 pairs, 680 technical tokens)
   - Model    : mars-translator-gemma4:latest (gemma4:e4b-it-qat, 4B QAT)
-  - Mode     : --qa-mode mask (XML sanitization, 6 QA gates, {{CODE_n}} fallback masking, 41-rule glossary)
+  - Mode     : --qa-mode mask (XML sanitization, 6 QA gates, {{CODE_n}} fallback masking, 215-rule glossary)
   - Decoding : --temperature 0.0 --top-p 1.0 (greedy deterministic decoding)
   - Stability: --warmup-batches 1 --repeats 3 --batch-size 10 (cold cache)
   - Output   : Artikel/eval_results/s1_mask_t0.json
@@ -25,7 +25,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
     "code": "S1-B",
     "title": "Skenario 1-B / S2-A / S3-BS10: Pipeline Penuh MarsTranslator (QA-Mask)",
     "description": (
-        "Evaluasi live korpus N=300 dengan arsitektur QA-Mask penuh pada mars-translator-gemma4:latest "
+        "Evaluasi live korpus N=500 dengan arsitektur QA-Mask penuh pada mars-translator-gemma4:latest "
         "(T=0.0, top_p=1.0, warmup=1, n=3, BS=10)."
     ),
     "runner": "venv",

@@ -1,33 +1,35 @@
-# Sumber Resmi Korpus Evaluasi (`dataset/eval/eval.jsonl` & `glossary_stress.jsonl`)
+# Sumber Resmi Korpus Evaluasi (`dataset/eval/eval.jsonl`, `glossary_stress.jsonl`, & `glossary_negative_guards.jsonl`)
 
-Seluruh teks sumber bahasa Inggris pada korpus utama (**N = 300**: 200 segmen dasar `eval-1`–`eval-200` + 100 segmen variasi kondisi `eval-201`–`eval-300`) disusun dari halaman dokumentasi teknis resmi sumber terbuka dan materi kuliah/tutorial teknis resmi, serta terverifikasi **0 duplikasi** (`300` ID unik dan `300` teks sumber unik) maupun **0 tumpang tindih** dengan himpunan kalibrasi historis `train` (1.078 item) dan `val` (120 item).
+Seluruh teks sumber bahasa Inggris pada korpus utama (**N = 500**: 200 segmen dasar `eval-1`–`eval-200` + 100 segmen variasi kondisi `eval-201`–`eval-300` + 200 segmen uji ketangguhan & adversarial `eval-301`–`eval-500`) disusun dari topik dokumentasi teknis resmi sumber terbuka dan materi kuliah/tutorial teknis resmi, serta terverifikasi **0 duplikasi** (`500` ID unik dan `500` teks sumber unik).
 
 ## Konstruksi Referensi Emas & Pemisahan Set Kalibrasi
 
-- **Konstruksi & verifikasi referensi emas (`eval.jsonl`):** Pasangan terjemahan bahasa Indonesia pada `eval.jsonl` disusun dan ditinjau secara manual oleh penulis (*author-authored & manually verified*), bukan dihasilkan oleh LLM, sehingga bebas dari *LLM-reference bias*. Seluruh 300 referensi telah diverifikasi melalui evaluasi luring (`scripts/run_eval.py --offline`) dengan hasil **100,00% lolos gerbang QA** (`300/300` *accepted*, `0` *rejected*, `0` *unchanged*, `0` *skipped*), **0 kebocoran prompt**, **0 regresi token**, serta **`Tech preservation (all) = 1,0000`** (`208/208` item bertoken teknis terjaga utuh).
-- **Catatan teknis temuan kurasi (`eval-201`–`eval-300`):**
-  - *Fenced code blocks* pada `eval-226`–`eval-228` menggunakan baris tanpa indentasi multi-spasi karena `_sanitize_model_output` menormalkan `[ \t]+` menjadi satu spasi.
+- **Konstruksi & verifikasi referensi emas (`eval.jsonl`):** Pasangan terjemahan bahasa Indonesia pada `eval.jsonl` disusun dan ditinjau secara manual oleh penulis (*author-authored & manually verified*), bukan dihasilkan oleh LLM, sehingga bebas dari *LLM-reference bias*. Seluruh 500 referensi telah diverifikasi melalui evaluasi luring (`scripts/run_eval.py --offline`) dengan hasil **100,00% lolos gerbang QA** (`500/500` *accepted*, `0` *rejected*, `0` *unchanged*, `0` *skipped*), **0 kebocoran prompt**, **0 regresi token**, `Mean chrF = 99,88`, `Mean Token F1 = 99,91`, `Glossary changed = 4` (hanya pada korpus dasar), `Sanitize changed = 3` (pada `eval-201`–`eval-300`), serta **`Tech preservation (all) = 1,0000`** (`340/340` item bertoken teknis terjaga utuh).
+- **Catatan teknis temuan kurasi (`eval-201`–`eval-500`):**
+  - *Fenced code blocks* pada `eval-226`–`eval-228` dan `eval-416`–`eval-425` menggunakan baris tanpa indentasi multi-spasi karena `_sanitize_model_output` menormalkan `[ \t]+` menjadi satu spasi.
   - Ekstraktor `_PLACEHOLDER_RE` di `scripts/run_eval.py` mengenali placeholder berbentuk `{nama}` / `{{nama}}` tanpa spasi/filter internal, sehingga ekspresi Jinja2 berspasi seperti `{{ user.name | upper }}` pada `eval-242` tidak dihitung sebagai token oleh metrik TTPR (tercatat `0` token teknis pada item tersebut).
   - Pada `eval-221` (yang membahas entitas literal `&amp;` sekaligus menyebut karakter `&`), proses *selective XML unescaping* mengonversi `&amp;` menjadi `&` selama fase sanitasi.
-- **Peran historis split `train` dan `val`:** Kedua himpunan kalibrasi historis tersebut digunakan pada tahap awal untuk *prompt engineering*, kalibrasi aturan regex/QA, dan pengujian pengembangan (*dev testing*) — **bukan** untuk *weight fine-tuning* model — dan kini telah dihapus dari repositori karena sistem beroperasi sepenuhnya tanpa *fine-tuning* bobot. Verifikasi **0/300 tumpang tindih** tetap krusial untuk membuktikan tidak ada kebocoran kalibrasi (*calibration leakage*) dari himpunan pengembangan ke korpus uji akhir.
+  - Pada `eval-301`–`eval-500`, seluruh 200 referensi emas terverifikasi menghasilkan **`0` perubahan sanitasi** dan **`0` pergeseran glosarium** terhadap aturan v3.0.
+- **Peran historis split `train` dan `val`:** Kedua himpunan kalibrasi historis tersebut (`train` 1.078 item & `val` 120 item) digunakan pada tahap awal untuk *prompt engineering*, kalibrasi aturan regex/QA, dan pengujian pengembangan (*dev testing*) — **bukan** untuk *weight fine-tuning* model — dan kini telah dihapus dari repositori karena sistem beroperasi sepenuhnya tanpa *fine-tuning* bobot.
 
 ## Ringkasan Komposisi (`dataset/eval/eval.jsonl`)
 
-- **Total item:** 300 (`eval-1`–`eval-200` korpus dasar; `eval-201`–`eval-300` perluasan variasi kondisi)
-- **Item mengandung token teknis:** 208 / 300 (69.3%)
-- **Item prosa teknis tanpa token khusus:** 92 / 300 (30.7%)
-- **Distribusi panjang (kata):** min=5, rata-rata=22.1, maks=58 (pendek 5–10 kata: 32, sedang 11–28 kata: 206, panjang 29–58 kata: 62)
+- **Total item:** 500 (`eval-1`–`eval-200` korpus dasar; `eval-201`–`eval-300` perluasan variasi kondisi; `eval-301`–`eval-500` perluasan tantangan ketangguhan & adversarial)
+- **Item mengandung token teknis:** 340 / 500 (68,0%, total 680 token terekstrak)
+- **Item prosa teknis tanpa token khusus:** 160 / 500 (32,0%)
+- **Distribusi panjang (kata):** min=3, rata-rata=22,2, maks=77 (pendek ≤10 kata: 54, sedang 11–28 kata: 354, panjang 29–59 kata: 62, sangat panjang ≥60 kata: 30)
+- **Distribusi domain:** `programming` (190), `documentation` (133), `devops` (113), `ai` (28), `ui` (19), `subtitle` (17)
 
-### Cakupan 6 Kelas Token Teknis (N = 300)
+### Cakupan 6 Kelas Token Teknis (N = 500)
 
 | Kelas Token | Jumlah Item |
 |---|---:|
-| Inline code (`` `...` ``) | 196 |
-| Identifikasi `snake_case` | 47 |
-| Identifikasi `camelCase` | 36 |
-| CLI `--flag` | 27 |
-| URL (`http://` / `https://`) | 17 |
-| Template `{placeholder}` | 7 |
+| Inline code (`` `...` ``) | 320 |
+| Identifikasi `snake_case` | 69 |
+| Identifikasi `camelCase` | 68 |
+| CLI `--flag` | 43 |
+| URL (`http://` / `https://`) | 31 |
+| Template `{placeholder}` | 23 |
 
 ### Cakupan 100 Segmen Perluasan Variasi Kondisi (`eval-201`–`eval-300`)
 
@@ -37,6 +39,18 @@ Seluruh teks sumber bahasa Inggris pada korpus utama (**N = 300**: 200 segmen da
 | `eval-226`–`eval-250` (25) | *Complex code, JSON/SQL/regex, errors, operators* (13) & *Placeholders/templates* (12) | `fenced_code` (3), `json_snippet` (2), `sql_query` (2), `regex` (2), `error_trace` (2), `operators` (2), `brace_placeholder` (2), `double_brace_template` (2), `env_var` (2), `printf_placeholder` (2), `shell_var` (2), `route_param` (2) | FastAPI Docs, PostgreSQL Docs, Jinja2 Docs, Docker Docs, GNU Bash Docs, Express Docs, MDN |
 | `eval-251`–`eval-275` (25) | *CLI multi-flag & pipelines* (10), *OS file paths & globs* (8), *URLs/semver/units* (7) | `cli-commands` (10), `file-paths` (8), `urls-semver-units` (7) | Docker Docs, Git Docs, Kubernetes Docs, PowerShell Docs, NGINX Docs, Prometheus Docs, SemVer Docs, curl Docs |
 | `eval-276`–`eval-300` (25) | *UI microcopy/shortcuts* (9), *Technical subtitles* (10), *AI/GPU & Chrome MV3* (6) | `ui_microcopy` (9), `technical_subtitles` (10), `ai_gpu_inference` (4), `chrome_mv3` (2) | VS Code Docs, Chrome DevTools/MV3 Docs, Ollama Docs, llama.cpp Docs, vLLM Docs, Hugging Face TGI Docs, PyTorch/CS50/React Tutorials |
+
+### Cakupan 200 Segmen Perluasan Ketangguhan & Adversarial (`eval-301`–`eval-500`)
+
+| Rentang ID | Fokus Tantangan | Sub-kategori & Jumlah | Contoh Sumber Resmi |
+|---|---|---|---|
+| `eval-301`–`eval-325` (25) | Jebakan parser batch `[n]` & *prompt injection* data | `batch_marker_trap` (10), `prompt_injection_data` (8), `delimiter_markdown_trap` (7) | Python Docs, Kubernetes Docs, OWASP LLM Top 10, OpenAI Guide, W3C XML, GitHub Docs |
+| `eval-326`–`eval-360` (35) | Kepadatan token tinggi, operator ketat, & kata kunci kode | `dense_multi_token` (15), `operator_spacing_strict` (10), `keyword_false_friends` (10) | Docker Docs, FastAPI Docs, Kubernetes Docs, MDN, Rust Docs, Go Docs, PostgreSQL Docs |
+| `eval-361`–`eval-390` (30) | Paragraf teknis panjang (60–77 kata, multi-kalimat) | `long_paragraph_docs` (15), `long_architecture_notes` (15) | Kubernetes, PostgreSQL, OpenTelemetry, React, Rust, vLLM, Terraform, OWASP, Cloudflare, PyTorch |
+| `eval-391`–`eval-415` (25) | Microcopy UI singkat, status HTTP, & angka/unit/SemVer | `short_ui_microcopy` (10), `http_status_errors` (8), `numeric_semver_units` (7) | VS Code Docs, Chrome DevTools Docs, MDN HTTP Status, Python Packaging, SemVer, AWS |
+| `eval-416`–`eval-450` (35) | Konfigurasi terstruktur, escape path, kueri SQL/GraphQL, regex/cron, & stack trace | `yaml_dockerfile_snippet` (10), `windows_unix_escapes` (8), `sql_graphql_query` (7), `regex_cron_expression` (5), `stack_trace_diagnostic` (5) | Dockerfile/Compose, TOML, PowerShell, SQLite/PostgreSQL, GraphQL, Python/Rust/Go Diagnostics |
+| `eval-451`–`eval-480` (30) | Domain keamanan/observabilitas/terdistribusi & subtitel bersambung | `security_oauth_crypto` (8), `observability_k8s_cloud` (8), `database_distributed` (7), `spoken_subtitle_continuation` (7) | OWASP Cheat Sheets, NIST Zero Trust, Istio, Martin Fowler Bliki, Google SRE, CS50, PyTorch |
+| `eval-481`–`eval-500` (20) | Klaster akronim sensitif huruf & stabilitas diakritik/UTF-8 | `acronym_brand_casing` (10), `cjk_diacritic_stability` (10) | gRPC, OpenID Connect, WebAssembly, Next.js, TGI, HTTP/3 RFC 9114, Unicode UAX #15, W3C i18n |
 
 ## Daftar URL Dokumentasi Resmi Sumber Pengambilan (`eval-1`–`eval-200`)
 
@@ -78,9 +92,21 @@ Seluruh teks sumber bahasa Inggris pada korpus utama (**N = 300**: 200 segmen da
 
 ## Korpus Uji Stres Glosarium (`dataset/eval/glossary_stress.jsonl`)
 
-Karena korpus dokumentasi umum 11 situs (`eval-1`–`eval-200`) memicu **`0/200`** aturan koreksi domain pada glosarium kompilasi (`server/app/data/glossary.json`), efektivitas 41 aturan glosarium diaudit secara terpisah menggunakan **`dataset/eval/glossary_stress.jsonl`** (**N = 41**, tepat satu segmen untuk setiap aturan `1..41`).
+Untuk mengaudit efektivitas seluruh **215** aturan glosarium v3.0 lintas 12 domain pada `server/app/data/glossary.json` secara terukur (1:1), digunakan korpus **`dataset/eval/glossary_stress.jsonl`** (**N = 215**, tepat satu segmen untuk setiap aturan `1..215`).
 
-- **Format berkas:** JSONL `source` / `target` dengan metadata `id` (`glossary-1` s.d. `glossary-41`), `rule_index`, `rule_note`, `target_term` (teks `replacement` persis dari `glossary.json`), dan `expected_glossary_target`.
-- **Mekanisme pengujian deterministik (`G-Off` vs `G-On`):** Kolom `target` berisi bentuk terjemahan bahasa Indonesia pra-koreksi yang memuat pola salah terjemah pada masing-masing aturan, sedangkan `expected_glossary_target` menyimpan bentuk terminologi kanonik pasca-koreksi (dan dijamin `target_term in expected_glossary_target` serta `target_term not in target`). Saat dievaluasi dengan `--offline`:
-  - **`G-Off` (`--no-glossary`):** `glossary_changed_count = 0/41`, akurasi istilah target `0/41 (0,00%)`, `mean_chrf = 80,15`, `mean_token_f1 = 85,29`, `mean_technical_preservation = 0,7439` (`token_regression_count = 11`).
-  - **`G-On` (default):** `glossary_changed_count = 41/41`, akurasi istilah target `41/41 (100,00%)`, `mean_chrf = 100,00`, `mean_token_f1 = 100,00`, `mean_technical_preservation = 1,0000` (`token_regression_count = 0`, `qa_pass_rate = 100,00%`).
+- **Format berkas:** JSONL `source` / `target` dengan metadata `id` (`glossary-1` s.d. `glossary-215`), `rule_index`, `rule_id`, `category`, `rule_note`, `target_term` (teks `replacement` persis dari `glossary.json`), dan `expected_glossary_target`.
+- **Mekanisme pengujian deterministik (`G-Off` vs `G-On`):** Kolom `target` berisi bentuk terjemahan bahasa Indonesia pra-koreksi yang memuat pola salah terjemah pada masing-masing aturan, sedangkan `expected_glossary_target` menyimpan bentuk terminologi kanonik pasca-koreksi (terjamin `target_term in expected_glossary_target` dan `target_term not in target`). Saat dievaluasi dengan `scripts/run_eval.py --offline`:
+  - **`G-Off` (`--no-glossary`):** `glossary_changed_count = 0/215`, akurasi istilah target `0/215 (0,00%)`, `mean_chrf = 80,28`, `mean_token_f1 = 82,90`, `mean_technical_preservation = 0,9953` (`token_regression_count = 1`, `qa_pass_rate = 100,00%`).
+  - **`G-On` (default):** `glossary_changed_count = 215/215`, akurasi istilah target `215/215 (100,00%)`, `mean_chrf = 100,00`, `mean_token_f1 = 100,00`, `mean_technical_preservation = 1,0000` (`token_regression_count = 0`, `qa_pass_rate = 100,00%`).
+
+## Korpus Penjaga Negatif Glosarium (`dataset/eval/glossary_negative_guards.jsonl`)
+
+Untuk memastikan peningkatan aturan glosarium v3.0 (215 aturan, termasuk 65 aturan ber-`context_any`/`source_any` dan 56 aturan ber-`context_none`) tidak menyebabkan *false positive* atau merusak teks yang sudah benar, disediakan korpus **`dataset/eval/glossary_negative_guards.jsonl`** (**N = 200**, `neg-1` s.d. `neg-200`).
+
+- **Komposisi kategori (200 item):**
+  - `everyday_ambiguous` (**67**): istilah sehari-hari non-TI (diplomasi, medis, pertanian, kuliner, arsitektur, transportasi, keuangan, sastra) yang tidak boleh terubah.
+  - `context_none_veto` (**50**): kasus adversarial yang sengaja menggabungkan kata pemicu `context_any`/`source_any` dengan kata veto `context_none` (terverifikasi 50/50 memicu veto `context_none`).
+  - `valid_indonesian_tech` (**27**): frasa teknis bahasa Indonesia baku yang sudah tepat dan tidak boleh mengalami *over-correction*.
+  - `protected_span_*` (**41**): pemicu glosarium di dalam span terproteksi (`protected_span_inline_code`: 7, `protected_span_fenced_code`: 7, `protected_span_url`: 7, `protected_span_placeholder`: 6, `protected_span_html_tag`: 6, `protected_span_cli_flag`: 5, `protected_span_mixed`: 3).
+  - `protected_span_idempotency` (**15**): istilah kanonik pasca-koreksi (mis. `Retrieval-Augmented Generation (RAG)`, `Hot Module Replacement (HMR)`, `Cross-Site Scripting (XSS)`) yang harus tetap idempoten.
+- **Verifikasi nol positif palsu (`pytest`):** Seluruh **200/200** item terverifikasi tidak berubah (`0` modifikasi) baik saat `GlossaryService.apply(target)` dipanggil tanpa `source_text` maupun dengan `source_text`.

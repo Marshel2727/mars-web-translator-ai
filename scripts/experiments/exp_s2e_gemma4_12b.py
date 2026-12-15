@@ -2,7 +2,7 @@
 """Experiment S2-E: Model comparison using gemma4:12b-it-qat (12B QAT, partial GPU offload).
 
 Scientific protocol:
-  - Dataset  : dataset/eval/eval.jsonl (N=300)
+  - Dataset  : dataset/eval/eval.jsonl (N=500)
   - Model    : gemma4:12b-it-qat (70% GPU / 30% CPU RAM on RTX 4060 8 GB)
   - Mode     : --qa-mode mask
   - Decoding : --temperature 0.0 --top-p 1.0

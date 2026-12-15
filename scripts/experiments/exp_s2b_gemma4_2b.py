@@ -2,7 +2,7 @@
 """Experiment S2-B: Model comparison using gemma4:e2b-it-qat (2B QAT).
 
 Scientific protocol:
-  - Dataset  : dataset/eval/eval.jsonl (N=300)
+  - Dataset  : dataset/eval/eval.jsonl (N=500)
   - Model    : gemma4:e2b-it-qat (Ollama base model, prompts.py, think=False)
   - Mode     : --qa-mode mask
   - Decoding : --temperature 0.0 --top-p 1.0

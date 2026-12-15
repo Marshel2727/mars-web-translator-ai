@@ -241,6 +241,8 @@ class GlossaryService:
         for rule in cls._compiled_corrections or ():
             if rule.modes is not None and mode is not None and mode not in rule.modes:
                 continue
+            if not rule.pattern.search(masked):
+                continue
             if rule.context_none is not None and rule.context_none.search(text):
                 continue
             if rule.context_any is not None or rule.source_any is not None:

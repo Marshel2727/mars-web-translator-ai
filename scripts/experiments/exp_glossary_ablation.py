@@ -2,7 +2,7 @@
 """Experiment Glossary Ablation: Live G-Off vs G-On on glossary_stress.jsonl (2 steps).
 
 Scientific protocol:
-  - Dataset  : dataset/eval/glossary_stress.jsonl (41 items, 1 per v3.0 glossary rule)
+  - Dataset  : dataset/eval/glossary_stress.jsonl (215 items, 1 per v3.0 glossary rule)
   - Model    : mars-translator-gemma4:latest
   - Step 1   : --qa-mode mask --no-glossary (G-Off) -> Artikel/eval_results/glossary_live_off.json
   - Step 2   : --qa-mode mask (G-On default)        -> Artikel/eval_results/glossary_live_on.json
@@ -22,7 +22,7 @@ from _common import run_experiment_cli  # noqa: E402
 
 EXPERIMENT_SPEC: dict[str, Any] = {
     "code": "Glossary-Ablation",
-    "title": "Tabel 5 Blok B: Ablasi Glosarium Live (G-Off vs G-On, 41 Aturan)",
+    "title": "Tabel 5 Blok B: Ablasi Glosarium Live (G-Off vs G-On, 215 Aturan)",
     "description": (
         "Membandingkan penerjemahan live pada dataset/eval/glossary_stress.jsonl dengan "
         "glosarium dimatikan (--no-glossary) dan diaktifkan penuh (T=0.0, top_p=1.0, warmup=1, n=1)."
@@ -62,7 +62,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
             "outputs": ["Artikel/eval_results/glossary_live_off.json"],
         },
         {
-            "name": "Tahap 2: G-On Live (41 aturan glosarium aktif)",
+            "name": "Tahap 2: G-On Live (215 aturan glosarium aktif)",
             "runner": "venv",
             "script": "scripts/run_eval.py",
             "args": [

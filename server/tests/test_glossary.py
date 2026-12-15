@@ -358,15 +358,24 @@ class TestGlossaryCaseModes:
 class TestGlossaryNegativeGuards:
     def test_negative_guards_dataset_unchanged(self):
         rows = _load_jsonl(NEGATIVE_GUARDS_PATH)
-        assert len(rows) >= 50
+        assert len(rows) >= 200
+        seen_ids: set[str] = set()
+        seen_targets: set[str] = set()
         for row in rows:
-            assert GlossaryService.apply(row["target"]) == row["target"], (
-                f"Negative guard failed without source_text on {row['id']}"
+            row_id = row["id"]
+            target = row["target"]
+            assert row_id not in seen_ids, f"Duplicate negative guard id: {row_id!r}"
+            norm_target = target.strip().casefold()
+            assert norm_target not in seen_targets, f"Duplicate negative guard target on {row_id!r}"
+            seen_ids.add(row_id)
+            seen_targets.add(norm_target)
+            assert GlossaryService.apply(target) == target, (
+                f"Negative guard failed without source_text on {row_id}"
             )
             assert (
-                GlossaryService.apply(row["target"], source_text=row["source"])
-                == row["target"]
-            ), f"Negative guard failed with source_text on {row['id']}"
+                GlossaryService.apply(target, source_text=row["source"])
+                == target
+            ), f"Negative guard failed with source_text on {row_id}"
 
 
 class TestGlossaryObservabilityAndLatency:
