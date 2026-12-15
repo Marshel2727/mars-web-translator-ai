@@ -2,7 +2,7 @@
 """Experiment S2-C: Model comparison using qwen3.5:4b (4B).
 
 Scientific protocol:
-  - Dataset  : dataset/eval/eval.jsonl (N=300)
+  - Dataset  : dataset/eval/eval.jsonl (N=500)
   - Model    : qwen3.5:4b (Ollama base model, prompts.py, think=False)
   - Mode     : --qa-mode mask
   - Decoding : --temperature 0.0 --top-p 1.0
