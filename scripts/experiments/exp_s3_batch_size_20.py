@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Experiment S3 BS-20: Batch size ablation with batch_size=20 (15 Ollama calls/run).
+"""Experiment S3 BS-20: Batch size ablation with batch_size=20 (25 Ollama calls/run).
 
 Scientific protocol:
-  - Dataset  : dataset/eval/eval.jsonl (N=300)
+  - Dataset  : dataset/eval/eval.jsonl (N=500)
   - Model    : mars-translator-gemma4:latest
   - Mode     : --qa-mode mask --batch-size 20
   - Decoding : --temperature 0.0 --top-p 1.0
@@ -23,7 +23,7 @@ from _common import run_experiment_cli  # noqa: E402
 
 EXPERIMENT_SPEC: dict[str, Any] = {
     "code": "S3-BS20",
-    "title": "Skenario 3: Ablasi Ukuran Batch BS-20 (Maksimum Batch, 15 Batch)",
+    "title": "Skenario 3: Ablasi Ukuran Batch BS-20 (Maksimum Batch, 25 Batch)",
     "description": "Evaluasi throughput, latensi, dan fallback rate pada batch_size=20 (T=0.0, top_p=1.0, warmup=1, n=3).",
     "runner": "venv",
     "script": "scripts/run_eval.py",

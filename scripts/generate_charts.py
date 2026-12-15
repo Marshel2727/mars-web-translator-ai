@@ -132,14 +132,17 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
         )
 
     s3_specs = [
-        ("BS-1", "300 batch", "s3_bs1.json", False),
-        ("BS-5", "60 batch", "s3_bs5.json", False),
-        ("BS-10", "30 batch (Optimal)", "s1_mask_t0.json", True),
-        ("BS-20", "15 batch", "s3_bs20.json", False),
+        ("BS-1", 1, "s3_bs1.json", False),
+        ("BS-5", 5, "s3_bs5.json", False),
+        ("BS-10", 10, "s1_mask_t0.json", True),
+        ("BS-20", 20, "s3_bs20.json", False),
     ]
     s3_rows: list[dict[str, Any]] = []
-    for bs_label, sub_lbl, fn, is_opt in s3_specs:
+    for bs_label, bs_num, fn, is_opt in s3_specs:
         rpt = load_json(fn)
+        n_items = int(rpt.get("total_items", 300))
+        n_batches = math.ceil(n_items / bs_num)
+        sub_lbl = f"{n_batches} batch (Optimal)" if is_opt else f"{n_batches} batch"
         t_m, t_sd = rep_stat(rpt, "total_elapsed_s")
         chrf_m, _ = rep_stat(rpt, "mean_chrf")
         s3_rows.append(
@@ -148,6 +151,7 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
                 "sub": sub_lbl,
                 "file": fn,
                 "is_opt": is_opt,
+                "n_items": n_items,
                 "time_mean": t_m,
                 "time_sd": t_sd,
                 "chrf": chrf_m,
@@ -160,13 +164,18 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
     for row in s3_rows:
         row["speedup"] = bs1_ref / round(row["time_mean"], 2)
 
+    s1_mask_rpt = load_json("s1_mask_t0.json")
+    s2_n_items = int(s1_mask_rpt.get("total_items", 300))
+    s2_tech_items = int(s1_mask_rpt.get("technical_token_items", 208))
+    s3_n_items = int(s3_rows[0].get("n_items", s2_n_items))
+
     W, H = 1600, 680
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">',
         f'<rect x="0" y="0" width="{W}" height="{H}" fill="#FFFFFF"/>',
         # Global title & subtitle
         f'<text x="800" y="34" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="21" font-weight="700" fill="#0F172A">Evaluasi Komparatif Model Lokal (Skenario 2) dan Variasi Ukuran Batch (Skenario 3)</text>',
-        f'<text x="800" y="57" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="13.5" fill="#475569">Korpus uji N = 300 segmen (208 bertoken teknis), greedy decoding (T = 0,0, top_p = 1,0), 1 warm-up batch, rata-rata ± SD (n = 3) pada RTX 4060 8 GB</text>',
+        f'<text x="800" y="57" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="13.5" fill="#475569">Korpus uji N = {s2_n_items} segmen ({s2_tech_items} bertoken teknis), greedy decoding (T = 0,0, top_p = 1,0), 1 warm-up batch, rata-rata ± SD (n = 3) pada RTX 4060 8 GB</text>',
         # Outer panel cards
         '<rect x="24" y="76" width="762" height="584" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>',
         '<rect x="814" y="76" width="762" height="584" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>',
@@ -325,7 +334,7 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
 
     out.append(f'<text x="840" y="{(by0+by1)/2:.1f}" text-anchor="middle" transform="rotate(-90 840 {(by0+by1)/2:.1f})" font-family="{FONT_FAMILY}" font-size="13" font-weight="600" fill="#1E293B">Total Waktu Eksekusi, rata-rata ± SD (s)</text>')
     out.append(f'<text x="1552" y="{(by0+by1)/2:.1f}" text-anchor="middle" transform="rotate(90 1552 {(by0+by1)/2:.1f})" font-family="{FONT_FAMILY}" font-size="13" font-weight="600" fill="#DC2626">Persentase Batch Fallback (%)</text>')
-    out.append(f'<text x="{(bx0+bx1)/2:.1f}" y="{by1+52}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="13" font-weight="600" fill="#1E293B">Konfigurasi Ukuran Batch (N = 300 segmen, mars-translator-gemma4:latest)</text>')
+    out.append(f'<text x="{(bx0+bx1)/2:.1f}" y="{by1+52}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="13" font-weight="600" fill="#1E293B">Konfigurasi Ukuran Batch (N = {s3_n_items} segmen, mars-translator-gemma4:latest)</text>')
 
     slot_w = (bx1 - bx0) / len(s3_rows)
     bar_w = 78.0
@@ -430,8 +439,9 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
     e7_ms = float(tests_by_code["E2E-7"]["latency_ms"])
     e8_ms = float(tests_by_code["E2E-8"]["latency_ms"])
 
-    s4_cold_m, s4_cold_sd = rep_stat(s4_cold_rpt, "total_elapsed_s")
-    s4_warm_m, s4_warm_sd = rep_stat(s4_warm_rpt, "total_elapsed_s")
+    s4_n_items = int(s4_warm_rpt.get("total_items", 300))
+    s4_cold_m, _ = rep_stat(s4_cold_rpt, "total_elapsed_s")
+    s4_warm_m, _ = rep_stat(s4_warm_rpt, "total_elapsed_s")
     s4_warm_segs, _ = rep_stat(s4_warm_rpt, "segments_per_sec")
     s4_speedup = round(s4_cold_m, 2) / round(s4_warm_m, 2)
 
@@ -517,7 +527,7 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
 
     # ---------------- PANEL (b): Cache Log Scale (S4 + Subtitel) ----------------
     out.append(
-        f'<text x="836" y="106" font-family="{FONT_FAMILY}" font-size="16.5" font-weight="700" fill="#1E3A5F">(b) Efisiensi Cache SQLite WAL V2: S4 (N = 300) &amp; Subtitel WebVTT</text>'
+        f'<text x="836" y="106" font-family="{FONT_FAMILY}" font-size="16.5" font-weight="700" fill="#1E3A5F">(b) Efisiensi Cache SQLite WAL V2: S4 (N = {s4_n_items}) &amp; Subtitel WebVTT</text>'
     )
     out.extend(
         [
@@ -555,7 +565,7 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
     groups = [
         (
             "Korpus Utama (S4)",
-            f"N = 300 segmen ({fmt_id(s4_warm_segs, 0)} seg/s warm)",
+            f"N = {s4_n_items} segmen ({fmt_id(s4_warm_segs, 0)} seg/s warm)",
             s4_cold_m,
             f"{fmt_id(s4_cold_m, 2)} s",
             s4_warm_m,
@@ -594,7 +604,6 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
         # Speedup callout pill above Warm bar
         pill_w, pill_h = 148, 28
         px_b = x_warm + bw / 2 - pill_w / 2
-        py_b = min(yc, yw - 58) if gi == 0 else yw - 64
         if gi == 0:
             py_b = sy_log(4.5)
         else:
