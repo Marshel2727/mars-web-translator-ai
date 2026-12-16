@@ -73,6 +73,26 @@ class TestWebVTTAndTokenResolution:
         assert load_api_token("cli-token-override") == "cli-token-override"
         assert load_api_token(None) == "env-token-12345678901234567890123456789012"
 
+    def test_webvtt_preserves_notebook_cue_id_and_collapses_blank_lines(self):
+        vtt = (
+            "WEBVTT\n\n"
+            "NOTE This is a comment block\n\n"
+            "NOTEBOOK\n"
+            "100:00:01.000 --> 100:00:04.000\n"
+            "Run `pytest` now.\n"
+        )
+        cues = parse_webvtt(vtt)
+        assert len(cues) == 1
+        assert cues[0]["cue_id"] == "NOTEBOOK"
+        assert cues[0]["start"] == "100:00:01.000"
+
+        rendered = render_webvtt(cues, ["Baris 1\n\nBaris 2 `pytest`."])
+        metrics = compute_subtitle_metrics(
+            cues, rendered, ["Baris 1\n\nBaris 2 `pytest`."], elapsed_s=1.0
+        )
+        assert metrics["parser_status"] == "PASS"
+        assert metrics["timestamp_integrity_pct"] == 100.0
+
 
 class TestExcelLiveE2EIntegration:
     def test_compare_qa_defects_populates_uji_langsung_sheet_when_jsons_present(self, tmp_path):
@@ -310,3 +330,54 @@ class TestExcelLiveE2EIntegration:
         assert latest_log["cancelled_or_non200_calls"] == 1
         assert latest_log["hours_included"] == [other_hh]
         assert sum(b["count"] for b in deep["latency_buckets_latest"]) == 2
+
+    def test_build_live_db_audit_handles_special_path_and_microseconds_and_item_tag_leak(
+        self, tmp_path
+    ):
+        special_dir = tmp_path / "dir #1 with spaces"
+        special_dir.mkdir(parents=True, exist_ok=True)
+        db_path = special_dir / "cache#v2.db"
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "CREATE TABLE translation_cache ("
+                "id INTEGER PRIMARY KEY, mode TEXT, translation_profile TEXT, "
+                "original_text TEXT, translated_text TEXT, created_at TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO translation_cache (id, mode, translation_profile, original_text, translated_text, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    1,
+                    "translate",
+                    "prof1",
+                    "Keep literal &amp; symbol intact.",
+                    "Pertahankan simbol &amp; secara utuh.</item>",
+                    "2026-12-14T07:00:10Z",
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        s1_local_hh = (
+            datetime.strptime("2026-12-14 07:00:10", "%Y-%m-%d %H:%M:%S")
+            .replace(tzinfo=timezone.utc)
+            .astimezone()
+            .hour
+        )
+        log_path = special_dir / "server.log"
+        log_path.write_text(
+            f'[GIN] 2026/12/14 - {s1_local_hh:02d}:05:01 | 200 |   500µs | 127.0.0.1 | POST "/api/generate"\n',
+            encoding="utf-8",
+        )
+
+        audit = build_live_db_audit(
+            db_path=db_path,
+            log_path=log_path,
+            existing_audit_path=None,
+        )
+        assert audit["total_cached_nodes"] == 1
+        assert audit["defect_audit"]["xml_leaks"] == 1
+        assert audit["server_log_inference"]["http_200_calls"] == 1
+        assert audit["server_log_inference"]["p50_ms"] == 0.5

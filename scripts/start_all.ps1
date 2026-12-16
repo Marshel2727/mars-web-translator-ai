@@ -10,8 +10,12 @@ $OllamaModel = "mars-translator-gemma4:latest"
 $StartedOllama = $false
 $OllamaProcess = $null
 $ModelLoaded = $false
+$PushedLocation = $false
 
 function ConvertTo-CanonicalModelName([string]$Name) {
+    if ([string]::IsNullOrWhiteSpace($Name)) {
+        return ""
+    }
     $trimmed = $Name.Trim()
     $leaf = ($trimmed -split '/')[-1]
     if ($leaf -notmatch ':') {
@@ -20,13 +24,55 @@ function ConvertTo-CanonicalModelName([string]$Name) {
     return $trimmed
 }
 
+function Strip-DotEnvQuotes([string]$Value) {
+    $v = $Value.Trim()
+    if ($v.Length -ge 2) {
+        if (($v.StartsWith('"') -and $v.EndsWith('"')) -or ($v.StartsWith("'") -and $v.EndsWith("'"))) {
+            return $v.Substring(1, $v.Length - 2)
+        }
+    }
+    return $v
+}
+
+function Resolve-OllamaBaseUrl([string]$RawUrl) {
+    if ([string]::IsNullOrWhiteSpace($RawUrl)) {
+        return "http://127.0.0.1:11434"
+    }
+    $normalized = $RawUrl.Trim().TrimEnd('/')
+    try {
+        $uri = [System.Uri]$normalized
+        if ($uri.Scheme.Equals("http", [System.StringComparison]::OrdinalIgnoreCase) -and
+            $uri.Host.Equals("localhost", [System.StringComparison]::OrdinalIgnoreCase)) {
+            $builder = New-Object System.UriBuilder($uri)
+            $builder.Host = "127.0.0.1"
+            return $builder.Uri.AbsoluteUri.TrimEnd('/')
+        }
+    } catch {
+        # Keep raw URL if not parseable as absolute URI
+    }
+    return $normalized
+}
+
 if (Test-Path $EnvFile) {
-    Get-Content $EnvFile | ForEach-Object {
-        if ($_ -match "^\s*OLLAMA_MODEL\s*=\s*(.+?)\s*$") {
-            $OllamaModel = $Matches[1].Trim().Trim('"').Trim("'")
+    Get-Content $EnvFile -Encoding UTF8 | ForEach-Object {
+        $line = ($_ -replace "^\uFEFF", "").Trim()
+        if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith("#")) {
+            return
+        }
+        if ($line -match "^OLLAMA_MODEL\s*=\s*(.+?)\s*$") {
+            $candidateModel = Strip-DotEnvQuotes $Matches[1]
+            if (-not [string]::IsNullOrWhiteSpace($candidateModel)) {
+                $OllamaModel = $candidateModel
+            }
+        } elseif ($line -match "^OLLAMA_BASE_URL\s*=\s*(.+?)\s*$") {
+            $candidateUrl = Strip-DotEnvQuotes $Matches[1]
+            if (-not [string]::IsNullOrWhiteSpace($candidateUrl)) {
+                $OllamaBaseUrl = Resolve-OllamaBaseUrl $candidateUrl
+            }
         }
     }
 }
+$OllamaBaseUrl = Resolve-OllamaBaseUrl $OllamaBaseUrl
 
 if (Test-Path $ActiveModelFile) {
     try {
@@ -54,6 +100,9 @@ function Wait-OllamaReady {
         if (Test-OllamaReady) {
             return
         }
+        if ($StartedOllama -and $null -ne $OllamaProcess -and $OllamaProcess.HasExited) {
+            throw "Proses Ollama berhenti lebih awal (exit code $($OllamaProcess.ExitCode))."
+        }
         Start-Sleep -Seconds 1
     }
     throw "Ollama tidak siap setelah 30 detik. Jalankan 'ollama serve' dan periksa log Ollama."
@@ -61,7 +110,15 @@ function Wait-OllamaReady {
 
 function Assert-ModelInstalled {
     $tags = Invoke-RestMethod -Uri "$OllamaBaseUrl/api/tags" -TimeoutSec 5
-    $installed = @($tags.models | ForEach-Object { ConvertTo-CanonicalModelName $_.name })
+    $installed = @($tags.models | ForEach-Object {
+        $entryName = $_.name
+        if ([string]::IsNullOrWhiteSpace($entryName)) {
+            $entryName = $_.model
+        }
+        if (-not [string]::IsNullOrWhiteSpace($entryName)) {
+            ConvertTo-CanonicalModelName $entryName
+        }
+    })
     if ($OllamaModel -notin $installed) {
         throw "Model '$OllamaModel' tidak terpasang. Jalankan .\scripts\create_model.ps1 terlebih dahulu."
     }
@@ -129,7 +186,7 @@ function Stop-OllamaModel {
         return
     }
     try {
-        $body = @{ model = $OllamaModel; keep_alive = 0 } | ConvertTo-Json -Compress
+        $body = @{ model = $OllamaModel; prompt = ""; stream = $false; keep_alive = 0 } | ConvertTo-Json -Compress
         Invoke-RestMethod -Uri "$OllamaBaseUrl/api/generate" -Method Post -Body $body `
             -ContentType "application/json" -TimeoutSec 15 | Out-Null
         Write-Host "Unloaded Ollama model: $OllamaModel"
@@ -171,9 +228,13 @@ try {
 
     Write-Host "Starting backend..."
     Write-Host "Press CTRL+C to stop backend$(if ($StartedOllama) { ' and Ollama.' } else { '.' })"
-    Set-Location $ServerDir
+    Push-Location $ServerDir
+    $PushedLocation = $true
     & $Python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 } finally {
+    if ($PushedLocation) {
+        Pop-Location
+    }
     Write-Host ""
     Write-Host "Releasing Ollama GPU memory..."
     Stop-OllamaModel

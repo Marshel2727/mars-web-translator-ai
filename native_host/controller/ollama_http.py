@@ -165,7 +165,7 @@ def unload_ollama_model(
     http_fn(
         f"{ollama_base_url.rstrip('/')}/api/generate",
         method="POST",
-        payload={"model": model, "keep_alive": 0},
+        payload={"model": model, "prompt": "", "stream": False, "keep_alive": 0},
         timeout=timeout,
     )
 
@@ -187,10 +187,14 @@ def verify_model_uses_gpu(
     except Exception as exc:
         raise ControllerError(f"Gagal membaca status GPU dari /api/ps: {exc}") from exc
 
+    canonical_target = canonicalize_model_name(model)
     match: dict[str, Any] | None = None
     for entry in running:
         running_name = entry.get("name") or entry.get("model") or ""
-        if isinstance(running_name, str) and canonicalize_model_name(running_name) == model:
+        if (
+            isinstance(running_name, str)
+            and canonicalize_model_name(running_name) == canonical_target
+        ):
             match = entry
             break
 

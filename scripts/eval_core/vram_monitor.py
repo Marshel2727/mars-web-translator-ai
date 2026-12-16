@@ -9,6 +9,14 @@ import threading
 
 def query_nvidia_smi_vram() -> dict[str, float] | None:
     """Query total, used, and free GPU VRAM (MiB) via nvidia-smi."""
+    run_kwargs: dict[str, object] = {
+        "capture_output": True,
+        "text": True,
+        "check": False,
+        "timeout": 3.0,
+    }
+    if sys.platform == "win32":
+        run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         proc = subprocess.run(
             [
@@ -16,10 +24,7 @@ def query_nvidia_smi_vram() -> dict[str, float] | None:
                 "--query-gpu=memory.total,memory.used,memory.free",
                 "--format=csv,noheader,nounits",
             ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=3.0,
+            **run_kwargs,
         )
     except Exception:
         return None
@@ -68,12 +73,16 @@ def query_ollama_process_vram_mb() -> float | None:
             text=True,
             check=False,
             timeout=5.0,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except Exception:
         return None
     if proc.returncode != 0 or not proc.stdout:
         return None
-    last_line = proc.stdout.strip().splitlines()[-1].strip().replace(",", ".")
+    non_empty_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if not non_empty_lines:
+        return None
+    last_line = non_empty_lines[-1].replace(",", ".")
     try:
         val = float(last_line)
     except ValueError:

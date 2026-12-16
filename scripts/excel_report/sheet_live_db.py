@@ -40,6 +40,8 @@ def build_live_db_analysis_sheet(ctx: Any) -> None:
     lat_buckets = deep.get("latency_buckets_latest") or []
     token_samples = deep.get("tech_token_samples") or []
     total_db_nodes = sum(int(s.get("nodes", 0)) for s in db_sessions)
+    s1_nodes = int(live_db_audit.get("total_cached_nodes", 0)) if isinstance(live_db_audit, dict) else 0
+    s1_nodes_fmt = f"{s1_nodes:,}".replace(",", ".")
 
     _style_sheet_banner(
         ws_db,
@@ -47,7 +49,7 @@ def build_live_db_analysis_sheet(ctx: Any) -> None:
         "Analisis Mendalam Database Live (translation_cache.db) & Log Inferensi Ollama",
         (
             f"Partisi lintas sesi dinamis (gap >= 600s, total {total_db_nodes:,} simpul pada {len(db_sessions)} sesi), "
-            "distribusi panjang segmen, partisi kronologis 6 situs Sesi 1 (1.699 simpul), audit latensi server.log, dan sampel token teknis."
+            f"distribusi panjang segmen, partisi kronologis situs Sesi 1 ({s1_nodes_fmt} simpul), audit latensi server.log, dan sampel token teknis."
         ),
         sum(db_widths),
         th,
@@ -253,7 +255,7 @@ def build_live_db_analysis_sheet(ctx: Any) -> None:
     r_c_anchor = r_db
     r_db = _style_db_section(
         r_db,
-        "TABEL C — Estimasi Partisi Kronologis per Situs Dokumentasi (Sesi 1, 1.699 Simpul)",
+        f"TABEL C — Estimasi Partisi Kronologis per Situs Dokumentasi (Sesi 1, {s1_nodes_fmt} Simpul)",
         end_col=8,
     )
     r_c_hdr = r_db
@@ -338,7 +340,7 @@ def build_live_db_analysis_sheet(ctx: Any) -> None:
 
     tc_note = (
         "Catatan: Partisi per situs pada Tabel C merupakan estimasi kronologis berdasarkan jendela "
-        "kemunculan penanda situs pada urutan penelusuran nyata Sesi 1 (jumlah tepat 1.699 simpul tanpa hitung ganda)."
+        f"kemunculan penanda situs pada urutan penelusuran nyata Sesi 1 (jumlah tepat {s1_nodes_fmt} simpul tanpa hitung ganda)."
     )
     ws_db.cell(row=r_db, column=1, value=tc_note).font = th.subtitle_font
     ws_db.cell(row=r_db, column=1).alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
@@ -385,14 +387,17 @@ def build_live_db_analysis_sheet(ctx: Any) -> None:
         (latest_sess_lbl, sl_latest),
     ]
     for idx_sl, (sl_name, sl_obj) in enumerate(sl_rows):
+        p50_raw = sl_obj.get("p50_ms")
+        p95_raw = sl_obj.get("p95_ms")
+        mean_raw = sl_obj.get("mean_ms")
         row_vals = [
             sl_name,
-            int(sl_obj.get("total_calls", 0)),
-            int(sl_obj.get("http_200_calls", 0)),
+            int(sl_obj.get("total_calls") or 0),
+            int(sl_obj.get("http_200_calls") or 0),
             f"=IF(B{r_db}>0,C{r_db}/B{r_db},0)",
-            float(sl_obj.get("p50_ms", 0.0)),
-            float(sl_obj.get("p95_ms", 0.0)),
-            float(sl_obj.get("mean_ms", 0.0)),
+            float(p50_raw) if p50_raw is not None else 0.0,
+            float(p95_raw) if p95_raw is not None else 0.0,
+            float(mean_raw) if mean_raw is not None else 0.0,
         ]
         row_fill = th.alt_fill if (idx_sl % 2 == 1) else th.white_fill
         for c_idx, val in enumerate(row_vals, start=1):

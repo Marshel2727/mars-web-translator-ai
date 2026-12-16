@@ -28,6 +28,7 @@
     codeSnapshots: [],
     proseSnapshots: [],
     observer: null,
+    lastResult: null,
   };
 
   function isInViewport(el) {
@@ -47,6 +48,7 @@
     state.firstPaintMs = null;
 
     state.codeSnapshots = Array.from(document.querySelectorAll(CODE_SELECTOR)).map((el, idx) => ({
+      el,
       idx,
       tag: el.tagName,
       text: el.textContent ?? '',
@@ -96,7 +98,7 @@
     const corruptedDetails = [];
 
     for (const snap of state.codeSnapshots) {
-      const current = currentCodes[snap.idx];
+      const current = snap.el && snap.el.isConnected ? snap.el : currentCodes[snap.idx];
       if (!current) continue;
       if ((current.textContent ?? '') === snap.text) {
         protectedCount += 1;
@@ -126,7 +128,9 @@
     const ttftColdS =
       state.firstPaintMs !== null
         ? Number(state.firstPaintMs.toFixed(2))
-        : Number(((performance.now() - state.startTimeMs) / 1000).toFixed(2));
+        : translatedCount > 0 && state.startTimeMs > 0
+          ? Number(((performance.now() - state.startTimeMs) / 1000).toFixed(2))
+          : null;
 
     const result = {
       code: state.code,
@@ -139,6 +143,7 @@
       ui_spa_integrity: uiSpaIntegrity,
       status: corruptionPct === 0 && translatedCount > 0 && uiSpaIntegrity === 'PASS' ? 'PASS' : 'CHECK',
     };
+    state.lastResult = result;
 
     console.log('[MarsProbe] Hasil:', result);
     if (corruptedDetails.length > 0) {
@@ -148,6 +153,22 @@
     return result;
   }
 
-  window.__marsProbe = { startCold, finishCold };
+  function markWarmDone(warmReloadMs) {
+    const ms = Number(warmReloadMs);
+    if (!Number.isFinite(ms) || ms < 0) {
+      throw new Error('warmReloadMs harus berupa angka >= 0.');
+    }
+    const rounded = Number(ms.toFixed(1));
+    if (state.lastResult) {
+      state.lastResult.warm_reload_ms = rounded;
+      console.log('[MarsProbe] JSON diperbarui (warm_reload_ms):\n' + JSON.stringify(state.lastResult, null, 2));
+      return state.lastResult;
+    }
+    const summary = { code: state.code, target: location.href, warm_reload_ms: rounded };
+    console.log('[MarsProbe] Warm reload dicatat:', summary);
+    return summary;
+  }
+
+  window.__marsProbe = { startCold, finishCold, markWarmDone };
   console.info('[MarsProbe] Siap. Jalankan __marsProbe.startCold("WEB-1") sebelum menerjemahkan.');
 })();

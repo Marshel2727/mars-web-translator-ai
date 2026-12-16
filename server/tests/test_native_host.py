@@ -146,6 +146,29 @@ class TestNativeFraming:
         with pytest.raises(EOFError):
             native_host.read_message(truncated)
 
+    def test_serve_streams_stops_immediately_on_oversized_frame(self, tmp_path):
+        paths = _make_test_paths(tmp_path)
+        raw_in = (
+            struct.pack("<I", native_host.MAX_MESSAGE_BYTES + 10)
+            + b"trailing-garbage-bytes"
+            + _frame_message({"action": "status"})
+        )
+        stdin_buf = io.BytesIO(raw_in)
+        stdout_buf = io.BytesIO()
+
+        exit_code = native_host.serve_streams(
+            stdin_buf,
+            stdout_buf,
+            logger=_make_null_logger(),
+            paths=paths,
+        )
+        assert exit_code == 1
+        responses = _decode_all_frames(stdout_buf.getvalue())
+        assert len(responses) == 1
+        assert responses[0]["ok"] is False
+        assert responses[0]["status"] == "error"
+        assert "exceeds limit" in responses[0]["message"]
+
 
 class TestEnvAndModelResolution:
     def test_read_env_and_active_model_canonicalization(self, tmp_path):
@@ -175,6 +198,53 @@ class TestEnvAndModelResolution:
             server_controller.resolve_active_model(env, paths.active_model_file)
             == "mars-translator-gemma4:q8_0"
         )
+
+    def test_read_env_and_active_model_handle_utf8_bom(self, tmp_path):
+        paths = _make_test_paths(tmp_path)
+        paths.env_file.write_bytes(
+            "\ufeffMARS_API_TOKEN=bom-secret-token\nOLLAMA_MODEL=gemma4\n".encode("utf-8")
+        )
+        env = server_controller.read_env_vars(paths.env_file)
+        assert env["MARS_API_TOKEN"] == "bom-secret-token"
+        assert env["OLLAMA_MODEL"] == "gemma4"
+
+        paths.active_model_file.write_bytes(
+            ("\ufeff" + json.dumps({"model": "qwen3:8b"})).encode("utf-8")
+        )
+        assert server_controller.resolve_active_model(env, paths.active_model_file) == "qwen3:8b"
+
+    def test_resolve_ollama_base_url_respects_hostname_boundaries(self):
+        assert (
+            server_controller.resolve_ollama_base_url({"OLLAMA_BASE_URL": "http://localhost:11434/"})
+            == "http://127.0.0.1:11434"
+        )
+        assert (
+            server_controller.resolve_ollama_base_url({"OLLAMA_BASE_URL": "http://LOCALHOST:11434"})
+            == "http://127.0.0.1:11434"
+        )
+        assert (
+            server_controller.resolve_ollama_base_url(
+                {"OLLAMA_BASE_URL": "http://localhost.localdomain:11434/"}
+            )
+            == "http://localhost.localdomain:11434"
+        )
+
+    def test_verify_model_uses_gpu_canonicalizes_target_and_kill_rejects_bool(self, monkeypatch):
+        monkeypatch.setattr(
+            server_controller,
+            "get_ollama_running_models",
+            lambda _u, timeout=10.0: [
+                {"name": "mars-translator-gemma4:latest", "size_vram": 4_000_000_000}
+            ],
+        )
+        # Should succeed even if caller passes model name without :latest suffix
+        server_controller.verify_model_uses_gpu("http://127.0.0.1:11434", "mars-translator-gemma4")
+
+        run_mock = MagicMock()
+        monkeypatch.setattr(server_controller, "_run_hidden_command", run_mock)
+        assert server_controller.kill_pid_tree(True) is False
+        assert server_controller.kill_pid_tree(False) is False
+        run_mock.assert_not_called()
 
 
 class TestStartAndWorker:
@@ -453,10 +523,12 @@ class TestStatusRecoveryAndStop:
         )
 
         observed_phases = []
+        observed_worker_pids = []
         original_write_state = server_controller.write_state
 
         def spy_write_state(p, st):
             observed_phases.append((st.get("status"), st.get("phase")))
+            observed_worker_pids.append((st.get("status"), st.get("worker_pid")))
             return original_write_state(p, st)
 
         monkeypatch.setattr(server_controller, "write_state", spy_write_state)
@@ -464,6 +536,7 @@ class TestStatusRecoveryAndStop:
         monkeypatch.setattr(server_controller, "find_listening_pid", lambda _port=8000: None)
 
         unloaded_models = []
+        unload_payloads = []
 
         def fake_http(url, *, method="GET", payload=None, headers=None, timeout=5.0):
             if url.endswith("/api/ps"):
@@ -474,6 +547,7 @@ class TestStatusRecoveryAndStop:
                     ]
                 }
             if url.endswith("/api/generate"):
+                unload_payloads.append(payload)
                 unloaded_models.append((payload["model"], payload["keep_alive"]))
                 return 200, {"done": True}
             raise AssertionError(url)
@@ -505,12 +579,19 @@ class TestStatusRecoveryAndStop:
             ("mars-translator-gemma4:latest", 0),
             ("helper-model:latest", 0),
         ]
+        assert all(p.get("stream") is False for p in unload_payloads)
         assert observed_phases == [
             ("stopping", "unloading_model"),
             ("stopping", "stopping_backend"),
             ("stopping", "stopping_ollama"),
             ("stopped", None),
         ]
+        assert all(
+            wpid == server_controller.os.getpid()
+            for st, wpid in observed_worker_pids
+            if st == "stopping"
+        )
+        assert observed_worker_pids[-1] == ("stopped", None)
         assert ["taskkill", "/F", "/T", "/PID", "5555"] in run_cmds
         assert ["taskkill", "/F", "/T", "/PID", "6666"] in run_cmds
         assert ["taskkill", "/F", "/IM", "ollama.exe"] in run_cmds
@@ -528,6 +609,30 @@ class TestStatusRecoveryAndStop:
         assert res["ok"] is True
         assert res["status"] == "stopped"
         assert killed == [8888]
+
+    def test_get_status_preserves_stopping_state_while_stop_worker_alive(self, tmp_path, monkeypatch):
+        paths = _make_test_paths(tmp_path)
+        current_pid = server_controller.os.getpid()
+        server_controller.write_state(
+            paths,
+            {
+                "status": "stopping",
+                "phase": "unloading_model",
+                "worker_pid": current_pid,
+                "message": "Melepas VRAM...",
+            },
+        )
+        monkeypatch.setattr(server_controller, "is_pid_running", lambda pid: pid == current_pid)
+        monkeypatch.setattr(
+            server_controller,
+            "check_backend_health",
+            lambda _tok: (True, 200, {"status": "ok"}),
+        )
+
+        res = server_controller.get_status(paths)
+        assert res["ok"] is True
+        assert res["status"] == "stopping"
+        assert res["phase"] == "unloading_model"
 
 
 class TestManifestGeneration:

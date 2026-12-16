@@ -141,7 +141,7 @@ def build_audit_sheet(ctx: Any) -> None:
 
     for idx_row, (metric_name, off_v, on_v, diff_v, note, num_fmt, kind) in enumerate(direct_rows):
         if diff_v == "__DIFF_FORMULA__":
-            diff_v = f"=C{r}-B{r}"
+            diff_v = f'=IF(AND(ISNUMBER(C{r}),ISNUMBER(B{r})),C{r}-B{r},"")'
         row_fill = th.alt_fill if (idx_row % 2 == 0) else th.white_fill
         c1 = ws_audit.cell(row=r, column=1, value=metric_name)
         c1.font = th.bold_font if kind in ("clean", "defect", "failsafe", "broken_tok") else th.body_font

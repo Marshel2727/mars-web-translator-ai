@@ -129,6 +129,7 @@ def run_experiment_cli(
                 return 1
 
         env = os.environ.copy()
+        env.setdefault("PYTHONUTF8", "1")
         env.update(step["env"])
         print(f"[{spec.get('code', 'EXP')}] Running {step['name']}: {' '.join(step['command'])}")
         completed = subprocess.run(

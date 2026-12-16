@@ -302,13 +302,6 @@ async def run_live_eval_async(
     original_db_path = cache_module._DB_PATH
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
 
-    await TranslationCacheService.close()
-    if not use_cache:
-        temp_dir = tempfile.TemporaryDirectory(prefix="mars_eval_cache_")
-        cache_module._DB_PATH = Path(temp_dir.name) / "eval_cache.db"
-
-    await TranslationCacheService.initialize()
-
     orig_glossary_descriptor = GlossaryService.__dict__["apply"]
     orig_glossary_apply = GlossaryService.apply
     orig_restore_spans = ts_module._restore_inline_code_spans
@@ -316,6 +309,13 @@ async def run_live_eval_async(
     orig_mask_code = ts_module._mask_inline_code
 
     try:
+        await TranslationCacheService.close()
+        if not use_cache:
+            temp_dir = tempfile.TemporaryDirectory(prefix="mars_eval_cache_")
+            cache_module._DB_PATH = Path(temp_dir.name) / "eval_cache.db"
+
+        await TranslationCacheService.initialize()
+
         if normalized_qa_mode == "base":
             ts_module._restore_inline_code_spans = (  # type: ignore[assignment]
                 lambda original_text, translated_text: translated_text
@@ -645,7 +645,7 @@ async def run_live_eval_async(
                         "qa_status": qa_status,
                         "qa_feedback": last_feedback,
                         "glossary_changed": glossary_changed,
-                        "latency_ms": round(per_item_latency_by_id[rec.id], 2),
+                        "latency_ms": round(per_item_latency_by_id.get(rec.id, 0.0), 2),
                         "chrf": round(chrf, 4),
                         "token_f1": round(token_f1, 4),
                         "technical_token_count": len(src_tech_tokens),

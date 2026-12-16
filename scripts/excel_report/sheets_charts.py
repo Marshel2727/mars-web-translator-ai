@@ -209,7 +209,7 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c2 = ScatterChart()
     c2.style = 10
     c2.title = "Skenario 2: Trade-off Pareto Waktu Inferensi vs Mutu (chrF)"
-    c2.x_axis.title = "Total Waktu 300 Segmen (s)"
+    c2.x_axis.title = f"Total Waktu {ctx.total_items} Segmen (s)"
     c2.y_axis.title = "Mean chrF (0–100)"
     c2.x_axis.scaling.min = 0
     c2.x_axis.scaling.max = 1800

@@ -64,11 +64,15 @@ _PURE_CODE_RE = re.compile(
 
 _GIN_LOG_RE = re.compile(
     r"\[GIN\]\s+\d{4}/\d{2}/\d{2}\s+-\s+(?P<hms>\d{2}:\d{2}:\d{2})\s+\|\s*"
-    r"(?P<code>\d+)\s*\|\s*(?P<dur>[0-9.]+(?:ms|s|m[0-9.]+s))\s*\|.*POST\s+\"/api/generate\""
+    r"(?P<code>\d+)\s*\|\s*(?P<dur>[0-9.]+(?:ns|µs|us|ms|s|m[0-9.]+s))\s*\|.*POST\s+\"/api/generate\""
 )
 
 
 def _parse_gin_duration_ms(dur_str: str) -> float | None:
+    if dur_str.endswith("ns"):
+        return float(dur_str[:-2]) / 1_000_000.0
+    if dur_str.endswith(("µs", "us")):
+        return float(dur_str[:-2]) / 1000.0
     if dur_str.endswith("ms"):
         return float(dur_str[:-2])
     if "m" in dur_str and dur_str.endswith("s"):
@@ -118,12 +122,18 @@ def _split_chronological_sessions(
 def _parse_utc_timestamp(raw: Any) -> datetime | None:
     if not raw or not isinstance(raw, str):
         return None
+    cleaned = raw.strip()
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
         try:
-            return datetime.strptime(raw.strip(), fmt).replace(tzinfo=timezone.utc)
+            return datetime.strptime(cleaned, fmt).replace(tzinfo=timezone.utc)
         except ValueError:
             continue
-    return None
+    try:
+        iso_candidate = cleaned[:-1] + "+00:00" if cleaned.endswith("Z") else cleaned
+        dt = datetime.fromisoformat(iso_candidate)
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
 
 
 def _session_label(index: int, sess_rows: list[tuple[Any, ...]]) -> str:
@@ -160,9 +170,14 @@ def _audit_row_slice(slice_rows: list[tuple[Any, ...]]) -> dict[str, Any]:
         hyp = hyp_raw or ""
         if src.strip() == hyp.strip():
             unchanged_failsafe += 1
-        if re.search(r"&(?:lt|gt|amp);|</?(?:item|text_to_translate)\b", hyp):
-            if not re.search(r"&(?:lt|gt|amp);", src):
-                xml_leaks += 1
+        has_entity_leak = bool(re.search(r"&(?:lt|gt|amp);", hyp)) and not bool(
+            re.search(r"&(?:lt|gt|amp);", src)
+        )
+        has_tag_leak = bool(re.search(r"</?(?:item|text_to_translate)\b", hyp)) and not bool(
+            re.search(r"</?(?:item|text_to_translate)\b", src)
+        )
+        if has_entity_leak or has_tag_leak:
+            xml_leaks += 1
         if re.search(r"[\u4e00-\u9fff]", hyp) and not re.search(r"[\u4e00-\u9fff]", src):
             cjk_leaks += 1
         if _is_pure_code_block(src):
@@ -326,7 +341,8 @@ def build_live_db_audit(
     if not db_path.exists():
         raise FileNotFoundError(f"SQLite cache database tidak ditemukan: {db_path}")
 
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    db_uri = db_path.resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(db_uri, uri=True)
     try:
         rows = conn.execute(
             "SELECT id, mode, translation_profile, original_text, translated_text, created_at "

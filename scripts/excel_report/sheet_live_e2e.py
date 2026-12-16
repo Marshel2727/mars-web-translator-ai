@@ -323,9 +323,9 @@ def build_live_e2e_sheet(ctx: Any) -> None:
                 "DB-4",
                 "Pelestarian Token Teknis Prosa Web (TTPR)",
                 "translation_cache.db",
-                f"TTPR all={da.get('ttpr_all', 1.0):.4f} | TTPR tok={da.get('ttpr_tok', 1.0):.4f}",
+                f"TTPR all={float(da.get('ttpr_all') if da.get('ttpr_all') is not None else 1.0):.4f} | TTPR tok={float(da.get('ttpr_tok') if da.get('ttpr_tok') is not None else 1.0):.4f}",
                 f"{da.get('tech_tokens_preserved', 0)}/{da.get('tech_tokens_total', 0)} token teknis pada {da.get('tech_token_items', 0)} simpul bertoken terjaga utuh",
-                "PASS" if float(da.get("ttpr_all", 0.0)) == 1.0 else "CHECK",
+                "PASS" if float(da.get("ttpr_all") if da.get("ttpr_all") is not None else 0.0) == 1.0 else "CHECK",
             ),
             (
                 "DB-5",

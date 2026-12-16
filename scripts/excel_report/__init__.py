@@ -82,9 +82,12 @@ class WorkbookContext:
 
 def _rpt_val(rpt: dict[str, Any], key: str, default: float = 0.0) -> float:
     rep = rpt.get("repeated_stats")
-    if isinstance(rep, dict) and key in rep and "mean" in rep[key]:
-        return float(rep[key]["mean"])
-    return float(rpt.get(key, default))
+    if isinstance(rep, dict):
+        entry = rep.get(key)
+        if isinstance(entry, dict) and entry.get("mean") is not None:
+            return float(entry["mean"])
+    val = rpt.get(key)
+    return float(val) if val is not None else float(default)
 
 
 def update_excel_workbook(

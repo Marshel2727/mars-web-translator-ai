@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from typing import Any, TypeVar
+import urllib.parse
 
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "mars-translator-gemma4:latest"
@@ -100,7 +101,7 @@ def read_env_vars(env_file: Path) -> dict[str, str]:
     if not env_file.exists():
         return values
     try:
-        content = env_file.read_text(encoding="utf-8")
+        content = env_file.read_text(encoding="utf-8-sig")
     except OSError:
         return values
 
@@ -124,8 +125,21 @@ def resolve_ollama_base_url(env_vars: dict[str, str]) -> str:
         return DEFAULT_OLLAMA_BASE_URL
     normalized = raw.rstrip("/")
     # Avoid Windows IPv6 localhost resolution delays when Ollama binds IPv4.
-    if normalized.startswith("http://localhost"):
-        normalized = "http://127.0.0.1" + normalized[len("http://localhost") :]
+    parsed = urllib.parse.urlsplit(normalized)
+    if parsed.scheme.lower() == "http" and (parsed.hostname or "").lower() == "localhost":
+        netloc = "127.0.0.1"
+        if parsed.port is not None:
+            netloc = f"{netloc}:{parsed.port}"
+        if parsed.username is not None:
+            auth = (
+                parsed.username
+                if parsed.password is None
+                else f"{parsed.username}:{parsed.password}"
+            )
+            netloc = f"{auth}@{netloc}"
+        normalized = urllib.parse.urlunsplit(
+            (parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)
+        ).rstrip("/")
     return normalized
 
 
@@ -136,7 +150,7 @@ def resolve_active_model(
     model = env_vars.get("OLLAMA_MODEL", "").strip() or DEFAULT_OLLAMA_MODEL
     if active_model_file.exists():
         try:
-            persisted = json.loads(active_model_file.read_text(encoding="utf-8"))
+            persisted = json.loads(active_model_file.read_text(encoding="utf-8-sig"))
         except Exception as exc:
             raise ControllerError(
                 f"File model aktif tidak valid: {active_model_file}. {exc}"
