@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronDown, List } from "lucide-react";
-import type { TocHeading } from "@/lib/docs";
+import type { TocHeading } from "@/lib/docs-types";
 import { cn } from "@/lib/utils";
 
 interface TableOfContentsProps {

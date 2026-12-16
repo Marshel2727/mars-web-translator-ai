@@ -1,0 +1,61 @@
+"""Modular translation helpers for inline code guarding, batching, and QA validation."""
+
+from app.services.translation.batch_chunker import (
+    BATCH_LINE_RE,
+    _build_micro_chunks,
+    _chunk_items,
+    _deduplicate_items,
+    _parse_batch_result,
+)
+from app.services.translation.inline_code_guard import (
+    INLINE_CODE_RE,
+    PLACEHOLDER_TOKEN_RE,
+    _CODE_OPERATOR_WS_RE,
+    _mask_inline_code,
+    _normalize_code_spacing,
+    _restore_inline_code_spans,
+    _unmask_inline_code,
+)
+from app.services.translation.qa_validator import (
+    BRACE_PLACEHOLDER_RE,
+    CHINESE_CHAR_RE,
+    CLI_FLAG_RE,
+    MISSING_TECH_TOKEN_FEEDBACK,
+    PROMPT_LEAK_MARKERS,
+    UNCHANGED_RESULT_FEEDBACK,
+    URL_TOKEN_RE,
+    check_chinese_chars,
+    check_equality,
+    check_technical_tokens,
+    check_untranslated,
+    run_qa_pipeline,
+    sanitize_model_output,
+)
+
+__all__ = [
+    "BATCH_LINE_RE",
+    "BRACE_PLACEHOLDER_RE",
+    "CHINESE_CHAR_RE",
+    "CLI_FLAG_RE",
+    "INLINE_CODE_RE",
+    "MISSING_TECH_TOKEN_FEEDBACK",
+    "PLACEHOLDER_TOKEN_RE",
+    "PROMPT_LEAK_MARKERS",
+    "UNCHANGED_RESULT_FEEDBACK",
+    "URL_TOKEN_RE",
+    "_CODE_OPERATOR_WS_RE",
+    "_build_micro_chunks",
+    "_chunk_items",
+    "_deduplicate_items",
+    "_mask_inline_code",
+    "_normalize_code_spacing",
+    "_parse_batch_result",
+    "_restore_inline_code_spans",
+    "_unmask_inline_code",
+    "check_chinese_chars",
+    "check_equality",
+    "check_technical_tokens",
+    "check_untranslated",
+    "run_qa_pipeline",
+    "sanitize_model_output",
+]
