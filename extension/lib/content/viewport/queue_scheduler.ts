@@ -1,0 +1,324 @@
+import {
+  BACKGROUND_BATCH_SIZE,
+  BACKGROUND_TRANSLATE_DELAY_MS,
+  MAX_BACKGROUND_NODES_PER_SCAN,
+  MAX_BATCH_SIZE,
+  MAX_PRIORITY_NODES_PER_SCAN,
+  PRIORITY_MICRO_BATCH_SIZE,
+  PRIORITY_TRANSLATE_DELAY_MS,
+} from '~/utils/constants';
+import type { DomScanner } from '../dom_scanner';
+import type { TextReplacer } from '../text_replacer';
+import type { ContentTranslationState, QueueType } from './types';
+
+function isElementInViewportRect(el: Element): boolean {
+  const rect = el.getBoundingClientRect();
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    rect.bottom > 0 &&
+    rect.right > 0 &&
+    rect.top < window.innerHeight &&
+    rect.left < window.innerWidth
+  );
+}
+
+export interface QueueSchedulerDeps {
+  state: ContentTranslationState;
+  domScanner: DomScanner;
+  textReplacer: TextReplacer;
+  isNodeInActiveBatch: (node: Text) => boolean;
+  onViewportNodesQueued: (isParentInViewport: (parent: Element | null) => boolean) => void;
+  onScheduleQueueProcessing: (delay: number, pageToken: number) => void;
+}
+
+export interface QueueScheduler {
+  isParentCurrentlyInViewport: (parent: Element | null) => boolean;
+  enqueueNodes: (nodes: Text[], queueType: QueueType) => number;
+  dequeueBatch: (queueType: QueueType) => Text[];
+  enqueueViewportText: () => number;
+  enqueueBackgroundText: () => number;
+  releaseQueuedNodes: (nodes: Text[]) => void;
+  scheduleViewportTranslate: (delay?: number) => void;
+  scheduleBackgroundTranslate: (delay?: number) => void;
+  resetQueues: () => void;
+  clearTimers: () => void;
+  dispose: () => void;
+}
+
+/**
+ * Creates the priority/background queue scheduler and IntersectionObserver tracker.
+ */
+export function createQueueScheduler({
+  state,
+  domScanner,
+  textReplacer,
+  isNodeInActiveBatch,
+  onViewportNodesQueued,
+  onScheduleQueueProcessing,
+}: QueueSchedulerDeps): QueueScheduler {
+  const visibleElements = new Set<Element>();
+  const trackedByObserver = new WeakSet<Element>();
+  const ioKnownVisibility = new WeakMap<Element, boolean>();
+  let intersectionObserver: IntersectionObserver | null =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              ioKnownVisibility.set(entry.target, entry.isIntersecting);
+              if (entry.isIntersecting) {
+                visibleElements.add(entry.target);
+              } else {
+                visibleElements.delete(entry.target);
+              }
+            }
+          },
+          { rootMargin: '200px 0px', threshold: 0 },
+        )
+      : null;
+
+  function observeCandidateElements(nodes: Text[]): void {
+    if (!intersectionObserver) return;
+    for (const node of nodes) {
+      const parent = node.parentElement;
+      if (!parent || trackedByObserver.has(parent)) continue;
+      trackedByObserver.add(parent);
+      intersectionObserver.observe(parent);
+    }
+  }
+
+  function isParentCurrentlyInViewport(parent: Element | null): boolean {
+    if (!parent || !document.body.contains(parent)) return false;
+    if (visibleElements.has(parent)) return true;
+    if (intersectionObserver && ioKnownVisibility.has(parent)) {
+      return Boolean(ioKnownVisibility.get(parent));
+    }
+    return isElementInViewportRect(parent);
+  }
+
+  function getFrozenChecker(): ((el: Element) => boolean) | undefined {
+    return textReplacer.isElementFrozen
+      ? (el: Element) => textReplacer.isElementFrozen(el)
+      : undefined;
+  }
+
+  function enqueueNodes(nodes: Text[], queueType: QueueType): number {
+    const queue = queueType === 'priority' ? state.priorityQueue : state.backgroundQueue;
+    const queueSet =
+      queueType === 'priority' ? state.priorityNodeSet : state.backgroundNodeSet;
+    const scanCache = new WeakMap<Element, { allowedParent: boolean; inViewport: boolean }>();
+    const isElementFrozen = getFrozenChecker();
+    let queuedCount = 0;
+
+    for (const node of nodes) {
+      if (
+        !domScanner.isTranslatableNode(
+          node,
+          { isElementFrozen },
+          state.originalTextMap,
+          scanCache,
+        )
+      ) {
+        continue;
+      }
+
+      const cachedTranslation = textReplacer.getCachedTranslation(
+        node.nodeValue,
+        state.cacheContext,
+      );
+      if (cachedTranslation) continue;
+
+      if (queueSet.has(node) || isNodeInActiveBatch(node)) continue;
+      if (queueType === 'background' && state.queuedNodeSet.has(node)) continue;
+
+      queue.push(node);
+      queueSet.add(node);
+      state.queuedNodeSet.add(node);
+      queuedCount += 1;
+    }
+
+    return queuedCount;
+  }
+
+  function dequeueBatch(queueType: QueueType): Text[] {
+    const queue = queueType === 'priority' ? state.priorityQueue : state.backgroundQueue;
+    const queueSet =
+      queueType === 'priority' ? state.priorityNodeSet : state.backgroundNodeSet;
+    const scanCache = new WeakMap<Element, { allowedParent: boolean; inViewport: boolean }>();
+    const isElementFrozen = getFrozenChecker();
+    const batch: Text[] = [];
+    const configuredBatchSize = Number.isFinite(state.maxBatchSize)
+      ? state.maxBatchSize
+      : MAX_BATCH_SIZE;
+    const queueCap =
+      queueType === 'priority' ? PRIORITY_MICRO_BATCH_SIZE : BACKGROUND_BATCH_SIZE;
+    const batchSize = Math.max(
+      1,
+      Math.min(configuredBatchSize, MAX_BATCH_SIZE, queueCap),
+    );
+
+    while (queue.length > 0 && batch.length < batchSize) {
+      const node = queue.shift();
+      if (!node) continue;
+      queueSet.delete(node);
+
+      if (
+        !domScanner.isTranslatableNode(
+          node,
+          { isElementFrozen },
+          state.originalTextMap,
+          scanCache,
+        )
+      ) {
+        state.queuedNodeSet.delete(node);
+        continue;
+      }
+
+      if (queueType === 'priority' && !isParentCurrentlyInViewport(node.parentElement)) {
+        if (!state.backgroundNodeSet.has(node)) {
+          state.backgroundQueue.push(node);
+          state.backgroundNodeSet.add(node);
+        }
+        state.queuedNodeSet.add(node);
+        continue;
+      }
+
+      batch.push(node);
+    }
+
+    return batch;
+  }
+
+  function cleanupState(): void {
+    domScanner.cleanupState(state.originalTextMap, {
+      queuedNodeSet: state.queuedNodeSet,
+      priorityNodeSet: state.priorityNodeSet,
+      backgroundNodeSet: state.backgroundNodeSet,
+    });
+  }
+
+  function enqueueViewportText(): number {
+    if (!document.body) return 0;
+
+    cleanupState();
+    const nodes = domScanner.collectTextNodes(
+      {
+        visibleOnly: true,
+        limit: MAX_PRIORITY_NODES_PER_SCAN,
+        isElementFrozen: getFrozenChecker(),
+        visibleElements: intersectionObserver ? visibleElements : undefined,
+      },
+      state.originalTextMap,
+    );
+    observeCandidateElements(nodes);
+    const cachedCount = textReplacer.applyCachedTranslations(nodes, state.cacheContext);
+    const queuedCount = enqueueNodes(nodes, 'priority');
+
+    if (queuedCount > 0) {
+      onViewportNodesQueued(isParentCurrentlyInViewport);
+    }
+
+    return cachedCount + queuedCount;
+  }
+
+  function enqueueBackgroundText(): number {
+    if (!document.body) return 0;
+
+    cleanupState();
+    const nodes = domScanner.collectTextNodes(
+      {
+        visibleOnly: false,
+        limit: MAX_BACKGROUND_NODES_PER_SCAN,
+        isElementFrozen: getFrozenChecker(),
+      },
+      state.originalTextMap,
+    );
+    observeCandidateElements(nodes);
+    const cachedCount = textReplacer.applyCachedTranslations(nodes, state.cacheContext);
+    const queuedCount = enqueueNodes(nodes, 'background');
+
+    return cachedCount + queuedCount;
+  }
+
+  function releaseQueuedNodes(nodes: Text[]): void {
+    for (const node of nodes) {
+      state.queuedNodeSet.delete(node);
+      state.priorityNodeSet.delete(node);
+      state.backgroundNodeSet.delete(node);
+    }
+  }
+
+  function scheduleViewportTranslate(delay = PRIORITY_TRANSLATE_DELAY_MS): void {
+    if (!state.autoTranslateEnabled || !document.body) return;
+
+    if (state.priorityTimer) {
+      clearTimeout(state.priorityTimer);
+    }
+
+    const pageToken = state.activePageToken;
+
+    state.priorityTimer = setTimeout(() => {
+      state.priorityTimer = null;
+      enqueueViewportText();
+      onScheduleQueueProcessing(0, pageToken);
+    }, delay);
+  }
+
+  function scheduleBackgroundTranslate(delay = BACKGROUND_TRANSLATE_DELAY_MS): void {
+    if (!state.autoTranslateEnabled || !document.body) return;
+
+    if (state.backgroundTimer) {
+      clearTimeout(state.backgroundTimer);
+    }
+
+    const pageToken = state.activePageToken;
+
+    state.backgroundTimer = setTimeout(() => {
+      state.backgroundTimer = null;
+      enqueueBackgroundText();
+      onScheduleQueueProcessing(0, pageToken);
+    }, delay);
+  }
+
+  function resetQueues(): void {
+    state.priorityQueue = [];
+    state.backgroundQueue = [];
+    state.queuedNodeSet.clear();
+    state.priorityNodeSet.clear();
+    state.backgroundNodeSet.clear();
+  }
+
+  function clearTimers(): void {
+    if (state.priorityTimer) {
+      clearTimeout(state.priorityTimer);
+      state.priorityTimer = null;
+    }
+
+    if (state.backgroundTimer) {
+      clearTimeout(state.backgroundTimer);
+      state.backgroundTimer = null;
+    }
+  }
+
+  function dispose(): void {
+    if (intersectionObserver) {
+      intersectionObserver.disconnect();
+      intersectionObserver = null;
+    }
+    visibleElements.clear();
+  }
+
+  return {
+    isParentCurrentlyInViewport,
+    enqueueNodes,
+    dequeueBatch,
+    enqueueViewportText,
+    enqueueBackgroundText,
+    releaseQueuedNodes,
+    scheduleViewportTranslate,
+    scheduleBackgroundTranslate,
+    resetQueues,
+    clearTimers,
+    dispose,
+  };
+}

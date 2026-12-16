@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import logging
+import re
+from typing import Any
+
+from app.core.config import settings
+from app.schemas.translate import TranslateItem
+
+logger = logging.getLogger(__name__)
+
+BATCH_LINE_RE = re.compile(r"^\s*\[(\d+)\]\s*(.*)")
+
+
+def split_skippable_items(
+    items: list[TranslateItem],
+    mode: str,
+    should_skip_fn: Callable[[str], bool],
+) -> tuple[dict[str, str], list[TranslateItem]]:
+    """Partition items into pass-through skipped items and items needing translation."""
+    skipped = {
+        item.id: item.text
+        for item in items
+        if mode in ("translate", "subtitle") and should_skip_fn(item.text)
+    }
+    translatable = [item for item in items if item.id not in skipped]
+    return skipped, translatable
+
+
+async def lookup_batch_cache(
+    cache: Any,
+    items: list[TranslateItem],
+    mode: str,
+    profile: str,
+) -> tuple[dict[str, str], list[TranslateItem]]:
+    """Look up cached translations in one query when supported, with per-item fallback."""
+    cached_results: dict[str, str] = {}
+    uncached_items: list[TranslateItem] = []
+
+    batch_cached: dict[str, str] | None = None
+    if hasattr(cache, "get_batch"):
+        try:
+            batch_cached = await cache.get_batch(
+                [item.text for item in items], mode, profile
+            )
+        except Exception as exc:
+            logger.warning(
+                "Batch cache lookup failed, falling back to per-item lookup: %s",
+                exc,
+            )
+            batch_cached = None
+
+    if batch_cached is not None:
+        for item in items:
+            cached = batch_cached.get(item.text)
+            if cached is not None:
+                cached_results[item.id] = cached
+            else:
+                uncached_items.append(item)
+        return cached_results, uncached_items
+
+    async def _check_cache(item: TranslateItem) -> tuple[str, str | None]:
+        try:
+            cached = await cache.get(item.text, mode, profile)
+        except Exception:
+            cached = None
+        return item.id, cached
+
+    cache_results = await asyncio.gather(*[_check_cache(item) for item in items])
+    item_by_id = {item.id: item for item in items}
+    for item_id, cached in cache_results:
+        if cached is not None:
+            cached_results[item_id] = cached
+        else:
+            uncached_items.append(item_by_id[item_id])
+
+    return cached_results, uncached_items
+
+
+def _deduplicate_items(
+    items: list[TranslateItem],
+) -> tuple[dict[str, list[TranslateItem]], dict[str, str], list[TranslateItem]]:
+    """Group items by normalized text so identical strings are translated once."""
+    norm_groups: dict[str, list[TranslateItem]] = {}
+    item_norm_key: dict[str, str] = {}
+    unique_items: list[TranslateItem] = []
+    for item in items:
+        norm = item.text.replace("\r\n", "\n").replace("\r", "\n")
+        item_norm_key[item.id] = norm
+        if norm not in norm_groups:
+            norm_groups[norm] = []
+            unique_items.append(item)
+        norm_groups[norm].append(item)
+    return norm_groups, item_norm_key, unique_items
+
+
+def _chunk_items(
+    items: list[TranslateItem],
+    max_chars: int,
+) -> list[list[TranslateItem]]:
+    """Split items into chunks where total text length <= max_chars per chunk."""
+    if max_chars <= 0:
+        raise ValueError("Ukuran chunk harus lebih dari nol.")
+    oversized = [item.id for item in items if len(item.text) > max_chars]
+    if oversized:
+        raise ValueError(f"Item melebihi batas chunk: {', '.join(oversized)}")
+
+    chunks: list[list[TranslateItem]] = []
+    current_chunk: list[TranslateItem] = []
+    current_len = 0
+    for item in items:
+        if current_chunk and current_len + len(item.text) > max_chars:
+            chunks.append(current_chunk)
+            current_chunk = []
+            current_len = 0
+        current_chunk.append(item)
+        current_len += len(item.text)
+    if current_chunk:
+        chunks.append(current_chunk)
+    return chunks
+
+
+def _build_micro_chunks(
+    unique_items: list[TranslateItem],
+    micro_batch_size: int | None,
+    *,
+    max_chars: int | None = None,
+    chunk_fn: Callable[[list[TranslateItem], int], list[list[TranslateItem]]] | None = None,
+) -> list[list[TranslateItem]]:
+    """Split unique items by both micro_batch_size (when set) and max_chars."""
+    limit = settings.MAX_BATCH_CHARS if max_chars is None else max_chars
+    chunker = chunk_fn or _chunk_items
+    if micro_batch_size is not None and micro_batch_size > 0:
+        chunks: list[list[TranslateItem]] = []
+        for idx in range(0, len(unique_items), micro_batch_size):
+            slice_items = unique_items[idx : idx + micro_batch_size]
+            chunks.extend(chunker(slice_items, limit))
+        return chunks
+    return chunker(unique_items, limit)
+
+
+def _parse_batch_result(
+    raw_result: str,
+    expected_count: int,
+) -> dict[int, str]:
+    """Parse numbered `[n]` batch model output into a zero-based index mapping."""
+    results: dict[int, str] = {}
+    current_idx: int | None = None
+    current_lines: list[str] = []
+
+    def flush_current() -> None:
+        if current_idx is None:
+            return
+        text = "\n".join(current_lines).strip()
+        if text:
+            results[current_idx] = text
+
+    for line in raw_result.strip().split("\n"):
+        match = BATCH_LINE_RE.match(line)
+        if match:
+            flush_current()
+            idx = int(match.group(1)) - 1
+            if 0 <= idx < expected_count:
+                current_idx = idx
+                current_lines = [match.group(2).strip()]
+            else:
+                current_idx = None
+                current_lines = []
+            continue
+
+        if current_idx is not None:
+            current_lines.append(line.rstrip())
+
+    flush_current()
+
+    if not results:
+        if expected_count == 1:
+            stripped = raw_result.strip()
+            if stripped and not BATCH_LINE_RE.match(stripped):
+                return {0: stripped}
+        raise ValueError("Model tidak mengembalikan format yang valid.")
+
+    return results
