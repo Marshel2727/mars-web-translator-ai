@@ -20,7 +20,7 @@ export function VideoInfoCard({ info }: VideoInfoCardProps) {
   }
 
   const isDetected = Boolean(info.detected);
-  const formatText = info.subtitleFormat || (info.subtitleDetected ? info.type : '—') || '—';
+  const formatText = info.subtitleFormat || (isDetected ? info.type : '—') || '—';
   const statusKey = info.subtitleStatus || '';
   const statusText = SUBTITLE_STATUS_LABELS[statusKey] || info.subtitleStatus || '—';
   const hasTracks = Array.isArray(info.tracks) && info.tracks.length > 0;

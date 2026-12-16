@@ -32,6 +32,8 @@ async def get_health_payload() -> tuple[dict, bool]:
                     candidate = await candidate
                 if isinstance(candidate, dict):
                     gpu_info = candidate
+            except OllamaError:
+                raise
             except Exception:
                 gpu_info = None
 

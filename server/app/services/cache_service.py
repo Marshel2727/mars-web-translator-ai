@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 from pathlib import Path
@@ -31,6 +32,8 @@ class TranslationCacheService:
     """Async SQLite cache keyed by exact text semantics and translation profile."""
 
     _connection: aiosqlite.Connection | None = None
+    _init_lock: asyncio.Lock = asyncio.Lock()
+    _write_lock: asyncio.Lock = asyncio.Lock()
 
     @staticmethod
     def _normalize_text(text: str) -> str:
@@ -43,29 +46,35 @@ class TranslationCacheService:
 
     @classmethod
     async def initialize(cls) -> None:
-        if cls._connection is not None:
-            return
+        async with cls._init_lock:
+            if cls._connection is not None:
+                return
 
-        _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        cls._connection = await aiosqlite.connect(str(_DB_PATH))
-        await cls._connection.execute("PRAGMA journal_mode=WAL")
-        await cls._connection.execute("PRAGMA busy_timeout=5000")
+            _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+            conn = await aiosqlite.connect(str(_DB_PATH))
+            try:
+                await conn.execute("PRAGMA journal_mode=WAL")
+                await conn.execute("PRAGMA busy_timeout=5000")
 
-        cursor = await cls._connection.execute("PRAGMA user_version")
-        row = await cursor.fetchone()
-        version = int(row[0] if row else 0)
-        if version < _SCHEMA_VERSION:
-            logger.info(
-                "Migrating translation cache from schema %d to %d; old entries are removed.",
-                version,
-                _SCHEMA_VERSION,
-            )
-            await cls._connection.execute("DROP TABLE IF EXISTS translation_cache")
-            await cls._connection.execute(f"PRAGMA user_version={_SCHEMA_VERSION}")
+                async with conn.execute("PRAGMA user_version") as cursor:
+                    row = await cursor.fetchone()
+                version = int(row[0] if row else 0)
+                if version < _SCHEMA_VERSION:
+                    logger.info(
+                        "Migrating translation cache from schema %d to %d; old entries are removed.",
+                        version,
+                        _SCHEMA_VERSION,
+                    )
+                    await conn.execute("DROP TABLE IF EXISTS translation_cache")
+                    await conn.execute(f"PRAGMA user_version={_SCHEMA_VERSION}")
 
-        await cls._connection.execute(_CREATE_TABLE_SQL)
-        await cls._connection.execute(_CREATE_INDEX_SQL)
-        await cls._connection.commit()
+                await conn.execute(_CREATE_TABLE_SQL)
+                await conn.execute(_CREATE_INDEX_SQL)
+                await conn.commit()
+            except Exception:
+                await conn.close()
+                raise
+            cls._connection = conn
 
     @classmethod
     def _conn(cls) -> aiosqlite.Connection:
@@ -76,12 +85,12 @@ class TranslationCacheService:
         return cls._connection
 
     async def get(self, text: str, mode: str, translation_profile: str = "") -> str | None:
-        cursor = await self._conn().execute(
+        async with self._conn().execute(
             "SELECT translated_text FROM translation_cache "
             "WHERE text_hash = ? AND mode = ? AND translation_profile = ?",
             (self._hash(text), mode, translation_profile),
-        )
-        row = await cursor.fetchone()
+        ) as cursor:
+            row = await cursor.fetchone()
         return row[0] if row else None
 
     async def get_batch(
@@ -110,10 +119,10 @@ class TranslationCacheService:
                 "WHERE mode = ? AND translation_profile = ? "
                 f"AND text_hash IN ({placeholders})"
             )
-            cursor = await conn.execute(
+            async with conn.execute(
                 query, (mode, translation_profile, *batch_hashes)
-            )
-            rows = await cursor.fetchall()
+            ) as cursor:
+                rows = await cursor.fetchall()
             for text_hash, translated_text in rows:
                 for original_text in hash_to_texts.get(text_hash, ()):
                     results[original_text] = translated_text
@@ -126,50 +135,62 @@ class TranslationCacheService:
         translated_text: str,
         translation_profile: str = "",
     ) -> None:
-        await self._conn().execute(
-            """
-            INSERT OR REPLACE INTO translation_cache
-                (text_hash, mode, translation_profile, original_text, translated_text)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (self._hash(text), mode, translation_profile, text, translated_text),
-        )
-        await self._conn().commit()
+        async with self._write_lock:
+            conn = self._conn()
+            await conn.execute(
+                """
+                INSERT OR REPLACE INTO translation_cache
+                    (text_hash, mode, translation_profile, original_text, translated_text)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (self._hash(text), mode, translation_profile, text, translated_text),
+            )
+            await conn.commit()
 
     async def set_batch(self, entries: list[tuple[str, str, str, str]]) -> None:
         if not entries:
             return
-        await self._conn().executemany(
-            """
-            INSERT OR REPLACE INTO translation_cache
-                (text_hash, mode, translation_profile, original_text, translated_text)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            [
-                (self._hash(text), mode, profile, text, translated_text)
-                for text, mode, translated_text, profile in entries
-            ],
-        )
-        await self._conn().commit()
+        async with self._write_lock:
+            conn = self._conn()
+            await conn.executemany(
+                """
+                INSERT OR REPLACE INTO translation_cache
+                    (text_hash, mode, translation_profile, original_text, translated_text)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (self._hash(text), mode, profile, text, translated_text)
+                    for text, mode, translated_text, profile in entries
+                ],
+            )
+            await conn.commit()
 
     async def commit(self) -> None:
-        await self._conn().commit()
+        async with self._write_lock:
+            await self._conn().commit()
 
     async def get_stats(self) -> dict:
-        cursor = await self._conn().execute("SELECT COUNT(*) FROM translation_cache")
-        row = await cursor.fetchone()
+        async with self._conn().execute("SELECT COUNT(*) FROM translation_cache") as cursor:
+            row = await cursor.fetchone()
+        try:
+            db_size_bytes = _DB_PATH.stat().st_size
+        except OSError:
+            db_size_bytes = 0
         return {
             "total_entries": row[0] if row else 0,
-            "db_size_bytes": _DB_PATH.stat().st_size if _DB_PATH.exists() else 0,
+            "db_size_bytes": db_size_bytes,
             "schema_version": _SCHEMA_VERSION,
         }
 
     async def clear(self) -> None:
-        await self._conn().execute("DELETE FROM translation_cache")
-        await self._conn().commit()
+        async with self._write_lock:
+            conn = self._conn()
+            await conn.execute("DELETE FROM translation_cache")
+            await conn.commit()
 
     @classmethod
     async def close(cls) -> None:
-        if cls._connection is not None:
-            await cls._connection.close()
-            cls._connection = None
+        async with cls._init_lock:
+            if cls._connection is not None:
+                await cls._connection.close()
+                cls._connection = None

@@ -30,12 +30,30 @@ export function CodeBlock({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
+      let ok = false;
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+        ok = true;
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = code;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        textarea.style.pointerEvents = "none";
+        document.body.appendChild(textarea);
+        textarea.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
       }
-      timeoutRef.current = setTimeout(() => setCopied(false), 1800);
+
+      if (ok) {
+        setCopied(true);
+        if (timeoutRef.current) {
+          clearTimeout(timeoutRef.current);
+        }
+        timeoutRef.current = setTimeout(() => setCopied(false), 1800);
+      }
     } catch {
       // Ignore clipboard failures in restricted contexts
     }
@@ -58,7 +76,7 @@ export function CodeBlock({
         <button
           type="button"
           onClick={handleCopy}
-          aria-label="Salin kode"
+          aria-label={copied ? "Kode disalin" : "Salin kode"}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-all active:scale-95 touch-manipulation cursor-pointer",
             copied
@@ -68,16 +86,19 @@ export function CodeBlock({
         >
           {copied ? (
             <>
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Disalin</span>
             </>
           ) : (
             <>
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Salin</span>
             </>
           )}
         </button>
+        <span className="sr-only" role="status" aria-live="polite">
+          {copied ? "Kode disalin ke clipboard" : ""}
+        </span>
       </div>
 
       {highlightedHtml ? (

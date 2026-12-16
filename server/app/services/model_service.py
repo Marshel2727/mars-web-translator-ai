@@ -1,7 +1,9 @@
+import asyncio
 import json
 import logging
 import os
 from pathlib import Path
+import tempfile
 
 from app.clients.ollama_client import OllamaClient, OllamaGPUError, OllamaModelError
 from app.core.config import settings
@@ -10,6 +12,7 @@ from app.core.errors import MarsAPIError
 logger = logging.getLogger(__name__)
 
 _ACTIVE_MODEL_FILE = Path(__file__).resolve().parent.parent / "data" / "active_model.json"
+_ACTIVATE_LOCK = asyncio.Lock()
 
 
 def canonicalize_model_name(model: str) -> str:
@@ -20,9 +23,10 @@ def canonicalize_model_name(model: str) -> str:
 def get_active_model() -> str:
     try:
         data = json.loads(_ACTIVE_MODEL_FILE.read_text(encoding="utf-8"))
-        model = data.get("model")
-        if isinstance(model, str) and model.strip():
-            return canonicalize_model_name(model)
+        if isinstance(data, dict):
+            model = data.get("model")
+            if isinstance(model, str) and model.strip():
+                return canonicalize_model_name(model)
     except (OSError, ValueError, TypeError):
         pass
     return canonicalize_model_name(settings.OLLAMA_MODEL)
@@ -31,12 +35,26 @@ def get_active_model() -> str:
 def persist_active_model(model: str) -> None:
     canonical = canonicalize_model_name(model)
     _ACTIVE_MODEL_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temporary = _ACTIVE_MODEL_FILE.with_suffix(".json.tmp")
-    temporary.write_text(
-        json.dumps({"model": canonical}, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    os.replace(temporary, _ACTIVE_MODEL_FILE)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=_ACTIVE_MODEL_FILE.parent,
+            prefix=".active_model_",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(json.dumps({"model": canonical}, ensure_ascii=False) + "\n")
+        os.replace(tmp_path, _ACTIVE_MODEL_FILE)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 async def list_installed_models(client: OllamaClient | None = None) -> list[str]:
@@ -72,39 +90,40 @@ async def _rollback_model(ollama: OllamaClient, old_model: str) -> None:
 
 
 async def activate_model(model: str, client: OllamaClient | None = None) -> str:
-    ollama = client or OllamaClient()
-    requested = canonicalize_model_name(model)
-    available = await list_installed_models(ollama)
-    if requested not in available:
-        raise MarsAPIError(404, "MODEL_NOT_FOUND", f"Model '{requested}' tidak ditemukan di Ollama.")
+    async with _ACTIVATE_LOCK:
+        ollama = client or OllamaClient()
+        requested = canonicalize_model_name(model)
+        available = await list_installed_models(ollama)
+        if requested not in available:
+            raise MarsAPIError(404, "MODEL_NOT_FOUND", f"Model '{requested}' tidak ditemukan di Ollama.")
 
-    old_model = get_active_model()
-    if old_model != requested:
-        try:
-            await ollama.unload_model(old_model)
-        except Exception as exc:
-            logger.warning("Model lama %s gagal dilepas sebelum switch: %s", old_model, exc)
-
-    try:
-        await ollama.load_model(requested)
-        on_gpu = await ollama.is_model_on_gpu(requested)
-    except Exception:
+        old_model = get_active_model()
         if old_model != requested:
-            await _rollback_model(ollama, old_model)
-        raise
+            try:
+                await ollama.unload_model(old_model)
+            except Exception as exc:
+                logger.warning("Model lama %s gagal dilepas sebelum switch: %s", old_model, exc)
 
-    if not on_gpu:
         try:
-            await ollama.unload_model(requested)
+            await ollama.load_model(requested)
+            on_gpu = await ollama.is_model_on_gpu(requested)
         except Exception:
-            logger.warning("Gagal melepas model %s setelah verifikasi GPU gagal.", requested)
-        if old_model != requested:
-            await _rollback_model(ollama, old_model)
-        raise MarsAPIError(
-            502,
-            "GPU_REQUIRED",
-            f"Model '{requested}' berhasil dimuat tetapi tidak menggunakan GPU.",
-        )
+            if old_model != requested:
+                await _rollback_model(ollama, old_model)
+            raise
 
-    persist_active_model(requested)
-    return requested
+        if not on_gpu:
+            try:
+                await ollama.unload_model(requested)
+            except Exception:
+                logger.warning("Gagal melepas model %s setelah verifikasi GPU gagal.", requested)
+            if old_model != requested:
+                await _rollback_model(ollama, old_model)
+            raise MarsAPIError(
+                502,
+                "GPU_REQUIRED",
+                f"Model '{requested}' berhasil dimuat tetapi tidak menggunakan GPU.",
+            )
+
+        persist_active_model(requested)
+        return requested

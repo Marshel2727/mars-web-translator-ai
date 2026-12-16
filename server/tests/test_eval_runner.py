@@ -1182,6 +1182,13 @@ class TestVramTelemetry:
         )
         assert query_ollama_process_vram_mb() is None
 
+        monkeypatch.setattr(
+            subprocess,
+            "run",
+            lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="   \r\n", stderr=""),
+        )
+        assert query_ollama_process_vram_mb() is None
+
         monkeypatch.setattr(sys, "platform", "linux")
         assert query_ollama_process_vram_mb() is None
 
@@ -1263,3 +1270,27 @@ class TestVramTelemetry:
         assert "3210.5 MiB / 8188.0 MiB (39.2% total VRAM)" in summary_text
         assert "GPU Total VRAM (nv-smi)" in summary_text
         assert "peak 3600.0 / 8188.0 MiB (44.0% VRAM; baseline 480.0 MiB)" in summary_text
+
+    @pytest.mark.asyncio
+    async def test_run_live_eval_restores_db_path_when_cache_init_fails(
+        self, monkeypatch, tmp_path
+    ):
+        from app.services import cache_service as cache_module
+        from app.services.cache_service import TranslationCacheService
+
+        sample_jsonl = tmp_path / "init_fail.jsonl"
+        sample_jsonl.write_text(
+            json.dumps({"source": "Hello world.", "target": "Halo dunia."}) + "\n",
+            encoding="utf-8",
+        )
+        original_db_path = cache_module._DB_PATH
+
+        async def boom_init():
+            raise RuntimeError("Simulated cache init failure")
+
+        monkeypatch.setattr(TranslationCacheService, "initialize", staticmethod(boom_init))
+
+        with pytest.raises(RuntimeError, match="Simulated cache init failure"):
+            await run_live_eval_async(dataset_path=sample_jsonl, batch_size=1, use_cache=False)
+
+        assert cache_module._DB_PATH == original_db_path

@@ -798,4 +798,134 @@ describe('service worker logic', () => {
 
     delete storageMutable.session;
   });
+
+  it('formats FastAPI 422 VALIDATION_ERROR array detail cleanly without [object Object]', async () => {
+    await seedConnectionConfig();
+    globalThis.fetch = (async () =>
+      ({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          code: 'VALIDATION_ERROR',
+          detail: [
+            {
+              type: 'string_too_long',
+              loc: ['body', 'items', 0, 'text'],
+              msg: 'String should have at most 4000 characters',
+            },
+          ],
+        }),
+      }) as Response) as typeof fetch;
+
+    await expect(requestBackend('translate', { mode: 'translate', items: [] })).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof WorkerApiError &&
+        error.code === 'VALIDATION_ERROR' &&
+        error.status === 422 &&
+        !error.message.includes('[object Object]') &&
+        error.message.includes('body.items.0.text') &&
+        error.message.includes('4000'),
+    );
+  });
+
+  it('does not hang pending WS requests when resetWsConnection runs on config/token change', async () => {
+    await seedConnectionConfig();
+    const wsInstances = installFakeWebSocket();
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [{ id: '1', translated_text: 'Fallback berhasil', cached: false }],
+          model: 'qwen3:4b',
+          translation_profile: 'prof-1',
+        }),
+      }) as Response) as typeof fetch;
+
+    let connectListener: ((port: unknown) => void) | undefined;
+    vi.spyOn(fakeBrowser.runtime.onConnect, 'addListener').mockImplementation((fn) => {
+      connectListener = fn as (port: unknown) => void;
+    });
+    vi.spyOn(fakeBrowser.contextMenus.onClicked, 'addListener').mockImplementation(() => {});
+    registerBackgroundListeners();
+
+    const port = createFakePort(WS_PORT_NAME);
+    connectListener?.(port);
+
+    // Request 1 stays in-flight on WS #1
+    port.emitMessage({
+      type: 'translate_stream',
+      requestId: 'req-inflight-reset',
+      payload: { mode: 'translate', items: [{ id: '1', text: 'Inflight item' }] },
+    });
+    await vi.waitFor(() => expect(wsInstances.length).toBe(1));
+    wsInstances[0]!.emitServer({ event: 'authenticated' });
+    await vi.waitFor(() => expect(wsInstances[0]!.sent.length).toBe(2));
+
+    // Change base URL -> next WS connect triggers resetWsConnection()
+    await fakeBrowser.storage.sync.set({
+      [SETTINGS_STORAGE_KEY]: { apiBaseUrl: 'http://localhost:8000' },
+    });
+
+    port.emitMessage({
+      type: 'translate_stream',
+      requestId: 'req-after-change',
+      payload: { mode: 'translate', items: [{ id: '2', text: 'Second item' }] },
+    });
+
+    // Request 1 must settle via HTTP fallback rather than hanging forever
+    await vi.waitFor(() => {
+      expect(port.posted).toContainEqual(
+        expect.objectContaining({
+          event: 'batch_done',
+          request_id: 'req-inflight-reset',
+        }),
+      );
+    });
+    expect(wsInstances.length).toBe(2);
+  });
+
+  it('context menu truncates selections longer than 4000 characters and ignores unknown menu IDs', async () => {
+    await seedConnectionConfig();
+    const capturedTexts: string[] = [];
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || '{}')) as {
+        items?: Array<{ text: string }>;
+      };
+      if (body.items?.[0]) capturedTexts.push(body.items[0].text);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [{ id: 'ctx-1', translated_text: 'Terjemahan singkat' }],
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    let contextMenuListener:
+      | ((
+          info: { menuItemId: string | number; selectionText?: string },
+          tab?: { id?: number },
+        ) => Promise<void> | void)
+      | undefined;
+    vi.spyOn(fakeBrowser.contextMenus.onClicked, 'addListener').mockImplementation((fn) => {
+      contextMenuListener = fn as typeof contextMenuListener;
+    });
+    vi.spyOn(fakeBrowser.tabs, 'sendMessage').mockResolvedValue(undefined);
+    registerBackgroundListeners();
+
+    await contextMenuListener?.(
+      { menuItemId: 'unrelated-menu', selectionText: 'Hello world' },
+      { id: 10 },
+    );
+    expect(capturedTexts).toHaveLength(0);
+
+    const oversized = 'A'.repeat(4500);
+    await contextMenuListener?.(
+      { menuItemId: 'mars-translate-selection', selectionText: oversized },
+      { id: 10 },
+    );
+    expect(capturedTexts).toHaveLength(1);
+    expect(capturedTexts[0]?.length).toBe(4000);
+  });
 });

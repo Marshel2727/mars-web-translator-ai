@@ -83,17 +83,21 @@ let wsBaseUrl: string | null = null;
 let wsToken: string | null = null;
 let wsAuthenticated = false;
 let wsConnectPromise: Promise<WebSocket> | null = null;
+let wsRejectPendingConnect: ((error: WorkerApiError) => void) | null = null;
 let wsConnectionGeneration = 0;
 const pendingWsRequests = new Map<string, PendingWsRequest>();
+const knownStreamRequestIds = new Set<string>();
 
-function resetWsConnection(closeReason = 'Reset WebSocket'): void {
+function resetWsConnection(closeReason = 'Reset WebSocket', rejectPending = true): void {
   wsConnectionGeneration += 1;
   const socketToClose = wsSocket;
+  const rejectConnect = wsRejectPendingConnect;
   wsSocket = null;
   wsBaseUrl = null;
   wsToken = null;
   wsAuthenticated = false;
   wsConnectPromise = null;
+  wsRejectPendingConnect = null;
 
   if (socketToClose) {
     try {
@@ -102,14 +106,22 @@ function resetWsConnection(closeReason = 'Reset WebSocket'): void {
       // Abaikan error saat menutup socket lama.
     }
   }
+
+  if (rejectPending) {
+    if (rejectConnect) {
+      rejectConnect(new WorkerApiError('WS_CLOSED', closeReason, 0));
+    }
+    rejectAllPendingWsRequests(new WorkerApiError('WS_CLOSED', closeReason, 0));
+  }
 }
 
 /**
  * Resets persistent WebSocket connection and pending stream requests for tests.
  */
 export function resetWsStateForTests(): void {
-  resetWsConnection('Test reset');
+  resetWsConnection('Test reset', false);
   pendingWsRequests.clear();
+  knownStreamRequestIds.clear();
 }
 
 function handleWsMessage(rawData: unknown): void {
@@ -199,7 +211,10 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
     return wsSocket;
   }
 
-  if (wsSocket && (wsBaseUrl !== baseUrl || wsToken !== token || wsSocket.readyState > 1)) {
+  if (
+    (wsSocket || wsConnectPromise) &&
+    (wsBaseUrl !== baseUrl || wsToken !== token || (wsSocket && wsSocket.readyState > 1))
+  ) {
     resetWsConnection('Reconnecting WebSocket');
   }
 
@@ -235,8 +250,10 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
     const authTimer = setTimeout(() => {
       if (settled || generation !== wsConnectionGeneration) return;
       settled = true;
-      resetWsConnection('WS auth timeout');
+      wsRejectPendingConnect = null;
+      resetWsConnection('WS auth timeout', false);
       reject(new WorkerApiError('WS_AUTH_TIMEOUT', 'Autentikasi WebSocket timeout.', 504));
+      rejectAllPendingWsRequests(new WorkerApiError('WS_AUTH_TIMEOUT', 'Autentikasi WebSocket timeout.', 504));
     }, WS_AUTH_TIMEOUT_MS);
 
     const failConnect = (error: WorkerApiError): void => {
@@ -247,9 +264,12 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
         wsSocket = null;
         wsAuthenticated = false;
         wsConnectPromise = null;
+        wsRejectPendingConnect = null;
       }
       reject(error);
     };
+
+    wsRejectPendingConnect = failConnect;
 
     socket.onopen = () => {
       if (generation !== wsConnectionGeneration) return;
@@ -274,6 +294,7 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
           clearTimeout(authTimer);
           wsAuthenticated = true;
           wsConnectPromise = null;
+          wsRejectPendingConnect = null;
           resolve(socket);
           return;
         }
@@ -317,6 +338,7 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
       wsSocket = null;
       wsAuthenticated = false;
       wsConnectPromise = null;
+      wsRejectPendingConnect = null;
 
       if (!wasAuthenticated && !settled) {
         settled = true;
@@ -336,9 +358,11 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
  */
 export function cancelActiveRequest(requestId: string): void {
   if (!requestId) return;
-  markRequestCancelled(requestId);
-
   const pendingWs = pendingWsRequests.get(requestId);
+  if (knownStreamRequestIds.has(requestId) || pendingWs) {
+    markRequestCancelled(requestId);
+  }
+
   if (pendingWs) {
     pendingWsRequests.delete(requestId);
     if (wsSocket && wsAuthenticated && wsSocket.readyState === 1) {
@@ -372,6 +396,7 @@ export function handleStreamPort(port: PortLike): void {
 
   const cleanupRequest = (requestId: string): void => {
     portRequestIds.delete(requestId);
+    knownStreamRequestIds.delete(requestId);
     clearRequestCancelled(requestId);
     untrackActiveHttpRequest(requestId);
   };
@@ -587,6 +612,7 @@ export function handleStreamPort(port: PortLike): void {
 
     if (msg.type === 'translate_stream') {
       portRequestIds.add(msg.requestId);
+      knownStreamRequestIds.add(msg.requestId);
       clearRequestCancelled(msg.requestId);
       void startStreamTranslate(msg.requestId, msg.payload ?? {});
     }

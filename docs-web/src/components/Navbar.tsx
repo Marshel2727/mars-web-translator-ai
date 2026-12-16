@@ -34,7 +34,11 @@ export function Navbar() {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
   const shouldReduceMotion = useReducedMotion();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [openPathname, setOpenPathname] = useState<string | null>(null);
+  const mobileMenuOpen = openPathname === pathname;
+  const closeMobileMenu = () => setOpenPathname(null);
+  const toggleMobileMenu = () =>
+    setOpenPathname((prev) => (prev === pathname ? null : pathname));
 
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -49,12 +53,23 @@ export function Navbar() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMobileMenuOpen(false);
+        setOpenPathname(null);
+      }
+    };
+
+    const mediaQuery = window.matchMedia("(min-width: 640px)");
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setOpenPathname(null);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    mediaQuery.addEventListener("change", handleMediaChange);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      mediaQuery.removeEventListener("change", handleMediaChange);
+    };
   }, [mobileMenuOpen]);
 
   return (
@@ -62,16 +77,16 @@ export function Navbar() {
       <div className="mx-auto flex h-16 max-w-7xl 2xl:max-w-[90rem] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <Link
           href="/"
-          onClick={() => setMobileMenuOpen(false)}
+          onClick={closeMobileMenu}
           className="group inline-flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-1 text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-accent/12 text-accent shadow-[0_0_12px_rgba(124,58,237,0.12)] transition-colors group-hover:bg-accent/20">
-            <Orbit className="h-4 w-4" />
+            <Orbit className="h-4 w-4" aria-hidden="true" />
           </span>
           <span className="truncate font-semibold tracking-tight text-sm sm:text-base text-primary">
             Mars Translator
           </span>
-          <span className="hidden xs:inline-flex shrink-0 rounded-full border border-border bg-elevated/90 px-2 py-0.5 font-mono text-[11px] font-medium text-muted">
+          <span className="hidden sm:inline-flex shrink-0 rounded-full border border-border bg-elevated/90 px-2 py-0.5 font-mono text-[11px] font-medium text-muted">
             v0.3
           </span>
         </Link>
@@ -85,12 +100,17 @@ export function Navbar() {
               const isActive =
                 "matchExact" in item
                   ? pathname === item.matchExact
-                  : pathname === item.href || pathname === "/docs/roadmap";
+                  : pathname.startsWith(item.matchPrefix) &&
+                    !NAV_LINKS.some(
+                      (other) =>
+                        "matchExact" in other && pathname === other.matchExact
+                    );
 
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "relative rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
                     isActive
@@ -188,7 +208,7 @@ export function Navbar() {
 
             <button
               type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              onClick={toggleMobileMenu}
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-navbar-menu"
               aria-label={mobileMenuOpen ? "Tutup menu" : "Buka menu"}
@@ -226,7 +246,8 @@ export function Navbar() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={closeMobileMenu}
                     className={cn(
                       "flex min-h-10 items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors touch-manipulation",
                       isActive
@@ -243,7 +264,7 @@ export function Navbar() {
                 href={GITHUB_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => setMobileMenuOpen(false)}
+                onClick={closeMobileMenu}
                 className="flex min-h-10 items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-elevated/80 hover:text-primary touch-manipulation"
               >
                 <span>Repositori GitHub</span>

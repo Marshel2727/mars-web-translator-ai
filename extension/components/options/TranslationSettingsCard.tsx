@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Globe, Plus, X } from 'lucide-react';
 import { parseDisabledHosts } from '~/utils/settings';
 
@@ -37,6 +37,17 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
   const [isBulkEdit, setIsBulkEdit] = useState(false);
   const [bulkText, setBulkText] = useState('');
 
+  useEffect(() => {
+    if (!isBulkEdit) return;
+    const normalizedBulk = parseDisabledHosts(bulkText);
+    const sameHosts =
+      normalizedBulk.length === disabledHosts.length &&
+      normalizedBulk.every((host, idx) => host === disabledHosts[idx]);
+    if (!sameHosts) {
+      setBulkText(disabledHosts.join('\n'));
+    }
+  }, [disabledHosts, isBulkEdit]);
+
   const handleAddHosts = () => {
     const entries = parseDisabledHosts(hostDraft);
     if (entries.length === 0) return;
@@ -45,6 +56,9 @@ export const TranslationSettingsCard: React.FC<TranslationSettingsCardProps> = (
     setHostDraft('');
     if (merged.length !== disabledHosts.length) {
       onDisabledHostsChange(merged);
+      if (isBulkEdit) {
+        setBulkText(merged.join('\n'));
+      }
     }
   };
 

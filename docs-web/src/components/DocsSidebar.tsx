@@ -11,7 +11,10 @@ import { cn } from "@/lib/utils";
 export function DocsSidebar() {
   const pathname = usePathname();
   const shouldReduceMotion = useReducedMotion();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [openPathname, setOpenPathname] = useState<string | null>(null);
+  const mobileOpen = openPathname === pathname;
+  const openDrawer = () => setOpenPathname(pathname);
+  const closeDrawer = () => setOpenPathname(null);
 
   const activeItem =
     DOCS_NAV.find((item) => pathname === `/docs/${item.slug}`) ?? DOCS_NAV[0];
@@ -24,14 +27,23 @@ export function DocsSidebar() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMobileOpen(false);
+        setOpenPathname(null);
+      }
+    };
+
+    const mediaQuery = window.matchMedia("(min-width: 1024px)");
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setOpenPathname(null);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
+    mediaQuery.addEventListener("change", handleMediaChange);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
+      mediaQuery.removeEventListener("change", handleMediaChange);
     };
   }, [mobileOpen]);
 
@@ -41,39 +53,40 @@ export function DocsSidebar() {
       <div className="w-full lg:hidden">
         <button
           type="button"
-          onClick={() => setMobileOpen(true)}
+          onClick={openDrawer}
           aria-expanded={mobileOpen}
           aria-controls="mobile-docs-drawer"
           className="flex min-h-11 w-full items-center justify-between rounded-xl border border-border bg-surface/85 px-4 py-2.5 text-sm font-medium text-primary backdrop-blur-md transition-colors hover:border-accent/35 hover:bg-elevated active:scale-[0.99] touch-manipulation cursor-pointer"
         >
           <span className="flex min-w-0 items-center gap-2.5">
-            <Menu className="h-4 w-4 shrink-0 text-accent" />
+            <Menu className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
             <span className="shrink-0 text-muted">Topik:</span>
             <span className="truncate font-semibold text-primary">
               {activeItem.title}
             </span>
           </span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
         </button>
       </div>
 
       {/* Mobile slide-over drawer */}
       <AnimatePresence>
         {mobileOpen && (
-          <div
+          <motion.div
+            key="mobile-docs-drawer"
             id="mobile-docs-drawer"
             role="dialog"
             aria-modal="true"
             aria-label="Navigasi Dokumentasi"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: shouldReduceMotion ? 0.05 : 0.2 }}
             className="fixed inset-0 z-50 lg:hidden"
           >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: shouldReduceMotion ? 0.05 : 0.2 }}
+            <div
               className="fixed inset-0 bg-black/55 backdrop-blur-xs"
-              onClick={() => setMobileOpen(false)}
+              onClick={closeDrawer}
             />
             <motion.div
               initial={shouldReduceMotion ? { x: 0 } : { x: "-100%" }}
@@ -88,16 +101,16 @@ export function DocsSidebar() {
             >
               <div className="mb-5 flex items-center justify-between border-b border-border pb-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-primary">
-                  <BookOpen className="h-4 w-4 text-accent" />
+                  <BookOpen className="h-4 w-4 text-accent" aria-hidden="true" />
                   <span>Daftar Topik</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setMobileOpen(false)}
+                  onClick={closeDrawer}
                   aria-label="Tutup menu dokumentasi"
                   className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-primary touch-manipulation cursor-pointer"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
@@ -113,7 +126,8 @@ export function DocsSidebar() {
                     <Link
                       key={item.slug}
                       href={href}
-                      onClick={() => setMobileOpen(false)}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={closeDrawer}
                       className={cn(
                         "block min-h-11 rounded-xl border px-3.5 py-2.5 transition-colors touch-manipulation",
                         isActive
@@ -137,7 +151,7 @@ export function DocsSidebar() {
                 })}
               </nav>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
@@ -155,6 +169,7 @@ export function DocsSidebar() {
               <Link
                 key={item.slug}
                 href={href}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "group relative flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors",
                   isActive

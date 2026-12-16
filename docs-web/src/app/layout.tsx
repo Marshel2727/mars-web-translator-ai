@@ -37,10 +37,18 @@ export default function RootLayout({
     >
       <body className="min-h-screen flex flex-col bg-canvas text-primary font-sans selection:bg-accent/25 selection:text-primary">
         <ThemeProvider>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3.5 focus:py-2 focus:text-sm font-medium focus:text-white focus:shadow-lg focus:outline-none"
+          >
+            Langsung ke konten utama
+          </a>
           <AnimatedBackground />
           <Navbar />
           <ReadingProgress />
-          <main className="flex-1 flex flex-col">{children}</main>
+          <main id="main-content" className="flex-1 flex flex-col">
+            {children}
+          </main>
           <BackToTop />
         </ThemeProvider>
       </body>

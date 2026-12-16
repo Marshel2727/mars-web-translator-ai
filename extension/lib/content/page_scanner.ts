@@ -54,10 +54,13 @@ export function hasChineseChars(text: string): boolean {
  * Returns true if the text appears to contain leaked prompt instructions.
  */
 export function hasPromptLeak(text: string): boolean {
-  if (PROMPT_OUTPUT_RE.test(text) && text.length < 50) {
-    return false;
+  if (PROMPT_LEAK_RE.test(text)) {
+    return true;
   }
-  return PROMPT_LEAK_RE.test(text);
+  if (PROMPT_OUTPUT_RE.test(text) && text.length >= 50) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -66,6 +69,7 @@ export function hasPromptLeak(text: string): boolean {
 export function isCodeLike(text: string): boolean {
   if (CODE_LIKE_RE.test(text)) return true;
   if (JSON_LIKE_RE.test(text)) return true;
+  if (hasChineseChars(text)) return false;
   if (IDENTIFIER_RE.test(text) && text.length < 100) return false;
   const alphaRatio = (text.match(/[a-zA-Z]/g) || []).length / text.length;
   return alphaRatio < 0.4;

@@ -80,7 +80,7 @@ def _run_hidden_command(
 
 
 def kill_pid_tree(pid: int | None, *, facade: Any = None) -> bool:
-    if pid is None or not isinstance(pid, int) or pid <= 0:
+    if pid is None or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
     if os.name == "nt":
         run_cmd = resolve_facade_attr(

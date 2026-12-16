@@ -16,7 +16,7 @@ interface ParsedDocFile {
 }
 
 function parseFrontmatter(raw: string): ParsedDocFile {
-  const normalized = raw.replace(/\r\n/g, "\n");
+  const normalized = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const match = normalized.match(/^---\n([\s\S]*?)\n---\n\n?([\s\S]*)$/);
   if (!match) {
     return {
@@ -34,7 +34,13 @@ function parseFrontmatter(raw: string): ParsedDocFile {
       continue;
     }
     const key = line.slice(0, sep).trim();
-    const value = line.slice(sep + 1).trim();
+    let value = line.slice(sep + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
     meta[key] = value;
   }
 

@@ -33,13 +33,18 @@ def load_api_token(explicit_token: str | None = None) -> str:
 
     env_path = REPO_ROOT / "server" / ".env"
     if env_path.exists():
-        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        for raw_line in env_path.read_text(encoding="utf-8-sig").splitlines():
             line = raw_line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, val = line.split("=", 1)
             if key.strip() == "MARS_API_TOKEN":
-                cleaned = val.strip().strip('"').strip("'")
+                cleaned = val.strip()
+                if len(cleaned) >= 2 and (
+                    (cleaned[0] == cleaned[-1] == '"')
+                    or (cleaned[0] == cleaned[-1] == "'")
+                ):
+                    cleaned = cleaned[1:-1]
                 if cleaned:
                     return cleaned
 
@@ -55,6 +60,16 @@ def _http_to_ws_url(base_url: str) -> str:
     if clean.startswith("http://"):
         return "ws://" + clean[len("http://") :]
     return clean
+
+
+def _safe_json(resp: httpx.Response) -> dict[str, Any]:
+    if not resp.headers.get("content-type", "").startswith("application/json"):
+        return {}
+    try:
+        parsed = resp.json()
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
 
 
 async def run_api_e2e(
@@ -251,7 +266,7 @@ async def run_api_e2e(
 
         # E2E-7: Reject & rollback invalid model switch
         m_before = await client.get("/api/v1/models/", headers=auth_headers)
-        active_before = (m_before.json() or {}).get("active_model")
+        active_before = _safe_json(m_before).get("active_model") if m_before.status_code == 200 else None
         t0 = time.perf_counter()
         r7 = await client.post(
             "/api/v1/models/active",
@@ -260,8 +275,13 @@ async def run_api_e2e(
         )
         l7 = round((time.perf_counter() - t0) * 1000.0, 1)
         m_after = await client.get("/api/v1/models/", headers=auth_headers)
-        active_after = (m_after.json() or {}).get("active_model")
-        e7_ok = r7.status_code in (400, 404, 502) and active_before == active_after
+        active_after = _safe_json(m_after).get("active_model") if m_after.status_code == 200 else None
+        e7_ok = (
+            m_before.status_code == 200
+            and m_after.status_code == 200
+            and r7.status_code in (400, 404, 502)
+            and active_before == active_after
+        )
         tests.append(
             {
                 "code": "E2E-7",
@@ -278,7 +298,7 @@ async def run_api_e2e(
 
         # E2E-8: Cache hit HTTP & SHA-256 profile invalidation
         await client.delete("/api/v1/cache/clear", headers=auth_headers)
-        await client.post(
+        r8_cold = await client.post(
             "/api/v1/translate/batch",
             headers=auth_headers,
             json={
@@ -287,7 +307,8 @@ async def run_api_e2e(
                 "options": {"temperature": 0.0, "top_p": 1.0},
             },
         )
-        stats_1 = (await client.get("/api/v1/cache/stats", headers=auth_headers)).json()
+        stats_1_resp = await client.get("/api/v1/cache/stats", headers=auth_headers)
+        stats_1 = _safe_json(stats_1_resp) if stats_1_resp.status_code == 200 else {}
         entries_1 = int(stats_1.get("total_entries", 0))
 
         t0 = time.perf_counter()
@@ -301,10 +322,11 @@ async def run_api_e2e(
             },
         )
         hit_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        stats_2 = (await client.get("/api/v1/cache/stats", headers=auth_headers)).json()
+        stats_2_resp = await client.get("/api/v1/cache/stats", headers=auth_headers)
+        stats_2 = _safe_json(stats_2_resp) if stats_2_resp.status_code == 200 else {}
         entries_2 = int(stats_2.get("total_entries", 0))
 
-        await client.post(
+        r8_t01 = await client.post(
             "/api/v1/translate/batch",
             headers=auth_headers,
             json={
@@ -313,11 +335,14 @@ async def run_api_e2e(
                 "options": {"temperature": 0.1, "top_p": 1.0},
             },
         )
-        stats_3 = (await client.get("/api/v1/cache/stats", headers=auth_headers)).json()
+        stats_3_resp = await client.get("/api/v1/cache/stats", headers=auth_headers)
+        stats_3 = _safe_json(stats_3_resp) if stats_3_resp.status_code == 200 else {}
         entries_3 = int(stats_3.get("total_entries", 0))
 
         e8_ok = (
-            r8_hit.status_code == 200
+            r8_cold.status_code == 200
+            and r8_hit.status_code == 200
+            and r8_t01.status_code == 200
             and entries_1 == len(small_items)
             and entries_2 == entries_1
             and entries_3 > entries_2

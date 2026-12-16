@@ -590,8 +590,10 @@ def stop_server(
     ollama_pid = state.get("ollama_pid")
     model = state.get("model")
 
+    stop_worker_pid = os.getpid()
+
     # Stop any in-flight startup worker before tearing down services.
-    if worker_pid is not None and worker_pid != os.getpid() and is_running_fn(worker_pid):
+    if worker_pid is not None and worker_pid != stop_worker_pid and is_running_fn(worker_pid):
         _call(facade, "kill_pid_tree", kill_pid_tree, worker_pid)
 
     write_state_fn(
@@ -601,7 +603,7 @@ def stop_server(
             "phase": "unloading_model",
             "backend_pid": backend_pid,
             "ollama_pid": ollama_pid,
-            "worker_pid": None,
+            "worker_pid": stop_worker_pid,
             "started_ollama": state.get("started_ollama", False),
             "model": model,
             "message": "Melepas VRAM...",
@@ -641,7 +643,7 @@ def stop_server(
             "phase": "stopping_backend",
             "backend_pid": backend_pid,
             "ollama_pid": ollama_pid,
-            "worker_pid": None,
+            "worker_pid": stop_worker_pid,
             "started_ollama": state.get("started_ollama", False),
             "model": model,
             "message": "Menghentikan server...",
@@ -664,7 +666,7 @@ def stop_server(
             "phase": "stopping_ollama",
             "backend_pid": None,
             "ollama_pid": ollama_pid,
-            "worker_pid": None,
+            "worker_pid": stop_worker_pid,
             "started_ollama": state.get("started_ollama", False),
             "model": model,
             "message": "Mematikan Ollama...",

@@ -4,12 +4,18 @@ import asyncio
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 import json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from app.clients.ollama_client import OllamaError, OllamaTimeoutError
+from app.clients.ollama_client import (
+    OllamaError,
+    OllamaGPUError,
+    OllamaModelError,
+    OllamaTimeoutError,
+)
 from app.core.errors import MarsAPIError
 from app.core.security import websocket_origin_allowed, websocket_token_valid
 from app.api.v1.endpoints.health import get_health_payload
@@ -26,6 +32,7 @@ from app.services.profile_service import get_translation_profile
 from app.services.translator_service import TranslatorService
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 _AUTH_TIMEOUT_SECONDS = 5
 _SEND_TIMEOUT_SECONDS = 5
 
@@ -66,29 +73,58 @@ def _error(
     return payload
 
 
+async def _safe_close_with_error(
+    websocket: WebSocket, code: str, detail: str, close_code: int
+) -> None:
+    try:
+        await manager.send_json(websocket, _error(code, detail))
+    except Exception:
+        pass
+    try:
+        await websocket.close(code=close_code)
+    except Exception:
+        pass
+
+
 async def _authenticate(websocket: WebSocket, channel: str) -> bool:
     await websocket.accept()
     if not websocket_origin_allowed(websocket):
-        await manager.send_json(websocket, _error("ORIGIN_FORBIDDEN", "Origin tidak diizinkan."))
-        await websocket.close(code=4403)
+        await _safe_close_with_error(
+            websocket, "ORIGIN_FORBIDDEN", "Origin tidak diizinkan.", 4403
+        )
         return False
 
     try:
         frame = await asyncio.wait_for(
             websocket.receive_json(), timeout=_AUTH_TIMEOUT_SECONDS
         )
-    except (asyncio.TimeoutError, json.JSONDecodeError, ValueError):
-        await manager.send_json(websocket, _error("AUTH_REQUIRED", "Frame autentikasi wajib dikirim dalam 5 detik."))
-        await websocket.close(code=4401)
+    except WebSocketDisconnect:
+        return False
+    except (asyncio.TimeoutError, json.JSONDecodeError, ValueError, RuntimeError):
+        await _safe_close_with_error(
+            websocket,
+            "AUTH_REQUIRED",
+            "Frame autentikasi wajib dikirim dalam 5 detik.",
+            4401,
+        )
         return False
 
-    if frame.get("action") != "auth" or not websocket_token_valid(frame.get("token")):
-        await manager.send_json(websocket, _error("AUTH_INVALID", "Token WebSocket tidak valid."))
-        await websocket.close(code=4401)
+    if (
+        not isinstance(frame, dict)
+        or frame.get("action") != "auth"
+        or not websocket_token_valid(frame.get("token"))
+    ):
+        await _safe_close_with_error(
+            websocket, "AUTH_INVALID", "Token WebSocket tidak valid.", 4401
+        )
         return False
 
     manager.register(channel, websocket)
-    await manager.send_json(websocket, {"event": "authenticated", "channel": channel})
+    try:
+        await manager.send_json(websocket, {"event": "authenticated", "channel": channel})
+    except Exception:
+        manager.disconnect(channel, websocket)
+        return False
     return True
 
 
@@ -108,9 +144,16 @@ async def _send_exception(
         await sender(_error(exc.code, exc.detail, request_id=request_id))
     elif isinstance(exc, OllamaTimeoutError):
         await sender(_error("OLLAMA_TIMEOUT", str(exc), request_id=request_id))
+    elif isinstance(exc, OllamaModelError):
+        await sender(_error("OLLAMA_MODEL_ERROR", str(exc), request_id=request_id))
+    elif isinstance(exc, OllamaGPUError):
+        await sender(_error("GPU_REQUIRED", str(exc), request_id=request_id))
     elif isinstance(exc, OllamaError):
         await sender(_error("OLLAMA_UNAVAILABLE", str(exc), request_id=request_id))
+    elif isinstance(exc, (json.JSONDecodeError, ValueError, TypeError)):
+        await sender(_error("VALIDATION_ERROR", str(exc), request_id=request_id))
     else:
+        logger.exception("Unhandled WebSocket error (request_id=%s)", request_id)
         await sender(_error("INTERNAL_ERROR", str(exc), request_id=request_id))
 
 
@@ -120,7 +163,7 @@ async def websocket_translate(websocket: WebSocket):
     if not await _authenticate(websocket, channel):
         return
 
-    active_tasks: dict[str, asyncio.Task[None]] = {}
+    active_tasks: dict[str, tuple[asyncio.Task[None], dict[str, bool]]] = {}
     send_lock = asyncio.Lock()
 
     async def _safe_send(data: dict[str, Any]) -> None:
@@ -132,6 +175,7 @@ async def websocket_translate(websocket: WebSocket):
         payload: BatchTranslateRequest,
         active: str,
         micro_batch_size: int | None,
+        task_state: dict[str, bool] | None = None,
     ) -> None:
         try:
             service = TranslatorService(model=active)
@@ -166,21 +210,27 @@ async def websocket_translate(websocket: WebSocket):
                         "count": len(payload.items),
                     }
                 )
+                if task_state is not None:
+                    task_state["terminal_sent"] = True
         except asyncio.CancelledError:
-            if req_id:
+            if req_id and (task_state is None or not task_state["terminal_sent"]):
                 try:
                     await _safe_send({"event": "cancelled", "request_id": req_id})
+                    if task_state is not None:
+                        task_state["terminal_sent"] = True
                 except Exception:
                     pass
             raise
         except WebSocketDisconnect:
             if req_id is None:
                 raise
-        except (ValidationError, MarsAPIError, OllamaError, TypeError, ValueError) as exc:
+        except Exception as exc:
             try:
                 await _send_exception(
                     websocket, exc, request_id=req_id, send_fn=_safe_send
                 )
+                if task_state is not None:
+                    task_state["terminal_sent"] = True
             except WebSocketDisconnect:
                 if req_id is None:
                     raise
@@ -207,9 +257,20 @@ async def websocket_translate(websocket: WebSocket):
 
                 action = data.get("action", "translate")
                 if action == "cancel":
-                    task = active_tasks.pop(req_id, None) if req_id else None
-                    if task is not None and not task.done():
-                        task.cancel()
+                    entry = active_tasks.pop(req_id, None) if req_id else None
+                    if entry is not None:
+                        task, task_state = entry
+                        if not task.done():
+                            task.cancel()
+                            try:
+                                await task
+                            except asyncio.CancelledError:
+                                pass
+                            except Exception:
+                                pass
+                        if req_id and not task_state["terminal_sent"]:
+                            task_state["terminal_sent"] = True
+                            await _safe_send({"event": "cancelled", "request_id": req_id})
                     elif req_id:
                         await _safe_send({"event": "cancelled", "request_id": req_id})
                     continue
@@ -249,38 +310,48 @@ async def websocket_translate(websocket: WebSocket):
                     )
 
                 if req_id:
-                    existing = active_tasks.pop(req_id, None)
-                    if existing is not None and not existing.done():
-                        existing.cancel()
-                        try:
-                            await existing
-                        except asyncio.CancelledError:
-                            pass
-                        except Exception:
-                            pass
+                    existing_entry = active_tasks.pop(req_id, None)
+                    if existing_entry is not None:
+                        existing, _existing_state = existing_entry
+                        if not existing.done():
+                            existing.cancel()
+                            try:
+                                await existing
+                            except asyncio.CancelledError:
+                                pass
+                            except Exception:
+                                pass
 
+                    task_state = {"terminal_sent": False}
                     task = asyncio.create_task(
-                        _stream_translate(req_id, payload, active, micro_batch_size)
+                        _stream_translate(
+                            req_id, payload, active, micro_batch_size, task_state
+                        )
                     )
-                    active_tasks[req_id] = task
+                    active_tasks[req_id] = (task, task_state)
 
                     def _cleanup_task(
                         done_task: asyncio.Task[None], key: str = req_id
                     ) -> None:
-                        if active_tasks.get(key) is done_task:
+                        current = active_tasks.get(key)
+                        if current is not None and current[0] is done_task:
                             active_tasks.pop(key, None)
 
                     task.add_done_callback(_cleanup_task)
                 else:
                     await _stream_translate(None, payload, active, micro_batch_size)
-            except (ValidationError, MarsAPIError, OllamaError, TypeError, ValueError) as exc:
+            except WebSocketDisconnect:
+                raise
+            except asyncio.TimeoutError:
+                raise
+            except Exception as exc:
                 await _send_exception(
                     websocket, exc, request_id=req_id, send_fn=_safe_send
                 )
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     finally:
-        pending = list(active_tasks.values())
+        pending = [task for task, _state in active_tasks.values()]
         active_tasks.clear()
         for task in pending:
             if not task.done():
@@ -298,16 +369,23 @@ async def websocket_cache(websocket: WebSocket):
     cache = TranslationCacheService()
     try:
         while True:
-            data = await websocket.receive_json()
-            action = data.get("action", "get_stats")
-            if action == "get_stats":
-                await manager.send_json(websocket, {"event": "cache_stats", "data": await cache.get_stats()})
-            elif action == "clear":
-                await cache.clear()
-                await manager.broadcast(channel, {"event": "cache_cleared", "status": "ok"})
-            else:
-                await manager.send_json(websocket, _error("UNKNOWN_ACTION", f"Action tidak dikenal: {action}"))
-    except WebSocketDisconnect:
+            try:
+                data = await websocket.receive_json()
+                if not isinstance(data, dict):
+                    raise ValueError("Payload WebSocket harus berupa objek JSON.")
+                action = data.get("action", "get_stats")
+                if action == "get_stats":
+                    await manager.send_json(websocket, {"event": "cache_stats", "data": await cache.get_stats()})
+                elif action == "clear":
+                    await cache.clear()
+                    await manager.broadcast(channel, {"event": "cache_cleared", "status": "ok"})
+                else:
+                    await manager.send_json(websocket, _error("UNKNOWN_ACTION", f"Action tidak dikenal: {action}"))
+            except (WebSocketDisconnect, asyncio.TimeoutError):
+                raise
+            except Exception as exc:
+                await _send_exception(websocket, exc)
+    except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     finally:
         manager.disconnect(channel, websocket)
@@ -322,6 +400,8 @@ async def websocket_models(websocket: WebSocket):
         while True:
             try:
                 data = await websocket.receive_json()
+                if not isinstance(data, dict):
+                    raise ValueError("Payload WebSocket harus berupa objek JSON.")
                 action = data.get("action", "list")
                 if action == "list":
                     await manager.send_json(
@@ -338,9 +418,11 @@ async def websocket_models(websocket: WebSocket):
                     await manager.broadcast(channel, {"event": "active_model_changed", "active_model": active})
                 else:
                     await manager.send_json(websocket, _error("UNKNOWN_ACTION", f"Action tidak dikenal: {action}"))
-            except (ValidationError, MarsAPIError, OllamaError, TypeError, ValueError) as exc:
+            except (WebSocketDisconnect, asyncio.TimeoutError):
+                raise
+            except Exception as exc:
                 await _send_exception(websocket, exc)
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     finally:
         manager.disconnect(channel, websocket)
@@ -353,23 +435,30 @@ async def websocket_health(websocket: WebSocket):
         return
     try:
         while True:
-            data = await websocket.receive_json()
-            if data.get("action", "ping") == "ping":
-                health, _healthy = await get_health_payload()
-                await manager.send_json(
-                    websocket,
-                    {
-                        "event": "pong",
-                        "status": health["status"],
-                        "ollama": health["ollama"],
-                        "active_model": health["active_model"],
-                        "translation_profile": health["translation_profile"],
-                        "timestamp": data.get("timestamp"),
-                    },
-                )
-            else:
-                await manager.send_json(websocket, _error("UNKNOWN_ACTION", "Action tidak dikenal."))
-    except WebSocketDisconnect:
+            try:
+                data = await websocket.receive_json()
+                if not isinstance(data, dict):
+                    raise ValueError("Payload WebSocket harus berupa objek JSON.")
+                if data.get("action", "ping") == "ping":
+                    health, _healthy = await get_health_payload()
+                    await manager.send_json(
+                        websocket,
+                        {
+                            "event": "pong",
+                            "status": health["status"],
+                            "ollama": health["ollama"],
+                            "active_model": health["active_model"],
+                            "translation_profile": health["translation_profile"],
+                            "timestamp": data.get("timestamp"),
+                        },
+                    )
+                else:
+                    await manager.send_json(websocket, _error("UNKNOWN_ACTION", "Action tidak dikenal."))
+            except (WebSocketDisconnect, asyncio.TimeoutError):
+                raise
+            except Exception as exc:
+                await _send_exception(websocket, exc)
+    except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     finally:
         manager.disconnect(channel, websocket)

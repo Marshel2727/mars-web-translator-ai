@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronDown, List } from "lucide-react";
 import type { TocHeading } from "@/lib/docs-types";
@@ -11,6 +11,8 @@ interface TableOfContentsProps {
   variant?: "desktop" | "mobile";
 }
 
+const HEADING_OFFSET_PX = 112;
+
 export function TableOfContents({
   headings,
   variant = "desktop",
@@ -18,52 +20,104 @@ export function TableOfContents({
   const shouldReduceMotion = useReducedMotion();
   const [activeId, setActiveId] = useState<string>(headings[0]?.id ?? "");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (mobileScrollTimerRef.current) {
+        clearTimeout(mobileScrollTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (headings.length === 0) return;
 
-    const elements = headings
-      .map((heading) => document.getElementById(heading.id))
-      .filter((el): el is HTMLElement => el !== null);
+    let rafId = 0;
 
-    if (elements.length === 0) return;
+    const updateActiveHeading = () => {
+      rafId = 0;
 
-    const visibleIds = new Set<string>();
+      const elements = headings
+        .map((heading) => document.getElementById(heading.id))
+        .filter((el): el is HTMLElement => el !== null);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            visibleIds.add(entry.target.id);
-          } else {
-            visibleIds.delete(entry.target.id);
-          }
-        }
+      if (elements.length === 0) return;
 
-        const firstVisible = headings.find((h) => visibleIds.has(h.id));
-        if (firstVisible) {
-          setActiveId(firstVisible.id);
-        }
-      },
-      {
-        rootMargin: "-84px 0px -65% 0px",
-        threshold: [0, 1],
+      const atBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 4;
+      if (atBottom) {
+        setActiveId(elements[elements.length - 1].id);
+        return;
       }
-    );
 
-    for (const el of elements) {
-      observer.observe(el);
-    }
+      let currentId = elements[0].id;
+      for (const el of elements) {
+        if (el.getBoundingClientRect().top <= HEADING_OFFSET_PX) {
+          currentId = el.id;
+        } else {
+          break;
+        }
+      }
+      setActiveId(currentId);
+    };
 
-    return () => observer.disconnect();
+    const scheduleUpdate = () => {
+      if (rafId === 0) {
+        rafId = window.requestAnimationFrame(updateActiveHeading);
+      }
+    };
+
+    scheduleUpdate();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
+
+    return () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+    };
   }, [headings]);
 
   if (headings.length === 0) {
     return null;
   }
 
+  const effectiveActiveId = headings.some((h) => h.id === activeId)
+    ? activeId
+    : (headings[0]?.id ?? "");
+
   const activeHeading =
-    headings.find((h) => h.id === activeId) ?? headings[0];
+    headings.find((h) => h.id === effectiveActiveId) ?? headings[0];
+
+  const handleMobileJump = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    headingId: string
+  ) => {
+    event.preventDefault();
+    setActiveId(headingId);
+    setMobileOpen(false);
+    window.history.replaceState(null, "", `#${headingId}`);
+
+    if (mobileScrollTimerRef.current) {
+      clearTimeout(mobileScrollTimerRef.current);
+    }
+
+    const delayMs = shouldReduceMotion ? 60 : 220;
+    mobileScrollTimerRef.current = setTimeout(() => {
+      const target = document.getElementById(headingId);
+      if (target) {
+        target.scrollIntoView({
+          behavior: shouldReduceMotion ? "auto" : "smooth",
+          block: "start",
+        });
+      }
+      mobileScrollTimerRef.current = null;
+    }, delayMs);
+  };
 
   if (variant === "mobile") {
     return (
@@ -72,6 +126,7 @@ export function TableOfContents({
           type="button"
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-expanded={mobileOpen}
+          aria-controls="mobile-toc-nav"
           className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm cursor-pointer touch-manipulation"
         >
           <span className="flex min-w-0 items-center gap-2">
@@ -97,6 +152,7 @@ export function TableOfContents({
         <AnimatePresence initial={false}>
           {mobileOpen && (
             <motion.nav
+              id="mobile-toc-nav"
               aria-label="Daftar isi halaman"
               initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
@@ -110,16 +166,14 @@ export function TableOfContents({
             >
               <div className="space-y-1 px-4 py-3">
                 {headings.map((heading) => {
-                  const isActive = activeId === heading.id;
+                  const isActive = effectiveActiveId === heading.id;
 
                   return (
                     <a
                       key={heading.id}
                       href={`#${heading.id}`}
-                      onClick={() => {
-                        setActiveId(heading.id);
-                        setMobileOpen(false);
-                      }}
+                      aria-current={isActive ? "location" : undefined}
+                      onClick={(event) => handleMobileJump(event, heading.id)}
                       className={cn(
                         "block rounded-lg py-1.5 text-sm leading-snug transition-colors touch-manipulation",
                         heading.level === 3 ? "pl-5 pr-2" : "px-2",
@@ -150,12 +204,13 @@ export function TableOfContents({
         className="border-l border-border space-y-1"
       >
         {headings.map((heading) => {
-          const isActive = activeId === heading.id;
+          const isActive = effectiveActiveId === heading.id;
 
           return (
             <a
               key={heading.id}
               href={`#${heading.id}`}
+              aria-current={isActive ? "location" : undefined}
               onClick={() => setActiveId(heading.id)}
               className={cn(
                 "relative block py-1 text-[13px] leading-snug transition-colors",

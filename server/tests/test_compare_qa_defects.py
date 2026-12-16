@@ -430,7 +430,7 @@ class TestSummarizeAndCli:
         script = (
             "import json, sys; from pathlib import Path; import openpyxl; "
             f"sys.path.insert(0, {str(SCRIPTS_DIR)!r}); "
-            "from compare_qa_defects import build_affected_comparison, summarize_report_defects, update_excel_workbook; "
+            "from compare_qa_defects import _format_fallback_failsafe_cell, build_affected_comparison, collect_vitest_counts, summarize_report_defects, update_excel_workbook; "
             f"repo_root = Path({str(repo_root)!r}); "
             f"dst_xlsx = Path({str(dst_xlsx)!r}); "
             "off_report = json.loads((repo_root / 'Artikel/eval_results/s1_off_t0.json').read_text(encoding='utf-8')); "
@@ -466,14 +466,17 @@ class TestSummarizeAndCli:
             "assert ws3['A8'].value == 'S2-A'; "
             "assert ws3['A12'].value == 'S2-E'; "
             "assert ws3['I4'].value == 'Fallback / Fail-Safe (%)'; "
-            "expected_fb_fs = f\"{float(on_report.get('fallback_rate', 0.0)):.2f}% / {float(on_report.get('final_failsafe_rate', on_report.get('qa_rejection_rate', 0.0))):.2f}%\"; "
+            "expected_fb_fs = _format_fallback_failsafe_cell(on_report); "
             "assert ws3['I6'].value == expected_fb_fs; "
             "glossary_data = json.loads((repo_root / 'server/app/data/glossary.json').read_text(encoding='utf-8')); "
             "n_rules = len(glossary_data.get('corrections') or []); "
+            "live_glos_path = repo_root / 'Artikel/eval_results/glossary_live_on.json'; "
+            "live_glos = json.loads(live_glos_path.read_text(encoding='utf-8')) if live_glos_path.exists() else None; "
+            "expected_live_rules = int(live_glos.get('target_term_total', live_glos.get('total_items', n_rules))) if isinstance(live_glos, dict) else n_rules; "
             "ws5_g = wb['Tabel5_Ablasi_Glosarium']; "
             "assert ws5_g['B6'].value == f'0/{n_rules}'; "
             "assert ws5_g['B7'].value == f'{n_rules}/{n_rules}'; "
-            "assert str(ws5_g['B11'].value).endswith('/41)'); "
+            "assert str(ws5_g['B11'].value).endswith(f'/{expected_live_rules})'); "
             "assert len(wb.sheetnames) == 10; "
             "assert all(wb[s].freeze_panes is not None and wb[s].sheet_properties.tabColor is not None and wb[s].page_setup.orientation == 'landscape' and wb[s].sheet_properties.pageSetUpPr.fitToPage is True for s in wb.sheetnames); "
             "ws7 = wb['Tabel7_Kualitatif']; "
@@ -482,9 +485,11 @@ class TestSummarizeAndCli:
             "ws_unit = wb['Ringkasan_Uji_Unit_3_1']; "
             "unit_files = [ws_unit.cell(r, 2).value for r in range(5, ws_unit.max_row + 1)]; "
             "assert 'server/tests/test_extra.py' in unit_files; "
+            "expected_vitest = collect_vitest_counts(); "
             "vitest_rows = [(ws_unit.cell(r, 2).value, ws_unit.cell(r, 3).value) for r in range(5, ws_unit.max_row + 1) if str(ws_unit.cell(r, 2).value or '').startswith('extension/tests/') and str(ws_unit.cell(r, 2).value or '').endswith('.test.ts')]; "
-            "assert len(vitest_rows) == 5; "
-            "assert sum(int(c) for _, c in vitest_rows) == 57; "
+            "assert len(vitest_rows) == len(expected_vitest); "
+            "assert sum(int(c) for _, c in vitest_rows) == sum(expected_vitest.values()); "
+            "assert sum(int(c) for _, c in vitest_rows) >= 57; "
             "ws_audit = wb['Audit_Kerusakan_QA']; "
             "audit_text = '\\n'.join(str(cell.value) for row in ws_audit.iter_rows() for cell in row if cell.value is not None); "
             "assert 'Asal Cacat: Protokol Isolasi XML' in audit_text; "
@@ -528,6 +533,31 @@ class TestSummarizeAndCli:
         assert _format_fallback_failsafe_cell(rpt_no_rep) == "4.00% / 0.50%"
 
     def test_tabel3_and_tabel6_use_repeated_stats_and_shuffle_seed(self):
+        import importlib.util
+        import shutil
+        import subprocess
+
+        if importlib.util.find_spec("openpyxl") is None:
+            sys_py = shutil.which("python")
+            if not sys_py or Path(sys_py).resolve() == Path(sys.executable).resolve():
+                pytest.skip("openpyxl not available in current or system Python")
+            proc = subprocess.run(
+                [
+                    sys_py,
+                    "-m",
+                    "pytest",
+                    str(Path(__file__)),
+                    "-k",
+                    "test_tabel3_and_tabel6_use_repeated_stats_and_shuffle_seed",
+                    "-q",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr + proc.stdout
+            return
+
         import openpyxl
 
         from excel_report import WorkbookContext, _rpt_val
@@ -648,3 +678,110 @@ class TestSummarizeAndCli:
         assert ws6["I7"].value == 2.25
         assert "shuffle_seed=42" in str(ws6["A2"].value)
         assert "shuffle_seed=42" in str(ws6.cell(row=ws6.max_row, column=1).value)
+
+    def test_live_db_sheet_and_rpt_val_handle_none_metrics_without_crashing(self):
+        import importlib.util
+        import shutil
+        import subprocess
+
+        from excel_report import _rpt_val
+
+        assert _rpt_val({"mean_chrf": None, "repeated_stats": {"mean_chrf": {"mean": None}}}, "mean_chrf", 1.5) == 1.5
+        assert _rpt_val({"repeated_stats": {"mean_chrf": None}}, "mean_chrf", 2.5) == 2.5
+
+        if importlib.util.find_spec("openpyxl") is None:
+            sys_py = shutil.which("python")
+            if not sys_py or Path(sys_py).resolve() == Path(sys.executable).resolve():
+                pytest.skip("openpyxl not available in current or system Python")
+            proc = subprocess.run(
+                [
+                    sys_py,
+                    "-m",
+                    "pytest",
+                    str(Path(__file__)),
+                    "-k",
+                    "test_live_db_sheet_and_rpt_val_handle_none_metrics_without_crashing",
+                    "-q",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr + proc.stdout
+            return
+
+        import openpyxl
+
+        from excel_report import WorkbookContext
+        from excel_report.sheets_live import build_live_db_analysis_sheet
+        from excel_report.styles import build_excel_theme
+
+        wb = openpyxl.Workbook()
+        ctx = WorkbookContext(
+            wb=wb,
+            theme=build_excel_theme(),
+            summaries=[],
+            affected=[],
+            off_summary={},
+            on_summary={},
+            off_report={},
+            on_report={},
+            base_report=None,
+            tok_items=0,
+            total_items=0,
+            off_label="QA-Off",
+            on_label="QA-On",
+            effective_pytest_counts={},
+            effective_vitest_counts={},
+            glossary_replay_off=None,
+            glossary_replay_on=None,
+            glossary_live_off=None,
+            glossary_live_on=None,
+            n_glossary_rules=0,
+            n_live_glossary_rules=0,
+            live_api_rpt=None,
+            live_sub_rpt=None,
+            live_web_rpt=None,
+            live_db_audit={
+                "total_cached_nodes": 1,
+                "server_log_inference": {
+                    "total_calls": 0,
+                    "http_200_calls": 0,
+                    "p50_ms": None,
+                    "p95_ms": None,
+                    "mean_ms": None,
+                },
+                "deep_analysis": {
+                    "sessions": [],
+                    "word_length_buckets": [],
+                    "site_breakdown": [],
+                    "server_log_latest": {
+                        "total_calls": 0,
+                        "http_200_calls": 0,
+                        "p50_ms": None,
+                        "p95_ms": None,
+                        "mean_ms": None,
+                        "hours_included": [],
+                    },
+                    "latency_buckets_latest": [],
+                    "tech_token_samples": [],
+                },
+            },
+            s2_specs=[],
+            s2_reports={},
+            s3_bs1_rpt=None,
+            s3_bs5_rpt=None,
+            s3_bs20_rpt=None,
+            s4_cold_rpt={},
+            s4_cold_src="",
+            s4_warm_rpt=None,
+            s4_warm_src="",
+            defect_categories=(),
+            table5_default_ids=(),
+            rpt_val=_rpt_val,
+            format_fallback_failsafe_cell=_format_fallback_failsafe_cell,
+            build_table5_note=lambda *args, **kwargs: ("", ""),
+            status_badge=lambda r: "OK" if r else "TODO",
+        )
+        build_live_db_analysis_sheet(ctx)
+        assert "Analisis_Database_Live" in wb.sheetnames

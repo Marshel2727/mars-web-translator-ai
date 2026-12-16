@@ -17,7 +17,7 @@ from app.utils.language_detector import detect_language
 logger = logging.getLogger(__name__)
 
 CHINESE_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-URL_TOKEN_RE = re.compile(r"""https?://[^\s<>"')]+""")
+URL_TOKEN_RE = re.compile(r"""https?://[^\s<>"'\)\]]+""")
 BRACE_PLACEHOLDER_RE = re.compile(r"(?<!\{)\{[a-zA-Z_][a-zA-Z0-9_.-]*\}(?!\})")
 CLI_FLAG_RE = re.compile(r"(?<!\w)--[a-zA-Z][a-zA-Z0-9_-]+")
 UNCHANGED_RESULT_FEEDBACK = "Hasil terjemahan sama dengan teks asli."
@@ -41,8 +41,8 @@ PROMPT_LEAK_MARKERS = (
 )
 
 _LEAK_PATTERNS = (
-    r"\s*(?:ATURAN OUTPUT|Aturan|ATURAN):[\s\S]*?(?:TEKS|INPUT MULAI|Input JSON|INPUT JSON|<text_to_translate>|<text_to_explain>|<input_json>):?\s*",
-    r"\s*(?:Terjemahkan|Jelaskan)[\s\S]*?(?:TEKS|INPUT MULAI|<text_to_translate>|<text_to_explain>):?\s*",
+    r"\s*(?:ATURAN OUTPUT|Aturan|ATURAN):[\s\S]*?(?:(?-i:TEKS:)|INPUT MULAI|Input JSON|INPUT JSON|<text_to_translate>|<text_to_explain>|<input_json>):?\s*",
+    r"\s*(?:Terjemahkan|Jelaskan)[\s\S]*?(?:(?-i:TEKS:)|INPUT MULAI|<text_to_translate>|<text_to_explain>):?\s*",
     r"\s*(?:INPUT MULAI|INPUT SELESAI)\s*",
     r"\s*\\?(?:end)?</?(?:text_to_translate|text_to_explain|input_json|\\end\{text_to_translate\}|\\end\{text_to_explain\})>\s*",
     r"\\end\{text_to_translate\}",

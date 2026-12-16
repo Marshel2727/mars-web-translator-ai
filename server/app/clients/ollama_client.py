@@ -40,6 +40,25 @@ class OllamaGPUError(OllamaError):
     pass
 
 
+def _canonicalize_model_name(model: str) -> str:
+    normalized = model.strip()
+    return normalized if ":" in normalized.rsplit("/", 1)[-1] else f"{normalized}:latest"
+
+
+def _parse_json_object(response: httpx.Response) -> dict[str, Any]:
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise OllamaError("Respons JSON dari Ollama tidak valid.") from exc
+    if not isinstance(data, dict):
+        raise OllamaError("Respons Ollama tidak berbentuk objek JSON.")
+    return data
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 class OllamaClient:
     _client: httpx.AsyncClient | None = None
 
@@ -50,7 +69,7 @@ class OllamaClient:
 
     @classmethod
     def client(cls) -> httpx.AsyncClient:
-        if cls._client is None:
+        if cls._client is None or cls._client.is_closed:
             cls._client = httpx.AsyncClient(
                 timeout=httpx.Timeout(
                     connect=settings.OLLAMA_CONNECT_TIMEOUT,
@@ -97,6 +116,10 @@ class OllamaClient:
                 last_error = exc
             except httpx.TimeoutException as exc:
                 raise OllamaTimeoutError("Operasi Ollama melewati batas waktu.") from exc
+            except httpx.RequestError as exc:
+                raise OllamaUnavailableError(
+                    f"Koneksi ke Ollama di {self.base_url} terputus: {exc}"
+                ) from exc
 
             if attempt < _MAX_ATTEMPTS - 1:
                 delay = _RETRY_DELAYS[attempt]
@@ -117,16 +140,34 @@ class OllamaClient:
 
     async def list_models(self) -> list[str]:
         response = await self._request("GET", "/api/tags")
-        data = response.json()
-        return [item["name"] for item in data.get("models", []) if item.get("name")]
+        data = _parse_json_object(response)
+        raw_models = data.get("models")
+        if not isinstance(raw_models, list):
+            return []
+        return [
+            item["name"]
+            for item in raw_models
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip()
+        ]
 
     async def running_models(self) -> list[dict[str, Any]]:
         response = await self._request("GET", "/api/ps")
-        return response.json().get("models", [])
+        data = _parse_json_object(response)
+        raw_models = data.get("models")
+        if not isinstance(raw_models, list):
+            return []
+        return [item for item in raw_models if isinstance(item, dict)]
 
     async def get_model_gpu_info(self, model: str) -> dict[str, int | bool | None]:
+        target_model = _canonicalize_model_name(model)
         for item in await self.running_models():
-            if item.get("name") == model or item.get("model") == model:
+            candidates = (item.get("name"), item.get("model"))
+            if any(
+                isinstance(candidate, str)
+                and candidate.strip()
+                and _canonicalize_model_name(candidate) == target_model
+                for candidate in candidates
+            ):
                 size_bytes = int(item.get("size") or 0)
                 vram_bytes = int(item.get("size_vram") or 0)
                 if size_bytes > 0:
@@ -204,13 +245,13 @@ class OllamaClient:
         started = time.perf_counter()
         response = await self._request("POST", "/api/generate", json=payload)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        data = response.json()
+        data = _parse_json_object(response)
         eval_count = data.get("eval_count")
         eval_duration = data.get("eval_duration")
         prompt_eval_count = data.get("prompt_eval_count")
         tok_per_sec = (
             round(eval_count / (eval_duration / 1_000_000_000), 1)
-            if isinstance(eval_count, int) and isinstance(eval_duration, int) and eval_duration > 0
+            if _is_int(eval_count) and _is_int(eval_duration) and eval_duration > 0
             else None
         )
         logger.info(
@@ -224,9 +265,10 @@ class OllamaClient:
         self.last_generate_stats = {
             "model": target_model,
             "elapsed_ms": round(elapsed_ms, 2),
-            "prompt_eval_count": prompt_eval_count if isinstance(prompt_eval_count, int) else None,
-            "eval_count": eval_count if isinstance(eval_count, int) else None,
-            "eval_duration_ns": eval_duration if isinstance(eval_duration, int) else None,
+            "prompt_eval_count": prompt_eval_count if _is_int(prompt_eval_count) else None,
+            "eval_count": eval_count if _is_int(eval_count) else None,
+            "eval_duration_ns": eval_duration if _is_int(eval_duration) else None,
             "tok_per_sec": tok_per_sec,
         }
-        return data.get("response", "").strip()
+        raw_response = data.get("response")
+        return raw_response.strip() if isinstance(raw_response, str) else ""

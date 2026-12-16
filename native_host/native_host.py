@@ -20,6 +20,10 @@ import server_controller  # noqa: E402
 MAX_MESSAGE_BYTES = 1024 * 1024  # 1 MiB safety limit for Native Messaging stdin
 
 
+class FramingOverflowError(ValueError):
+    """Raised when a Native Messaging length prefix exceeds MAX_MESSAGE_BYTES."""
+
+
 def configure_logging(log_file: Path | None = None) -> logging.Logger:
     paths = server_controller.default_paths()
     target = log_file or paths.native_host_log_file
@@ -77,7 +81,9 @@ def read_message(stream: BinaryIO) -> Any | None:
     if msg_length == 0:
         raise ValueError("Empty Native Messaging payload")
     if msg_length > MAX_MESSAGE_BYTES:
-        raise ValueError(f"Native Messaging payload exceeds limit: {msg_length} bytes")
+        raise FramingOverflowError(
+            f"Native Messaging payload exceeds limit: {msg_length} bytes"
+        )
 
     raw_payload = _read_exact(stream, msg_length)
     if len(raw_payload) < msg_length:
@@ -132,6 +138,17 @@ def serve_streams(
         except EOFError as exc:
             log.warning("EOF while reading native message: %s", exc)
             return 0
+        except FramingOverflowError as exc:
+            log.error("Native message framing overflow; closing stream: %s", exc)
+            write_message(
+                stdout_stream,
+                server_controller.build_response(
+                    ok=False,
+                    status="error",
+                    message=f"Pesan Native Messaging tidak valid: {exc}",
+                ),
+            )
+            return 1
         except Exception as exc:
             log.exception("Invalid native message input: %s", exc)
             write_message(

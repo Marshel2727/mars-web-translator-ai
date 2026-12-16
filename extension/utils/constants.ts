@@ -110,6 +110,8 @@ export const BLOCKED_PATHS: readonly BlockedPathRule[] = [
 ];
 
 export const MAX_BATCH_SIZE = 20;
+export const MAX_TRANSLATE_ITEM_CHARS = 4000;
+export const MAX_BATCH_TOTAL_CHARS = 40000;
 export const PRIORITY_MICRO_BATCH_SIZE = 5;
 export const BACKGROUND_BATCH_SIZE = 12;
 export const MAX_PRIORITY_NODES_PER_SCAN = 40;

@@ -1,6 +1,8 @@
 import {
   BACKGROUND_BATCH_PAUSE_MS,
   BACKGROUND_BATCH_SIZE,
+  MAX_BATCH_TOTAL_CHARS,
+  MAX_TRANSLATE_ITEM_CHARS,
   PRIORITY_MICRO_BATCH_SIZE,
 } from '~/utils/constants';
 import type { TranslateItem } from '~/utils/types';
@@ -154,13 +156,17 @@ export function createBatchExecutor({
     const timestamp = Date.now();
     const signal = batchContext?.signal;
 
+    let totalChars = 0;
     for (const node of batchNodes) {
       const originalText = node.nodeValue ?? '';
       const trimmedText = originalText.trim();
-      if (!trimmedText) continue;
+      if (!trimmedText || trimmedText.length > MAX_TRANSLATE_ITEM_CHARS) continue;
 
       let id = idByTrimmedText.get(trimmedText);
       if (!id) {
+        if (uniqueItems.length > 0 && totalChars + trimmedText.length > MAX_BATCH_TOTAL_CHARS) {
+          continue;
+        }
         id = `mars-${timestamp}-${uniqueItems.length}`;
         idByTrimmedText.set(trimmedText, id);
         nodesById.set(id, []);
@@ -168,6 +174,7 @@ export function createBatchExecutor({
           id,
           text: trimmedText,
         });
+        totalChars += trimmedText.length;
       }
 
       nodesById.get(id)?.push({

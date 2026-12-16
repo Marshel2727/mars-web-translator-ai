@@ -1,6 +1,13 @@
-import type { ReactNode } from "react";
+import { isValidElement, type ReactNode } from "react";
 import Image from "next/image";
-import { AlertTriangle, Info, Lightbulb, ShieldAlert } from "lucide-react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  Info,
+  Lightbulb,
+  OctagonAlert,
+  ShieldAlert,
+} from "lucide-react";
 import { MarkdownAsync, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { codeToHtml } from "shiki";
@@ -104,7 +111,7 @@ function rehypeDocsEnhancements() {
               typeof firstChild.value === "string"
             ) {
               const calloutMatch = firstChild.value.match(
-                /^\[!(NOTE|IMPORTANT|WARNING|TIP)\]\s*(?:\r?\n)?/i
+                /^\[!(NOTE|IMPORTANT|WARNING|TIP|CAUTION)\]\s*(?:\r?\n)?/i
               );
               if (calloutMatch) {
                 const kind = calloutMatch[1].toLowerCase();
@@ -172,11 +179,53 @@ function rehypeDocsEnhancements() {
 
 function extractFallbackText(children: ReactNode): string {
   if (typeof children === "string") return children.replace(/\n$/, "");
+  if (typeof children === "number") return String(children);
   if (Array.isArray(children)) return children.map(extractFallbackText).join("");
+  if (isValidElement<{ children?: ReactNode }>(children)) {
+    return extractFallbackText(children.props.children);
+  }
   return "";
 }
 
-type CalloutKind = "note" | "important" | "warning" | "tip";
+function isSafeHref(href: string | undefined): href is string {
+  if (!href) return false;
+  const trimmed = href.trim();
+  if (!trimmed) return false;
+  if (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../")
+  ) {
+    return !trimmed.startsWith("//");
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === "http:" ||
+      parsed.protocol === "https:" ||
+      parsed.protocol === "mailto:"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isSafeImageSrc(src: string): boolean {
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+type CalloutKind = "note" | "important" | "warning" | "tip" | "caution";
 
 const CALLOUT_CONFIG: Record<
   CalloutKind,
@@ -214,6 +263,13 @@ const CALLOUT_CONFIG: Record<
       "border-emerald-500/35 bg-emerald-500/[0.08] dark:border-emerald-400/30 dark:bg-emerald-400/[0.08]",
     headerClass: "text-emerald-700 dark:text-emerald-300",
     Icon: Lightbulb,
+  },
+  caution: {
+    label: "Perhatian",
+    containerClass:
+      "border-rose-500/35 bg-rose-500/[0.08] dark:border-rose-400/30 dark:bg-rose-400/[0.08]",
+    headerClass: "text-rose-700 dark:text-rose-300",
+    Icon: OctagonAlert,
   },
 };
 
@@ -300,16 +356,31 @@ const markdownComponents: Components = {
     </code>
   ),
   a: ({ href, children, ...props }) => {
+    const linkClass =
+      "font-medium text-accent underline decoration-accent/40 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent-hover";
+
+    if (!isSafeHref(href)) {
+      return <span className="font-medium text-primary">{children}</span>;
+    }
+
+    const isInternalRoute = href.startsWith("/") && !href.startsWith("//");
+    if (isInternalRoute) {
+      return (
+        <Link href={href} className={linkClass}>
+          {children}
+        </Link>
+      );
+    }
+
     const isExternal =
-      typeof href === "string" &&
-      (href.startsWith("http://") || href.startsWith("https://"));
+      href.startsWith("http://") || href.startsWith("https://");
 
     return (
       <a
         href={href}
         target={isExternal ? "_blank" : undefined}
         rel={isExternal ? "noopener noreferrer" : undefined}
-        className="font-medium text-accent underline decoration-accent/40 underline-offset-4 transition-colors hover:text-accent-hover hover:decoration-accent-hover"
+        className={linkClass}
         {...props}
       >
         {children}
@@ -398,7 +469,7 @@ const markdownComponents: Components = {
             width={1408}
             height={768}
             unoptimized
-            priority
+            loading="eager"
             className="block dark:hidden w-full h-auto"
           />
           <Image
@@ -407,7 +478,7 @@ const markdownComponents: Components = {
             width={1408}
             height={768}
             unoptimized
-            priority
+            loading="eager"
             className="hidden dark:block w-full h-auto"
           />
           {caption && (
@@ -419,9 +490,12 @@ const markdownComponents: Components = {
       );
     }
 
-    if (!resolvedSrc) {
+    if (!isSafeImageSrc(resolvedSrc)) {
       return null;
     }
+
+    const isExternal =
+      resolvedSrc.startsWith("http://") || resolvedSrc.startsWith("https://");
 
     return (
       <span className="not-prose my-6 block overflow-hidden rounded-2xl border border-border bg-surface/85 shadow-sm">
@@ -431,6 +505,7 @@ const markdownComponents: Components = {
           width={1408}
           height={768}
           sizes="(max-width: 768px) 100vw, 768px"
+          unoptimized={isExternal}
           className="block w-full h-auto"
         />
         {caption && (

@@ -140,7 +140,11 @@ _NON_WORD_RE = re.compile(r"[^a-z\s-]")
 def _normalize_words(text: str) -> list[str]:
     cleaned = _STRIP_TECHNICAL_RE.sub(" ", text)
     normalized = _NON_WORD_RE.sub(" ", cleaned.lower())
-    return [word for word in normalized.split() if len(word) >= 2]
+    return [
+        stripped
+        for word in normalized.split()
+        if len(stripped := word.strip("-")) >= 2
+    ]
 
 
 def detect_language(text: str) -> tuple[str, float]:

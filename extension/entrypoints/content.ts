@@ -114,6 +114,7 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       observerAndSpa.dispose();
       viewportTranslator.dispose();
+      textReplacer.dispose?.();
       disposeRuntimeListeners();
       disposeSubtitleTranslator();
       removeTooltip();

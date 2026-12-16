@@ -8,9 +8,10 @@ from typing import Any
 from eval_core.metrics import extract_technical_tokens
 
 _TIMING_LINE_RE = re.compile(
-    r"^(?P<start>(?:\d{2}:)?\d{2}:\d{2}\.\d{3})\s+-->\s+"
-    r"(?P<end>(?:\d{2}:)?\d{2}:\d{2}\.\d{3})(?P<settings>.*)$"
+    r"^(?P<start>(?:\d{2,}:)?\d{2}:\d{2}\.\d{3})\s+-->\s+"
+    r"(?P<end>(?:\d{2,}:)?\d{2}:\d{2}\.\d{3})(?P<settings>.*)$"
 )
+_VTT_HEADER_BLOCK_RE = re.compile(r"^(?:WEBVTT|NOTE|STYLE|REGION)(?:[\s\t]|$)")
 
 
 def timestamp_to_seconds(ts: str) -> float:
@@ -36,7 +37,7 @@ def parse_webvtt(vtt_text: str) -> list[dict[str, str]]:
         lines = [ln for ln in block.split("\n") if ln != ""]
         if not lines:
             continue
-        if lines[0].startswith("WEBVTT") or lines[0].startswith(("NOTE", "STYLE", "REGION")):
+        if _VTT_HEADER_BLOCK_RE.match(lines[0]):
             continue
 
         timing_idx = -1
@@ -82,7 +83,10 @@ def render_webvtt(cues: list[dict[str, str]], translated_texts: list[str] | None
             block_lines.append(cue["cue_id"])
         timing = cue.get("timing") or f"{cue['start']} --> {cue['end']}{cue.get('settings', '')}"
         block_lines.append(timing)
-        block_lines.append(body.strip() or cue["text"])
+        normalized_body = re.sub(
+            r"\n{2,}", "\n", body.replace("\r\n", "\n").replace("\r", "\n")
+        ).strip()
+        block_lines.append(normalized_body or cue["text"])
         parts.append("\n".join(block_lines))
         parts.append("")
     return "\n".join(parts)
@@ -95,6 +99,8 @@ def compute_subtitle_metrics(
     elapsed_s: float,
 ) -> dict[str, Any]:
     """Verify WebVTT round-trip timestamp integrity, RTF, and token preservation."""
+    if len(translated_texts) != len(orig_cues):
+        raise ValueError("Jumlah terjemahan harus sama dengan jumlah cue WebVTT.")
     reparsed = parse_webvtt(reconstructed_vtt)
     exact_timings = sum(
         1

@@ -1,4 +1,4 @@
-import { SKIP_SELECTOR } from '~/utils/constants';
+import { MAX_TRANSLATE_ITEM_CHARS, SKIP_SELECTOR } from '~/utils/constants';
 import { isIndonesianPage, shouldSkipTranslation } from '~/utils/language_detector';
 
 export interface DomScannerOptions {
@@ -254,6 +254,7 @@ export function isGoodText(
 
   const cleanText = String(text).trim();
   if (!cleanText) return false;
+  if (cleanText.length > MAX_TRANSLATE_ITEM_CHARS) return false;
   if (PURE_NON_WORD_PATTERN.test(cleanText)) return false;
   if (isCompactMetadataOrUrl(cleanText)) return false;
   if (isCodeLikeToken(cleanText)) return false;

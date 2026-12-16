@@ -1,5 +1,9 @@
 import { api as defaultApi } from '~/utils/api';
-import { MAX_BATCH_SIZE } from '~/utils/constants';
+import {
+  MAX_BATCH_SIZE,
+  MAX_BATCH_TOTAL_CHARS,
+  MAX_TRANSLATE_ITEM_CHARS,
+} from '~/utils/constants';
 import type {
   TranslateItem,
   VideoSubtitleInfo,
@@ -15,7 +19,7 @@ import {
 import { showSubtitleStatus } from './toast_ui';
 import { parseVTT, reconstructVTT } from './vtt_parser';
 
-let fmTranscriptScraped = false;
+let fmScrapedHref: string | null = null;
 let lastTranslateAborted = false;
 
 /**
@@ -40,11 +44,30 @@ export async function translateSubtitleChunks(
 
   let completed = 0;
   let consecutiveErrors = 0;
+  const translatableItems: TranslateItem[] = [];
+  for (const item of items) {
+    if (!item.text || item.text.length > MAX_TRANSLATE_ITEM_CHARS) {
+      translatedMap[item.id] = item.text;
+    } else {
+      translatableItems.push(item);
+    }
+  }
 
-  for (let i = 0; i < items.length; i += chunkSize) {
-    const chunk = items.slice(i, i + chunkSize);
+  let cursor = 0;
+  while (cursor < translatableItems.length) {
+    const chunk: TranslateItem[] = [];
+    let chunkChars = 0;
+    while (cursor < translatableItems.length && chunk.length < chunkSize) {
+      const nextItem = translatableItems[cursor]!;
+      if (chunk.length > 0 && chunkChars + nextItem.text.length > MAX_BATCH_TOTAL_CHARS) {
+        break;
+      }
+      chunk.push(nextItem);
+      chunkChars += nextItem.text.length;
+      cursor += 1;
+    }
 
-    const progress = Math.round((completed / items.length) * 100);
+    const progress = Math.round((completed / translatableItems.length) * 100);
     showSubtitleStatus('Menerjemahkan Subtitle...', progress);
 
     try {
@@ -86,7 +109,7 @@ export async function translateSubtitleChunks(
       abortedTranslationMaps.add(translatedMap);
       showSubtitleStatus('Server Backend Mati / Offline', null, false, true);
 
-      items.slice(i + chunkSize).forEach((item) => {
+      translatableItems.slice(cursor).forEach((item) => {
         translatedMap[item.id] = item.text;
       });
       break;
@@ -124,7 +147,8 @@ export function scanVideoInfo(): VideoSubtitleInfo {
     subtitleDetected: false,
     subtitleFormat: win.marsVideoInfo?.subtitleFormat || null,
     subtitleLoadMethod: win.marsVideoInfo?.subtitleLoadMethod || null,
-    subtitleStatus: win.marsSubtitleDetected ? 'done' : 'idle',
+    subtitleStatus:
+      win.marsVideoInfo?.subtitleStatus || (win.marsSubtitleDetected ? 'done' : 'idle'),
     tracks,
     interceptorPresent: Boolean(win._marsSubtitleInterceptorInjected),
   };
@@ -169,7 +193,7 @@ export async function processTrackElement(
   const src = track.getAttribute('src');
   if (!src) return;
 
-  if (!src.includes('.vtt')) {
+  if (!src.toLowerCase().includes('.vtt')) {
     if (track.kind !== 'subtitles' && track.kind !== 'captions') return;
   }
 
@@ -218,23 +242,25 @@ export async function processTrackElement(
       absoluteSrc,
       callbacks,
     );
-    const translatedContent = reconstructVTT(parsed.structure, translatedMap);
-
-    const blob = new Blob([translatedContent], { type: 'text/vtt' });
-    const blobUrl = URL.createObjectURL(blob);
-
-    const previousBlobUrl = track.getAttribute('data-mars-blob-url');
-    if (previousBlobUrl) {
-      URL.revokeObjectURL(previousBlobUrl);
-    }
-
-    track.setAttribute('src', blobUrl);
-    track.setAttribute('data-mars-blob-url', blobUrl);
-    track.setAttribute('data-mars-translated', 'true');
     const aborted = abortedTranslationMaps.has(translatedMap);
-    win.marsVideoInfo.subtitleStatus = aborted ? 'error' : 'done';
+    if (aborted) {
+      track.setAttribute('data-mars-translated', 'error');
+      win.marsVideoInfo.subtitleStatus = 'error';
+    } else {
+      const translatedContent = reconstructVTT(parsed.structure, translatedMap);
 
-    if (!aborted) {
+      const blob = new Blob([translatedContent], { type: 'text/vtt' });
+      const blobUrl = URL.createObjectURL(blob);
+
+      const previousBlobUrl = track.getAttribute('data-mars-blob-url');
+      if (previousBlobUrl) {
+        URL.revokeObjectURL(previousBlobUrl);
+      }
+
+      track.setAttribute('src', blobUrl);
+      track.setAttribute('data-mars-blob-url', blobUrl);
+      track.setAttribute('data-mars-translated', 'true');
+      win.marsVideoInfo.subtitleStatus = 'done';
       showSubtitleStatus('Subtitle Diterjemahkan', 100, true);
     }
   } catch (err) {
@@ -254,18 +280,25 @@ export async function processTrackElement(
  */
 export function setupTrackInterceptor(
   callbacks: SubtitleTranslatorCallbacks = {},
-): MutationObserver | null {
+): Pick<MutationObserver, 'disconnect'> | null {
   if (typeof document === 'undefined') return null;
 
   if (!document.documentElement) {
-    window.addEventListener(
-      'DOMContentLoaded',
-      () => {
-        setupTrackInterceptor(callbacks);
+    let deferredObserver: Pick<MutationObserver, 'disconnect'> | null = null;
+    let disposed = false;
+    const onDomReady = (): void => {
+      if (disposed) return;
+      deferredObserver = setupTrackInterceptor(callbacks);
+    };
+    window.addEventListener('DOMContentLoaded', onDomReady, { once: true });
+    return {
+      disconnect(): void {
+        disposed = true;
+        window.removeEventListener('DOMContentLoaded', onDomReady);
+        deferredObserver?.disconnect();
+        deferredObserver = null;
       },
-      { once: true },
-    );
-    return null;
+    };
   }
 
   document.querySelectorAll('track').forEach((track) => {
@@ -317,13 +350,14 @@ export function setupTrackInterceptor(
 export async function scrapeFrontendMastersTranscript(
   callbacks: SubtitleTranslatorCallbacks = {},
 ): Promise<void> {
-  if (fmTranscriptScraped) return;
+  const currentHref = location.href;
+  if (fmScrapedHref === currentHref) return;
   if (!location.hostname.includes('frontendmasters.com')) return;
 
   const transcriptLines = document.querySelectorAll('div.transcripts a.line');
   if (transcriptLines.length < 5) return;
 
-  fmTranscriptScraped = true;
+  fmScrapedHref = currentHref;
   console.log(
     `[Mars Translator] 🕵️ Menemukan ${transcriptLines.length} baris transcript Frontend Masters. Memulai Pre-Fetch...`,
   );
@@ -339,7 +373,7 @@ export async function scrapeFrontendMastersTranscript(
   });
 
   if (items.length === 0) {
-    fmTranscriptScraped = false;
+    fmScrapedHref = null;
     return;
   }
 
@@ -364,11 +398,13 @@ export async function scrapeFrontendMastersTranscript(
       console.log(
         '[Mars Translator] ✅ Seluruh transcript Frontend Masters berhasil di-cache.',
       );
+    } else {
+      fmScrapedHref = null;
     }
   } catch (err) {
     console.error('[Mars Translator] Gagal mem-pre-fetch transcript:', err);
     showSubtitleStatus('Gagal cache transcript', null, false, true);
-    fmTranscriptScraped = false;
+    fmScrapedHref = null;
   }
 }
 
@@ -399,6 +435,7 @@ export async function restoreSubtitle(): Promise<void> {
     });
   }
 
+  fmScrapedHref = null;
   const win = getMarsWindow();
   win.marsSubtitleDetected = false;
   win.marsSubtitleDetectedType = null;

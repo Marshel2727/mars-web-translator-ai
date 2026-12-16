@@ -32,6 +32,6 @@ export const DOCS_NAV: DocNavItem[] = [
     title: "Roadmap & Evaluasi",
     shortTitle: "Roadmap & Evaluasi",
     description:
-      "Status rilis v0.3.0-dev.1, metrik evaluasi dataset V3, rencana pengembangan, serta panduan troubleshooting.",
+      "Status rilis v0.3.0-dev.1, metrik korpus evaluasi, rencana pengembangan, serta panduan troubleshooting.",
   },
 ];

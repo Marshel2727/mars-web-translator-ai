@@ -49,9 +49,11 @@ async function CachedDocContent({ slug }: { slug: string }) {
     <div className="flex items-start gap-8 xl:gap-10">
       <article className="min-w-0 flex-1 max-w-3xl 2xl:max-w-4xl">
         <header className="mb-6 sm:mb-8 border-b border-border pb-6">
-          <span className="inline-flex items-center rounded-full border border-border bg-elevated px-3 py-1 text-xs font-medium text-accent">
-            {doc.badge}
-          </span>
+          {doc.badge && (
+            <span className="inline-flex items-center rounded-full border border-border bg-elevated px-3 py-1 text-xs font-medium text-accent">
+              {doc.badge}
+            </span>
+          )}
           <h1 className="mt-4 text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-primary">
             {doc.title}
           </h1>
@@ -60,7 +62,7 @@ async function CachedDocContent({ slug }: { slug: string }) {
           </p>
         </header>
 
-        <TableOfContents headings={doc.headings} variant="mobile" />
+        <TableOfContents key={`toc-mobile-${doc.slug}`} headings={doc.headings} variant="mobile" />
 
         <MarkdownRenderer content={doc.content} />
 
@@ -104,7 +106,7 @@ async function CachedDocContent({ slug }: { slug: string }) {
         )}
       </article>
 
-      <TableOfContents headings={doc.headings} variant="desktop" />
+      <TableOfContents key={`toc-desktop-${doc.slug}`} headings={doc.headings} variant="desktop" />
     </div>
   );
 }

@@ -103,9 +103,6 @@ def _chunk_items(
     """Split items into chunks where total text length <= max_chars per chunk."""
     if max_chars <= 0:
         raise ValueError("Ukuran chunk harus lebih dari nol.")
-    oversized = [item.id for item in items if len(item.text) > max_chars]
-    if oversized:
-        raise ValueError(f"Item melebihi batas chunk: {', '.join(oversized)}")
 
     chunks: list[list[TranslateItem]] = []
     current_chunk: list[TranslateItem] = []

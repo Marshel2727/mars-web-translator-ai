@@ -30,9 +30,10 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
 
     s4_n_items = int(s4_warm_rpt.get("total_items", 300))
     s4_cold_m, _ = rep_stat(s4_cold_rpt, "total_elapsed_s")
-    s4_warm_m, _ = rep_stat(s4_warm_rpt, "total_elapsed_s")
+    s4_warm_m, s4_warm_sd = rep_stat(s4_warm_rpt, "total_elapsed_s")
     s4_warm_segs, _ = rep_stat(s4_warm_rpt, "segments_per_sec")
-    s4_speedup = round(s4_cold_m, 2) / round(s4_warm_m, 2)
+    s4_warm_denom = round(s4_warm_m, 2) or s4_warm_m
+    s4_speedup = (round(s4_cold_m, 2) / s4_warm_denom) if s4_warm_denom > 0 else 0.0
 
     sub_runs = {r["code"]: r for r in sub_rpt["runs"]}
     sub_cold = sub_runs["SUB-1"]
@@ -42,7 +43,9 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
     sub_dur_s = float(sub_cold["video_duration_s"])
     sub_cues = int(sub_cold["cue_count"])
     sub_rtf = float(sub_cold["rtf"])
-    sub_speedup = round(sub_cold_s, 2) / round(sub_warm_s, 2)
+    sub_ttpr = float(sub_cold.get("ttpr", 1.0))
+    sub_warm_denom = round(sub_warm_s, 2) or sub_warm_s
+    sub_speedup = (round(sub_cold_s, 2) / sub_warm_denom) if sub_warm_denom > 0 else 0.0
 
     W, H = 1600, 640
     out: list[str] = [
@@ -78,10 +81,12 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
 
     out.append(f'<text x="{(px0+px1)/2:.1f}" y="{py1+42}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="13" font-weight="600" fill="#1E293B">Latensi Pengiriman ke Klien (detik) — lebih pendek lebih responsif</text>')
 
+    ws_total_ratio = (rest_s / ws_total_s) if ws_total_s > 0 else 0.0
+    ws_ttfw_ratio = (rest_s / ws_ttfw_s) if ws_ttfw_s > 0 else 0.0
     bars_a = [
         ("REST /translate/batch", "(Tunggu seluruh 20 segmen)", rest_s, f"{fmt_id(rest_s, 2)} s (1,00×)", "#64748B", "#475569"),
-        ("WS /ws/translate (Total)", "(Seluruh 20 segmen selesai)", ws_total_s, f"{fmt_id(ws_total_s, 2)} s ({fmt_id(rest_s/ws_total_s, 2)}×)", "#3B82F6", "#1D4ED8"),
-        ("WS Gelombang #1 (TTFW)", "(Tampil pertama di layar)", ws_ttfw_s, f"{fmt_id(ws_ttfw_s, 2)} s ({fmt_id(rest_s/ws_ttfw_s, 2)}× lebih cepat)", "#10B981", "#047857"),
+        ("WS /ws/translate (Total)", "(Seluruh 20 segmen selesai)", ws_total_s, f"{fmt_id(ws_total_s, 2)} s ({fmt_id(ws_total_ratio, 2)}×)", "#3B82F6", "#1D4ED8"),
+        ("WS Gelombang #1 (TTFW)", "(Tampil pertama di layar)", ws_ttfw_s, f"{fmt_id(ws_ttfw_s, 2)} s ({fmt_id(ws_ttfw_ratio, 2)}× lebih cepat)", "#10B981", "#047857"),
     ]
     row_h = (py1 - py0) / len(bars_a)
     for i, (lbl1, lbl2, sec, val_lbl, fill_c, stroke_c) in enumerate(bars_a):
@@ -134,7 +139,7 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
 
     def sy_log(sec: float) -> float:
         lo, hi = math.log10(y_min_log), math.log10(y_max_log)
-        return qy1 - (math.log10(sec) - lo) / (hi - lo) * (qy1 - qy0)
+        return qy1 - (math.log10(max(sec, y_min_log)) - lo) / (hi - lo) * (qy1 - qy0)
 
     for yt, lbl in ((0.01, "0,01"), (0.1, "0,1"), (1.0, "1"), (10.0, "10"), (100.0, "100"), (1000.0, "1.000")):
         yp = sy_log(yt)
@@ -202,7 +207,7 @@ def build_figure6_svg() -> tuple[str, dict[str, Any]]:
         out.append(f'<text x="{gcx:.1f}" y="{qy1+35}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="11" fill="#475569">{esc(g_sub)}</text>')
 
     out.append(
-        f'<text x="836" y="604" font-family="{FONT_FAMILY}" font-size="11" fill="#64748B">Sumber: s1_mask_t0.json, s4_warm_bs10.json (n = 3; SD warm ±0,02 s), dan live_subtitle_e2e.json (TTPR = 1,0000).</text>'
+        f'<text x="836" y="604" font-family="{FONT_FAMILY}" font-size="11" fill="#64748B">Sumber: s1_mask_t0.json, s4_warm_bs10.json (n = {int(s4_warm_rpt.get("repeats", 3))}; SD warm ±{fmt_id(s4_warm_sd, 2)} s), dan live_subtitle_e2e.json (TTPR = {fmt_id(sub_ttpr, 4)}).</text>'
     )
     out.append("</svg>")
     return "\n".join(out), {

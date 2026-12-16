@@ -11,8 +11,8 @@ TRANSLATION_PROFILE_VERSION = "1"
 
 def resolve_generation_options(options: Any = None) -> dict[str, int | float]:
     resolved: dict[str, int | float] = {
-        "num_ctx": settings.DEFAULT_NUM_CTX,
-        "num_predict": settings.DEFAULT_NUM_PREDICT,
+        "num_ctx": int(settings.DEFAULT_NUM_CTX),
+        "num_predict": int(settings.DEFAULT_NUM_PREDICT),
         "temperature": 0.1,
         "top_p": 0.9,
     }
@@ -22,7 +22,7 @@ def resolve_generation_options(options: Any = None) -> dict[str, int | float]:
     for field in resolved:
         value = options.get(field) if isinstance(options, dict) else getattr(options, field, None)
         if value is not None:
-            resolved[field] = value
+            resolved[field] = int(value) if field in ("num_ctx", "num_predict") else float(value)
     return resolved
 
 

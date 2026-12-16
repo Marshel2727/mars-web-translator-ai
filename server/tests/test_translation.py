@@ -830,3 +830,38 @@ async def test_translate_batch_stream_explain_single_item_chunk(mock_ollama_clie
         [("e2", five_point_2, False)],
     ]
     assert "<text_to_explain>" in mock_ollama_client.generate.call_args_list[0].args[0]
+
+
+def test_chunk_items_places_oversized_single_item_in_own_chunk():
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="1", text="short"),
+        TranslateItem(id="2", text="this item is longer than twenty chars"),
+        TranslateItem(id="3", text="end"),
+    ]
+    chunks = service._chunk_items(items, max_chars=20)
+    assert [[i.id for i in c] for c in chunks] == [["1"], ["2"], ["3"]]
+
+
+@pytest.mark.asyncio
+async def test_batch_translate_caches_completed_chunk_before_later_chunk_fails(mock_ollama_client):
+    from app.clients.ollama_client import OllamaTimeoutError
+
+    mock_ollama_client.generate.side_effect = [
+        "[1] Kalimat satu",
+        OllamaTimeoutError("timeout on chunk 2"),
+    ]
+    service = TranslatorService()
+    items = [
+        TranslateItem(id="1", text="Sentence one here"),
+        TranslateItem(id="2", text="Sentence two here"),
+    ]
+
+    with patch("app.services.translator_service.settings.MAX_BATCH_CHARS", 20):
+        with pytest.raises(OllamaTimeoutError):
+            await service.translate_batch(items, "translate")
+
+    cached = await TranslationCacheService().get(
+        "Sentence one here", "translate", service.translation_profile()
+    )
+    assert cached == "Kalimat satu"

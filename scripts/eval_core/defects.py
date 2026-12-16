@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -598,8 +599,11 @@ def collect_pytest_counts(tests_dir: Path | None = None) -> dict[str, int]:
         proc = subprocess.run(
             cmd,
             cwd=str(REPO_ROOT),
+            env={**os.environ, "PYTHONUTF8": "1"},
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=30,
         )
@@ -720,8 +724,11 @@ def collect_glossary_replay_reports(
             proc = subprocess.run(
                 [py_exe, "-c", code],
                 cwd=str(REPO_ROOT),
+                env={**os.environ, "PYTHONUTF8": "1"},
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
                 timeout=30,
             )

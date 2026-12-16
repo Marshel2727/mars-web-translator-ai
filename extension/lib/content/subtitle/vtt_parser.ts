@@ -16,7 +16,9 @@ export interface ParsedVTTResult {
  * Parses WebVTT / SRT-style subtitle text into translatable items and structural blocks.
  */
 export function parseVTT(content: string): ParsedVTTResult {
-  const lines = content.split('\n');
+  const lines = String(content ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n');
   const items: TranslateItem[] = [];
   const structure: ParsedVTTBlock[] = [];
   let idCounter = 0;

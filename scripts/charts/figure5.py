@@ -72,7 +72,8 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
         )
     bs1_ref = round(s3_rows[0]["time_mean"], 2)
     for row in s3_rows:
-        row["speedup"] = bs1_ref / round(row["time_mean"], 2)
+        denom = round(row["time_mean"], 2)
+        row["speedup"] = (bs1_ref / denom) if denom > 0 else 0.0
 
     s1_mask_rpt = load_json("s1_mask_t0.json")
     s2_n_items = int(s1_mask_rpt.get("total_items", 300))
@@ -115,7 +116,7 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
 
     def sx_a(sec: float) -> float:
         lo, hi = math.log10(x_min_a), math.log10(x_max_a)
-        return ax0 + (math.log10(sec) - lo) / (hi - lo) * (ax1 - ax0)
+        return ax0 + (math.log10(max(sec, 1e-6)) - lo) / (hi - lo) * (ax1 - ax0)
 
     def sy_a(chrf: float) -> float:
         return ay1 - (chrf - y_min_a) / (y_max_a - y_min_a) * (ay1 - ay0)
@@ -288,7 +289,7 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
             out.append(f'<line x1="{fx:.1f}" y1="{fy:.1f}" x2="{fx:.1f}" y2="{by_p+badge_h:.1f}" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3,2"/>')
             out.append(f'<rect x="{bx_p:.1f}" y="{by_p:.1f}" width="{badge_w}" height="{badge_h}" rx="5" fill="#FFFFFF" stroke="#059669" stroke-width="1.3"/>')
             out.append(f'<text x="{fx:.1f}" y="{by_p+15:.1f}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="11.2" font-weight="700" fill="#DC2626">{badge_txt}</text>')
-            out.append(f'<text x="{fx:.1f}" y="{by_p+30:.1f}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="10.5" font-weight="600" fill="#047857">0 regresi (TTPR 1,0000)</text>')
+            out.append(f'<text x="{fx:.1f}" y="{by_p+30:.1f}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="10.5" font-weight="600" fill="#047857">{row["reg"]} regresi (TTPR {fmt_id(row["ttpr"], 4)})</text>')
         else:
             badge_w, badge_h = 76, 20
             bx_p = fx - badge_w / 2
@@ -300,8 +301,9 @@ def build_figure5_svg() -> tuple[str, dict[str, Any]]:
             out.append(f'<rect x="{bx_p:.1f}" y="{by_p:.1f}" width="{badge_w}" height="{badge_h}" rx="4" fill="#FFFFFF" fill-opacity="0.95" stroke="#DC2626" stroke-width="1"/>')
             out.append(f'<text x="{fx:.1f}" y="{by_p+14:.1f}" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="11" font-weight="700" fill="#DC2626">{badge_txt}</text>')
 
+    bs10_row = s3_rows[2]
     out.append(
-        f'<text x="836" y="644" font-family="{FONT_FAMILY}" font-size="11" fill="#64748B">Catatan: Percepatan (Speedup) dihitung relatif terhadap BS-1 ({fmt_id(bs1_ref, 2)} s); BS-10 mempertahankan TTPR 1,0000 dan chrF tertinggi kedua (80,66).</text>'
+        f'<text x="836" y="644" font-family="{FONT_FAMILY}" font-size="11" fill="#64748B">Catatan: Percepatan (Speedup) dihitung relatif terhadap BS-1 ({fmt_id(bs1_ref, 2)} s); BS-10 mempertahankan TTPR {fmt_id(bs10_row["ttpr"], 4)} dan chrF {fmt_id(bs10_row["chrf"], 2)}.</text>'
     )
     out.append("</svg>")
     return "\n".join(out), {"s2": s2_points, "s3": s3_rows}

@@ -1,11 +1,15 @@
-import asyncio
 import os
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
+
+_SERVER_DIR = str(Path(__file__).resolve().parents[1])
+if _SERVER_DIR not in sys.path:
+    sys.path.insert(0, _SERVER_DIR)
 
 TEST_API_TOKEN = "test-token-0123456789-abcdefghijklmnopqrstuvwxyz"
 os.environ["MARS_API_TOKEN"] = TEST_API_TOKEN
@@ -20,11 +24,12 @@ def temp_db_path():
     with patch("app.services.cache_service._DB_PATH", new=Path(path)):
         yield path
         
-    if os.path.exists(path):
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    for candidate in (path, f"{path}-wal", f"{path}-shm"):
+        if os.path.exists(candidate):
+            try:
+                os.remove(candidate)
+            except OSError:
+                pass
 
 @pytest_asyncio.fixture(autouse=True)
 async def init_cache():

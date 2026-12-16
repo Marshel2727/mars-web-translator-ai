@@ -4,7 +4,12 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.clients.ollama_client import OllamaError, OllamaModelError, OllamaTimeoutError
+from app.clients.ollama_client import (
+    OllamaError,
+    OllamaGPUError,
+    OllamaModelError,
+    OllamaTimeoutError,
+)
 
 
 @dataclass
@@ -46,6 +51,8 @@ async def ollama_error_handler(_request: Request, exc: OllamaError) -> JSONRespo
         status_code, code = 504, "OLLAMA_TIMEOUT"
     elif isinstance(exc, OllamaModelError):
         status_code, code = 502, "OLLAMA_MODEL_ERROR"
+    elif isinstance(exc, OllamaGPUError):
+        status_code, code = 502, "GPU_REQUIRED"
     else:
         status_code, code = 502, "OLLAMA_UNAVAILABLE"
     return JSONResponse(
