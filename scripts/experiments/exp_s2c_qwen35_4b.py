@@ -6,7 +6,7 @@ Scientific protocol:
   - Model    : qwen3.5:4b (Ollama base model, prompts.py, think=False)
   - Mode     : --qa-mode mask
   - Decoding : --temperature 0.0 --top-p 1.0
-  - Stability: --warmup-batches 1 --repeats 3 --batch-size 10
+  - Stability: --warmup-batches 1 --repeats 3 --shuffle-seed 42 --batch-size 10
   - Output   : Artikel/eval_results/s2_qwen35_4b.json
 """
 
@@ -24,7 +24,7 @@ from _common import run_experiment_cli  # noqa: E402
 EXPERIMENT_SPEC: dict[str, Any] = {
     "code": "S2-C",
     "title": "Skenario 2-C: Pembandingan Model qwen3.5:4b (4B)",
-    "description": "Evaluasi kualitas & latensi model qwen3.5:4b dengan pipeline QA-Mask (T=0.0, top_p=1.0, warmup=1, n=3).",
+    "description": "Evaluasi kualitas & latensi model qwen3.5:4b dengan pipeline QA-Mask (T=0.0, top_p=1.0, warmup=1, n=3, shuffle_seed=42).",
     "runner": "venv",
     "script": "scripts/run_eval.py",
     "args": [
@@ -43,6 +43,8 @@ EXPERIMENT_SPEC: dict[str, Any] = {
         "1",
         "--repeats",
         "3",
+        "--shuffle-seed",
+        "42",
         "--batch-size",
         "10",
         "--output",

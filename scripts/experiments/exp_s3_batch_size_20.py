@@ -6,7 +6,7 @@ Scientific protocol:
   - Model    : mars-translator-gemma4:latest
   - Mode     : --qa-mode mask --batch-size 20
   - Decoding : --temperature 0.0 --top-p 1.0
-  - Stability: --warmup-batches 1 --repeats 3
+  - Stability: --warmup-batches 1 --repeats 3 --shuffle-seed 42
   - Output   : Artikel/eval_results/s3_bs20.json
 """
 
@@ -24,7 +24,7 @@ from _common import run_experiment_cli  # noqa: E402
 EXPERIMENT_SPEC: dict[str, Any] = {
     "code": "S3-BS20",
     "title": "Skenario 3: Ablasi Ukuran Batch BS-20 (Maksimum Batch, 25 Batch)",
-    "description": "Evaluasi throughput, latensi, dan fallback rate pada batch_size=20 (T=0.0, top_p=1.0, warmup=1, n=3).",
+    "description": "Evaluasi throughput, latensi, dan fallback rate pada batch_size=20 (T=0.0, top_p=1.0, warmup=1, n=3, shuffle_seed=42).",
     "runner": "venv",
     "script": "scripts/run_eval.py",
     "args": [
@@ -41,6 +41,8 @@ EXPERIMENT_SPEC: dict[str, Any] = {
         "1",
         "--repeats",
         "3",
+        "--shuffle-seed",
+        "42",
         "--batch-size",
         "20",
         "--output",

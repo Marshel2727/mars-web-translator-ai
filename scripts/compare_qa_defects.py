@@ -756,8 +756,17 @@ def collect_glossary_replay_reports(
 def _format_fallback_failsafe_cell(rpt: dict[str, Any] | None) -> str:
     if not rpt:
         return "—"
-    fb = float(rpt.get("fallback_rate", 0.0))
-    fs = float(rpt.get("final_failsafe_rate", rpt.get("qa_rejection_rate", 0.0)))
+    rep = rpt.get("repeated_stats")
+
+    def _stat_or(key: str, default: float) -> float:
+        if isinstance(rep, dict):
+            entry = rep.get(key)
+            if isinstance(entry, dict) and entry.get("mean") is not None:
+                return float(entry["mean"])
+        return float(rpt.get(key, default))
+
+    fb = _stat_or("fallback_rate", 0.0)
+    fs = _stat_or("final_failsafe_rate", float(rpt.get("qa_rejection_rate", 0.0)))
     return f"{fb:.2f}% / {fs:.2f}%"
 
 

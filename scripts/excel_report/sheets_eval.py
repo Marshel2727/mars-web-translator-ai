@@ -212,13 +212,15 @@ def build_tabel3_sheet(ctx: Any) -> None:
     t3_widths = [8, 46, 22, 8, 13, 14, 18, 20, 22, 12, 18, 10, 34, 18, 18, 18]
     for c_idx, w in enumerate(t3_widths, start=1):
         ws3.column_dimensions[get_column_letter(c_idx)].width = w
+    seed = ctx.on_report.get("shuffle_seed")
+    seed_note = f", shuffle_seed={seed}" if seed is not None else ""
     _style_sheet_banner(
         ws3,
         16,
         "Tabel 3 — Evaluasi Mutu Terjemahan, Pelestarian Token Teknis, dan Pemakaian VRAM (Skenario 1 & 2)",
         (
             f"Korpus: dataset/eval/eval.jsonl (N={ctx.total_items} pasang dokumentasi resmi; {ctx.tok_items} item bertoken teknis). "
-            "Baris S1-A dan S1-B terisi dari protokol terkunci (T=0.0, top_p=1.0, warmup=1, n=3); baris Delta terhitung otomatis."
+            f"Baris S1-A dan S1-B terisi dari protokol terkunci (T=0.0, top_p=1.0, warmup=1, n=3{seed_note}); baris Delta terhitung otomatis."
         ),
         sum(t3_widths),
         th,
@@ -275,10 +277,18 @@ def build_tabel3_sheet(ctx: Any) -> None:
             round(float(nv_pct), 1) if nv_pct is not None else None,
         ]
 
-    off_fb = float(ctx.off_report.get("fallback_rate", 0.0))
-    off_fs = float(ctx.off_report.get("final_failsafe_rate", ctx.off_report.get("qa_rejection_rate", 0.0)))
-    on_fb = float(ctx.on_report.get("fallback_rate", 0.0))
-    on_fs = float(ctx.on_report.get("final_failsafe_rate", ctx.on_report.get("qa_rejection_rate", 0.0)))
+    off_fb = ctx.rpt_val(ctx.off_report, "fallback_rate", 0.0)
+    off_fs = ctx.rpt_val(
+        ctx.off_report,
+        "final_failsafe_rate",
+        float(ctx.off_report.get("qa_rejection_rate", 0.0)),
+    )
+    on_fb = ctx.rpt_val(ctx.on_report, "fallback_rate", 0.0)
+    on_fs = ctx.rpt_val(
+        ctx.on_report,
+        "final_failsafe_rate",
+        float(ctx.on_report.get("qa_rejection_rate", 0.0)),
+    )
     delta_fb_fs = f"{on_fb - off_fb:+.2f} / {on_fs - off_fs:+.2f} pp"
 
     t3_rows: list[tuple[list[Any], bool]] = [
@@ -366,7 +376,7 @@ def build_tabel3_sheet(ctx: Any) -> None:
         )
 
     ws3["A14"] = (
-        "Catatan: Seluruh pengujian S1 & S2 dijalankan dengan greedy decoding (T=0.0, top_p=1.0, 1 warm-up batch, n=3). "
+        f"Catatan: Seluruh pengujian S1 & S2 dijalankan dengan greedy decoding (T=0.0, top_p=1.0, 1 warm-up batch, n=3{seed_note}). "
         "Kolom N–P mencatat VRAM perangkat keras aktual via nvidia-smi (puncak, delta dari idle, % dari 8.188 MiB). "
         "ᵃ S2-A adalah model berkonfigurasi Modelfile (mars-translator-gemma4:latest), sedangkan S2-B..S2-E adalah model dasar Ollama standar (prompts.py, think=False, num_ctx=4096). "
         "ᵇ S2-E (gemma4:12b-it-qat) berjalan dengan partial GPU offload (70% GPU / 30% CPU RAM) pada RTX 4060 8 GB."
@@ -568,12 +578,14 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
     t6_widths = [38, 15, 18, 18, 18, 18, 16, 16, 13, 18, 26, 34]
     for c_idx, w in enumerate(t6_widths, start=1):
         ws6.column_dimensions[get_column_letter(c_idx)].width = w
+    seed = ctx.on_report.get("shuffle_seed")
+    seed_note = f", shuffle_seed={seed}" if seed is not None else ""
     _style_sheet_banner(
         ws6,
         12,
         "Tabel 6 — Pengujian Kinerja Model (S2), Ukuran Batch (S3), dan Efisiensi Cache (S4)",
         (
-            "Protokol terkunci: temperature=0.0, top_p=1.0, 1 warm-up batch dibuang, n=3 ulangan (rata-rata). "
+            f"Protokol terkunci: temperature=0.0, top_p=1.0, 1 warm-up batch dibuang, n=3 ulangan (rata-rata){seed_note}. "
             "Baris BS-10 menampilkan rata-rata n=3 terverifikasi dari s1_mask_t0.json."
         ),
         sum(t6_widths),
@@ -611,7 +623,7 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
         round(ctx.rpt_val(ctx.on_report, "per_item_latency_p95_ms", 0.0), 1),
         round(ctx.rpt_val(ctx.on_report, "segments_per_sec", 0.0), 2),
         round(ctx.rpt_val(ctx.on_report, "tokens_per_sec", 0.0), 1),
-        round(float(ctx.on_report.get("fallback_rate", 0.0)), 2),
+        round(ctx.rpt_val(ctx.on_report, "fallback_rate", 0.0), 2),
         1.00,
         f"rata-rata n={ctx.on_report.get('repeats', 1)} (T=0.0, warmup=1)",
         "Artikel/eval_results/s1_mask_t0.json",
@@ -654,7 +666,7 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
             _round_ms(ctx.rpt_val(rpt, "per_item_latency_p95_ms", 0.0)),
             round(ctx.rpt_val(rpt, "segments_per_sec", 0.0), 2),
             tok_cell,
-            round(float(rpt.get("fallback_rate", 0.0)), 2),
+            round(ctx.rpt_val(rpt, "fallback_rate", 0.0), 2),
         ]
 
     for idx_s2, (code, desc, src_p) in enumerate(ctx.s2_specs, start=1):
@@ -759,7 +771,7 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
 
     note_r6 = r6 + 1
     t6_note = (
-        f"Catatan: ᵃ S2-A dan BS-10 merujuk konfigurasi default mars-translator-gemma4:latest (BS=10, N={ctx.total_items}, n=3). "
+        f"Catatan: ᵃ S2-A dan BS-10 merujuk konfigurasi default mars-translator-gemma4:latest (BS=10, N={ctx.total_items}, n=3{seed_note}). "
         "ᵇ S2-E (gemma4:12b-it-qat) berjalan dengan partial GPU offload (70% GPU / 30% CPU RAM) pada RTX 4060 8 GB. "
         "Nilai N/A pada kolom Kecepatan (tok/s) untuk Warm Cache menandakan 0 panggilan inferensi Ollama karena seluruh segmen dilayani dari cache SQLite lokal."
     )

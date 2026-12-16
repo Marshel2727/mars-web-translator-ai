@@ -107,6 +107,15 @@ class TestExperimentScripts:
         args = measure_step["args"]
         assert _arg_value(args, "--repeats") == "3", f"{script_name}: {measure_step['name']}"
         assert _arg_value(args, "--warmup-batches") == "1", f"{script_name}: {measure_step['name']}"
+        assert _arg_value(args, "--shuffle-seed") == "42", f"{script_name}: {measure_step['name']}"
+
+    def test_s4_warm_cache_only_locks_shuffle_seed_on_measurement_step(self):
+        payload = _run_dry_run("exp_s4_warm_cache.py")
+        assert len(payload["steps"]) == 2
+        warm_fill_args = payload["steps"][0]["args"]
+        measure_args = payload["steps"][1]["args"]
+        assert _arg_value(warm_fill_args, "--shuffle-seed") is None
+        assert _arg_value(measure_args, "--shuffle-seed") == "42"
 
     def test_all_exp_json_outputs_are_unique_and_under_eval_results(self):
         seen_json_outputs: dict[str, str] = {}

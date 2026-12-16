@@ -6,7 +6,7 @@ Scientific protocol:
   - Model    : mars-translator-gemma4:latest (gemma4:e4b-it-qat, 4B QAT)
   - Mode     : --qa-mode mask (XML sanitization, 6 QA gates, {{CODE_n}} fallback masking, 215-rule glossary)
   - Decoding : --temperature 0.0 --top-p 1.0 (greedy deterministic decoding)
-  - Stability: --warmup-batches 1 --repeats 3 --batch-size 10 (cold cache)
+  - Stability: --warmup-batches 1 --repeats 3 --shuffle-seed 42 --batch-size 10 (cold cache)
   - Output   : Artikel/eval_results/s1_mask_t0.json
 """
 
@@ -26,7 +26,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
     "title": "Skenario 1-B / S2-A / S3-BS10: Pipeline Penuh MarsTranslator (QA-Mask)",
     "description": (
         "Evaluasi live korpus N=500 dengan arsitektur QA-Mask penuh pada mars-translator-gemma4:latest "
-        "(T=0.0, top_p=1.0, warmup=1, n=3, BS=10)."
+        "(T=0.0, top_p=1.0, warmup=1, n=3, shuffle_seed=42, BS=10)."
     ),
     "runner": "venv",
     "script": "scripts/run_eval.py",
@@ -44,6 +44,8 @@ EXPERIMENT_SPEC: dict[str, Any] = {
         "1",
         "--repeats",
         "3",
+        "--shuffle-seed",
+        "42",
         "--batch-size",
         "10",
         "--output",
