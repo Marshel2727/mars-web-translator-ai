@@ -58,7 +58,13 @@ export function dismissSubtitleToast(immediate = false): void {
 }
 
 function ensureSubtitleToast(): void {
-  if (typeof document === 'undefined' || !document.documentElement) return;
+  if (
+    typeof document === 'undefined' ||
+    !document.documentElement ||
+    typeof document.createElement !== 'function'
+  ) {
+    return;
+  }
   if (subtitleToast && toastShadow) {
     const existingPill = toastShadow.querySelector('.mars-toast');
     if (existingPill) existingPill.classList.remove('is-hiding');

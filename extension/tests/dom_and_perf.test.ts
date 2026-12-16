@@ -6,6 +6,7 @@ import {
   resetWorkerStateForTests,
 } from '~/lib/background/worker_logic';
 import { domScanner } from '~/lib/content/dom_scanner';
+import { hasPromptLeak, isCodeLike, scanPageForIssues } from '~/lib/content/page_scanner';
 import { createTextReplacer } from '~/lib/content/text_replacer';
 import {
   createViewportTranslator,
@@ -1321,5 +1322,27 @@ describe('DOM, language detection, perf caching, and settings', () => {
         g.IntersectionObserver = prevIO;
       }
     }
+  });
+
+  it('domScanner rejects oversized >4000-char text nodes and pageScanner detects pure Chinese text & short prompt leaks', async () => {
+    const textNodes: Text[] = [];
+    await withDomEnvironment({ textNodes }, ({ body }) => {
+      const p = createMockElement({ tagName: 'P', parentElement: body });
+      expect(domScanner.isGoodText('word '.repeat(850), p as unknown as Element)).toBe(false);
+      expect(domScanner.isGoodText('word '.repeat(10), p as unknown as Element)).toBe(true);
+
+      const chineseNode = createTextNode('这是一个中文翻译错误输出测试', p);
+      textNodes.push(chineseNode);
+      const originalTextMap = new Map<Text, string>([[chineseNode, 'This is an English sentence']]);
+
+      expect(isCodeLike('这是一个中文翻译错误输出测试')).toBe(false);
+      expect(hasPromptLeak('Output: ATURAN OUTPUT')).toBe(true);
+      expect(hasPromptLeak('Output: short text')).toBe(false);
+
+      const issues = scanPageForIssues(originalTextMap);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.issueTypes).toContain('chinese');
+      expect(issues[0]?.canFix).toBe(true);
+    });
   });
 });

@@ -2,6 +2,7 @@ import type { WxtBrowser } from 'wxt/browser';
 import { extractOllamaOptions } from '../../utils/api';
 import {
   LEGACY_CACHE_STORAGE_KEY,
+  MAX_TRANSLATE_ITEM_CHARS,
   NATIVE_HOST_NAME,
   SETTINGS_STORAGE_KEY,
 } from '../../utils/constants';
@@ -138,10 +139,21 @@ export async function setupContextMenusAndStorage(): Promise<void> {
  */
 export function registerContextMenuListener(extBrowser: Partial<WxtBrowser>): void {
   extBrowser.contextMenus?.onClicked?.addListener(async (info, tab) => {
+    if (
+      info.menuItemId !== 'mars-translate-selection' &&
+      info.menuItemId !== 'mars-explain-selection'
+    ) {
+      return;
+    }
     if (!info.selectionText || !tab?.id) return;
     const mode = info.menuItemId === 'mars-explain-selection' ? 'explain' : 'translate';
-    const selectedText = info.selectionText.trim();
-    if (selectedText.length < 3) return;
+    const rawSelectedText = info.selectionText.trim();
+    if (rawSelectedText.length < 3) return;
+    const selectedText =
+      rawSelectedText.length > MAX_TRANSLATE_ITEM_CHARS
+        ? rawSelectedText.slice(0, MAX_TRANSLATE_ITEM_CHARS).trim()
+        : rawSelectedText;
+    if (!selectedText) return;
 
     let options: OllamaInferenceOptions = {};
     try {

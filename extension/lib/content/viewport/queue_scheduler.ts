@@ -3,6 +3,7 @@ import {
   BACKGROUND_TRANSLATE_DELAY_MS,
   MAX_BACKGROUND_NODES_PER_SCAN,
   MAX_BATCH_SIZE,
+  MAX_BATCH_TOTAL_CHARS,
   MAX_PRIORITY_NODES_PER_SCAN,
   PRIORITY_MICRO_BATCH_SIZE,
   PRIORITY_TRANSLATE_DELAY_MS,
@@ -157,6 +158,7 @@ export function createQueueScheduler({
       Math.min(configuredBatchSize, MAX_BATCH_SIZE, queueCap),
     );
 
+    let totalChars = 0;
     while (queue.length > 0 && batch.length < batchSize) {
       const node = queue.shift();
       if (!node) continue;
@@ -183,6 +185,14 @@ export function createQueueScheduler({
         continue;
       }
 
+      const nodeCharLen = (node.nodeValue ?? '').trim().length;
+      if (batch.length > 0 && totalChars + nodeCharLen > MAX_BATCH_TOTAL_CHARS) {
+        queue.unshift(node);
+        queueSet.add(node);
+        break;
+      }
+
+      totalChars += nodeCharLen;
       batch.push(node);
     }
 
@@ -195,6 +205,14 @@ export function createQueueScheduler({
       priorityNodeSet: state.priorityNodeSet,
       backgroundNodeSet: state.backgroundNodeSet,
     });
+    if (visibleElements.size > 0 && typeof document !== 'undefined' && document.body) {
+      for (const el of visibleElements) {
+        if (!document.body.contains(el)) {
+          visibleElements.delete(el);
+          intersectionObserver?.unobserve?.(el);
+        }
+      }
+    }
   }
 
   function enqueueViewportText(): number {

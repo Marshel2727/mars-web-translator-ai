@@ -51,6 +51,29 @@ export function formatInlineMarkdown(escapedLine: string): string {
   );
 }
 
+function findHeadingColonIndex(escapedRest: string): number {
+  let inCode = false;
+  let inBold = false;
+  const maxIndex = Math.min(escapedRest.length - 1, 44);
+
+  for (let i = 0; i <= maxIndex; i += 1) {
+    const ch = escapedRest[i];
+    if (ch === '`') {
+      inCode = !inCode;
+      continue;
+    }
+    if (!inCode && ch === '*' && escapedRest[i + 1] === '*') {
+      inBold = !inBold;
+      i += 1;
+      continue;
+    }
+    if (!inCode && !inBold && ch === ':' && i > 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /**
  * Formats tooltip text into sanitized HTML blocks with headings, inline markdown, and spacers.
  */
@@ -63,25 +86,24 @@ export function formatTooltipHtml(text: unknown): string {
 
   return lines
     .map((line) => {
-      const formatted = formatInlineMarkdown(line);
-      const headingMatch = formatted.match(/^\s*(\d+\.)\s+(.+)$/);
+      const headingMatch = line.match(/^\s*(\d+\.)\s+(.+)$/);
       if (headingMatch) {
         const num = headingMatch[1] ?? '';
         const rest = headingMatch[2] ?? '';
-        const colonIdx = rest.indexOf(':');
-        if (colonIdx > 0 && colonIdx <= 44) {
-          const titlePart = rest.slice(0, colonIdx + 1);
-          const bodyPart = rest.slice(colonIdx + 1);
+        const colonIdx = findHeadingColonIndex(rest);
+        if (colonIdx > 0) {
+          const titlePart = formatInlineMarkdown(rest.slice(0, colonIdx + 1));
+          const bodyPart = formatInlineMarkdown(rest.slice(colonIdx + 1));
           return `<div class="mars-section-item"><span class="mars-heading">${num} ${titlePart}</span>${bodyPart}</div>`;
         }
-        return `<div class="mars-section-heading">${num} ${rest}</div>`;
+        return `<div class="mars-section-heading">${num} ${formatInlineMarkdown(rest)}</div>`;
       }
 
-      if (formatted.trim() === '') {
+      if (line.trim() === '') {
         return '<div class="mars-spacer"></div>';
       }
 
-      return `<div class="mars-line">${formatted}</div>`;
+      return `<div class="mars-line">${formatInlineMarkdown(line)}</div>`;
     })
     .join('');
 }
@@ -107,11 +129,16 @@ export function isAiChatBlocked(
   blockedHosts: readonly string[] = BLOCKED_HOSTS,
   blockedPaths: readonly BlockedPathRule[] = BLOCKED_PATHS,
 ): boolean {
-  const isBlockedByHost = isHostMatched(hostname, blockedHosts);
+  const normalizedHost = String(hostname || '').trim().toLowerCase();
+  const isBlockedByHost = isHostMatched(normalizedHost, blockedHosts);
   const isBlockedByPath = (blockedPaths || []).some((rule) => {
+    const ruleHost = String(rule.host || '').trim().toLowerCase();
     const hostMatches =
-      hostname === rule.host || hostname.endsWith(`.${rule.host}`);
-    return hostMatches && pathname.startsWith(rule.pathPrefix);
+      Boolean(ruleHost) &&
+      (normalizedHost === ruleHost || normalizedHost.endsWith(`.${ruleHost}`));
+    if (!hostMatches) return false;
+    const prefix = rule.pathPrefix.replace(/\/+$/, '');
+    return pathname === prefix || pathname.startsWith(`${prefix}/`);
   });
 
   return isBlockedByHost || isBlockedByPath;
@@ -380,7 +407,7 @@ export function showTranslationTooltip(text: string, mode?: TooltipMode): void {
 
   copyBtn?.addEventListener('click', () => {
     void copyTooltipText(text).then((copied) => {
-      if (!copied || !copyBtn) return;
+      if (!copied || !copyBtn || activeTooltip !== tooltip) return;
       if (tooltipCopyFeedbackTimer) {
         clearTimeout(tooltipCopyFeedbackTimer);
       }

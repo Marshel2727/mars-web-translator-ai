@@ -16,8 +16,10 @@ import {
   dismissSubtitleToast,
   getSessionToken,
   initSubtitleTranslator,
+  parseVTT,
   processTrackElement,
   restoreSubtitle,
+  scanVideoInfo,
   showSubtitleStatus,
   translateSubtitleChunks,
 } from '~/lib/content/subtitle_translator';
@@ -1059,6 +1061,110 @@ describe('UI components and migrated helpers', () => {
 
         await processTrackElement(mockTrack);
         expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it('formatTooltipHtml does not split inline markdown tags on heading colons and isAiChatBlocked checks case & path boundary', () => {
+    const boldColonHtml = formatTooltipHtml('1. **Key: Value**');
+    expect(boldColonHtml).toContain('<strong>Key: Value</strong>');
+    expect(boldColonHtml).not.toContain('<strong>Key:</span>');
+
+    const codeUrlHtml = formatTooltipHtml('1. `http://example.com` adalah contoh URL');
+    expect(codeUrlHtml).toContain('<code>http://example.com</code>');
+    expect(codeUrlHtml).not.toContain('<code>http:</span>');
+
+    expect(isAiChatBlocked('HUGGINGFACE.CO', '/chat')).toBe(true);
+    expect(isAiChatBlocked('HUGGINGFACE.CO', '/chat/conversation')).toBe(true);
+    expect(isAiChatBlocked('huggingface.co', '/chatbot')).toBe(false);
+  });
+
+  it('parseVTT normalizes CRLF and subtitle bridge handles cue translation and interceptor ready metadata', async () => {
+    const crlfVtt = 'WEBVTT\r\n\r\n00:00:01.000 --> 00:00:03.000\r\nHello CRLF\r\nSecond line\r\n';
+    const parsed = parseVTT(crlfVtt);
+    expect(parsed.items).toEqual([{ id: 'vtt_0', text: 'Hello CRLF\nSecond line' }]);
+
+    const windowListeners = new Map<string, (event: MessageEvent) => unknown>();
+    const postedMessages: Array<Record<string, unknown>> = [];
+    const translateBatchMock = vi.fn().mockResolvedValue({
+      results: [{ id: 'cue_0', translated_text: 'Halo cue' }],
+    });
+
+    const mockWindow: Record<string, unknown> = {
+      addEventListener(type: string, fn: (event: MessageEvent) => unknown) {
+        windowListeners.set(type, fn);
+      },
+      removeEventListener(type: string, fn: (event: MessageEvent) => unknown) {
+        if (windowListeners.get(type) === fn) windowListeners.delete(type);
+      },
+      postMessage(data: Record<string, unknown>) {
+        postedMessages.push(data);
+      },
+    };
+
+    let cleanup: (() => void) | null = null;
+    await withGlobals(
+      {
+        window: mockWindow,
+        location: { hostname: 'www.youtube.com', href: 'https://www.youtube.com/watch?v=1' },
+        document: {
+          getElementById: () => null,
+          querySelectorAll: () => [],
+          documentElement: { appendChild: (n: unknown) => n },
+        },
+        MutationObserver: class {
+          observe() {}
+          disconnect() {}
+        },
+      },
+      async () => {
+        try {
+          cleanup = initSubtitleTranslator({
+            apiClient: { translateBatch: translateBatchMock },
+          });
+          const listener = windowListeners.get('message');
+          const token = getSessionToken();
+
+          await listener?.({
+            source: mockWindow,
+            data: { type: 'MARS_INTERCEPTOR_READY', platform: 'youtube', token },
+          } as unknown as MessageEvent);
+
+          await listener?.({
+            source: mockWindow,
+            data: {
+              type: 'MARS_TRANSLATE_SUBTITLE',
+              url: 'addCue:Hello cue',
+              content: 'Hello cue',
+              subtitleType: 'cue',
+              loadMethod: 'cue',
+              token,
+            },
+          } as unknown as MessageEvent);
+
+          expect(translateBatchMock).toHaveBeenCalledWith(
+            [{ id: 'cue_0', text: 'Hello cue' }],
+            'subtitle',
+          );
+          expect(postedMessages).toContainEqual(
+            expect.objectContaining({
+              type: 'MARS_SUBTITLE_TRANSLATED',
+              originalUrl: 'addCue:Hello cue',
+              translatedContent: 'Halo cue',
+              aborted: false,
+              token,
+            }),
+          );
+
+          const info = scanVideoInfo();
+          expect(info.interceptorPresent).toBe(true);
+          expect(info.subtitleDetected).toBe(true);
+          expect(info.subtitleLoadMethod).toBe('cue');
+          expect(info.subtitleStatus).toBe('done');
+        } finally {
+          cleanup?.();
+          dismissSubtitleToast(true);
+        }
       },
     );
   });

@@ -127,9 +127,10 @@ export function usePopupData() {
   const loadModels = useCallback(async () => {
     try {
       const data = await api.getModels();
-      setModels(data.models);
-      setActiveModel(data.active_model || data.models[0] || '');
-      if (data.models.length === 0) {
+      const modelList = Array.isArray(data?.models) ? data.models : [];
+      setModels(modelList);
+      setActiveModel(data.active_model || modelList[0] || '');
+      if (modelList.length === 0) {
         setModelPlaceholder('Tidak ada model tersedia');
       }
     } catch (error) {
@@ -204,6 +205,7 @@ export function usePopupData() {
     async (selectedModel: string) => {
       if (!selectedModel) return;
 
+      const previousModel = activeModel;
       setModelSwitching(true);
       setActiveModel(selectedModel);
       showResult(`Mengubah model aktif ke "${selectedModel}"...`);
@@ -230,12 +232,13 @@ export function usePopupData() {
 
         void checkServerHealth();
       } catch (error) {
+        setActiveModel(previousModel);
         showResult(`Gagal mengubah model: ${describeApiError(error)}`, 'error');
       } finally {
         setModelSwitching(false);
       }
     },
-    [checkServerHealth, showResult],
+    [activeModel, checkServerHealth, showResult],
   );
 
   const runTabTextAction = useCallback(
@@ -261,6 +264,8 @@ export function usePopupData() {
 
         if (response?.error) {
           showResult(response.error, 'error');
+        } else if (response?.ok === false) {
+          showResult(response.message || 'Tidak dapat memproses halaman ini.', 'info');
         } else {
           showResult(response?.message || fallbackSuccessText, 'success');
         }

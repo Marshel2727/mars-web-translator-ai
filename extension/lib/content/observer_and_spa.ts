@@ -85,6 +85,7 @@ export function createObserverAndSpa({
 
   function setupAutoTranslate(): void {
     if (isInvalidated()) return;
+    if (bodyObserver || teardownSpaHooks) return;
     if (!document.body) {
       window.addEventListener('DOMContentLoaded', setupAutoTranslate, { once: true });
       return;

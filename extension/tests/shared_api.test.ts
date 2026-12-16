@@ -389,4 +389,59 @@ describe('shared API', () => {
       api.putSessionCacheEntries(null, { k3: 'v3' }),
     ).resolves.toBeUndefined();
   });
+
+  it('stale port onDisconnect does not fail pending stream requests on a newly reconnected port', async () => {
+    const stalePort = createClientMockPort();
+    const freshPort = createClientMockPort();
+    let connectCount = 0;
+
+    runtimeMutable.connect = vi.fn(() => {
+      connectCount += 1;
+      return connectCount === 1 ? stalePort : freshPort;
+    });
+
+    // First request establishes stalePort and completes
+    const p1 = api.translateBatchStream([{ id: '1', text: 'First' }]);
+    await vi.waitFor(() => expect(stalePort.posted.length).toBe(1));
+    const req1 = stalePort.posted[0]!.requestId!;
+    stalePort.emitFrame({
+      event: 'batch_done',
+      request_id: req1,
+      model: 'm1',
+      translation_profile: 'p1',
+    });
+    await p1;
+
+    // Make stalePort.postMessage throw so second request reconnects onto freshPort
+    stalePort.postMessage.mockImplementation(() => {
+      throw new Error('Disconnected port');
+    });
+
+    const p2 = api.translateBatchStream([{ id: '2', text: 'Second' }]);
+    await vi.waitFor(() => expect(freshPort.posted.length).toBe(1));
+    const req2 = freshPort.posted[0]!.requestId!;
+
+    // Stale port's delayed onDisconnect fires while req2 is in flight on freshPort
+    stalePort.emitDisconnect();
+
+    // freshPort completes req2 normally
+    freshPort.emitFrame({
+      event: 'translated_item',
+      request_id: req2,
+      id: '2',
+      translated_text: 'Kedua',
+      model: 'm1',
+      translation_profile: 'p1',
+    });
+    freshPort.emitFrame({
+      event: 'batch_done',
+      request_id: req2,
+      model: 'm1',
+      translation_profile: 'p1',
+    });
+
+    await expect(p2).resolves.toMatchObject({
+      results: [{ id: '2', translated_text: 'Kedua' }],
+    });
+  });
 });

@@ -62,6 +62,7 @@ export interface TextReplacer {
   ) => void;
   initializePersistentCache: () => Promise<void>;
   restoreOriginalText: () => void;
+  dispose?: () => void;
 }
 
 const FLICKER_WINDOW_MS = 5000;
@@ -366,7 +367,7 @@ export function createTextReplacer({
     if (!localStorage) return;
     await localStorage.remove(LEGACY_CACHE_STORAGE_KEY);
     const data = await localStorage.get(CACHE_STORAGE_KEY);
-    const storedCache = data[CACHE_STORAGE_KEY];
+    const storedCache = data?.[CACHE_STORAGE_KEY];
     if (!storedCache || typeof storedCache !== 'object') return;
 
     for (const [key, value] of Object.entries(storedCache as Record<string, unknown>)) {
@@ -457,6 +458,19 @@ export function createTextReplacer({
     }
   }
 
+  function dispose(): void {
+    if (cacheSaveTimer) {
+      clearTimeout(cacheSaveTimer);
+      cacheSaveTimer = null;
+    }
+    if (sessionSyncTimer) {
+      clearTimeout(sessionSyncTimer);
+      sessionSyncTimer = null;
+    }
+    pendingSessionEntries = {};
+    pendingSessionContext = null;
+  }
+
   return {
     applyCachedTranslations,
     applyTranslation,
@@ -471,5 +485,6 @@ export function createTextReplacer({
     setCachedTranslation,
     initializePersistentCache,
     restoreOriginalText,
+    dispose,
   };
 }

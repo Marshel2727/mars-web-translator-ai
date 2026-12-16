@@ -36,6 +36,7 @@ interface StreamPortFrame {
 }
 
 interface PendingStreamHandler {
+  port: StreamPortLike | null;
   onFrame: (frame: StreamPortFrame) => void;
   onDisconnect: () => void;
 }
@@ -94,9 +95,14 @@ function getOrCreateStreamPort(
     if (activeStreamPort === port) {
       activeStreamPort = null;
     }
-    const entries = Array.from(pendingStreamRequests.values());
-    pendingStreamRequests.clear();
-    for (const handler of entries) {
+    const matchingEntries: Array<[string, PendingStreamHandler]> = [];
+    for (const [reqId, handler] of pendingStreamRequests.entries()) {
+      if (handler.port === port) {
+        matchingEntries.push([reqId, handler]);
+      }
+    }
+    for (const [reqId, handler] of matchingEntries) {
+      pendingStreamRequests.delete(reqId);
       handler.onDisconnect();
     }
   });
@@ -180,8 +186,9 @@ export async function translateBatchStream(
   }
 
   let port: StreamPortLike;
-  const connectAndSend = (): StreamPortLike => {
+  const connectAndSend = (handler: PendingStreamHandler): StreamPortLike => {
     const candidatePort = getOrCreateStreamPort(runtime);
+    handler.port = candidatePort;
     candidatePort.postMessage({
       type: 'translate_stream',
       requestId,
@@ -244,7 +251,8 @@ export async function translateBatchStream(
       );
     };
 
-    pendingStreamRequests.set(requestId, {
+    const pendingHandler: PendingStreamHandler = {
+      port: null,
       onFrame: (frame) => {
         if (settled) return;
 
@@ -312,7 +320,8 @@ export async function translateBatchStream(
           }),
         );
       },
-    });
+    };
+    pendingStreamRequests.set(requestId, pendingHandler);
 
     if (options.signal) {
       options.signal.addEventListener('abort', onAbort, { once: true });
@@ -320,12 +329,12 @@ export async function translateBatchStream(
 
     const hadExistingPort = activeStreamPort !== null;
     try {
-      port = connectAndSend();
+      port = connectAndSend(pendingHandler);
     } catch {
       activeStreamPort = null;
       if (hadExistingPort) {
         try {
-          port = connectAndSend();
+          port = connectAndSend(pendingHandler);
           return;
         } catch {
           activeStreamPort = null;

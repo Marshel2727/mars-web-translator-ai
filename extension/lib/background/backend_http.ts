@@ -23,6 +23,46 @@ export class WorkerApiError extends Error {
 const activeHttpRequests = new Map<string, AbortController>();
 const cancelledRequestIds = new Set<string>();
 
+function formatBackendErrorDetail(detail: unknown, fallback: string): string {
+  if (typeof detail === 'string') {
+    const trimmed = detail.trim();
+    return trimmed || fallback;
+  }
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((entry) => {
+        if (typeof entry === 'string') return entry.trim();
+        if (!entry || typeof entry !== 'object') return '';
+        const item = entry as { loc?: unknown; msg?: unknown; message?: unknown };
+        const msg =
+          typeof item.msg === 'string'
+            ? item.msg.trim()
+            : typeof item.message === 'string'
+              ? item.message.trim()
+              : '';
+        const loc = Array.isArray(item.loc)
+          ? item.loc
+              .map((segment) => String(segment ?? '').trim())
+              .filter(Boolean)
+              .join('.')
+          : '';
+        if (loc && msg) return `${loc}: ${msg}`;
+        return msg || loc;
+      })
+      .filter(Boolean);
+    if (parts.length > 0) {
+      return parts.join('; ');
+    }
+  } else if (detail && typeof detail === 'object') {
+    const obj = detail as { msg?: unknown; message?: unknown; detail?: unknown };
+    const candidate = obj.message ?? obj.msg ?? obj.detail;
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return fallback;
+}
+
 /**
  * Marks a stream/HTTP request ID as cancelled.
  */
@@ -139,8 +179,8 @@ export async function requestBackend<T = unknown>(
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       throw new WorkerApiError(
-        data?.code || `HTTP_${response.status}`,
-        data?.detail || `Backend mengembalikan HTTP ${response.status}.`,
+        typeof data?.code === 'string' && data.code ? data.code : `HTTP_${response.status}`,
+        formatBackendErrorDetail(data?.detail, `Backend mengembalikan HTTP ${response.status}.`),
         response.status,
         data,
       );

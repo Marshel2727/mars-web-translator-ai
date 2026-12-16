@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   describeApiError,
   formatNativeHostPhase,
@@ -49,20 +49,34 @@ export function useServerControl({
     pendingAction: null,
     message: null,
   });
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const syncServerControlStatus = useCallback(async () => {
     try {
       const res = await api.getServerControlStatus();
-      setServerControl(toServerControlState(res));
+      if (!mountedRef.current) return;
+      setServerControl((prev) =>
+        prev.pendingAction || prev.status === 'starting' || prev.status === 'stopping'
+          ? prev
+          : toServerControlState(res),
+      );
     } catch (error) {
+      if (!mountedRef.current) return;
       if (getApiErrorCode(error) === 'NATIVE_HOST_NOT_INSTALLED') {
         setServerControl((prev) => ({
           ...prev,
-          status: 'unknown',
-          phase: null,
-          phaseLabel: null,
+          status: prev.pendingAction ? prev.status : 'unknown',
+          phase: prev.pendingAction ? prev.phase : null,
+          phaseLabel: prev.pendingAction ? prev.phaseLabel : null,
           hostInstalled: false,
-          pendingAction: null,
+          pendingAction: prev.pendingAction,
         }));
       }
     }

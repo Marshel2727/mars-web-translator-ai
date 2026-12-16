@@ -17,7 +17,7 @@ import { OptionsHeader } from '~/components/options/OptionsHeader';
 import { ServerConnectionCard } from '~/components/options/ServerConnectionCard';
 import { ToastBanner } from '~/components/options/ToastBanner';
 import { TranslationSettingsCard } from '~/components/options/TranslationSettingsCard';
-import { api } from '~/utils/api';
+import { api, MarsExtensionApiError } from '~/utils/api';
 import {
   CACHE_STORAGE_KEY,
   LEGACY_CACHE_STORAGE_KEY,
@@ -30,7 +30,7 @@ import {
   parseDisabledHosts,
   saveSettings,
 } from '~/utils/settings';
-import type { MarsSettings, PresetKey } from '~/utils/types';
+import type { HealthResponse, MarsSettings, PresetKey } from '~/utils/types';
 
 export function App() {
   const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_SETTINGS.apiBaseUrl);
@@ -118,10 +118,19 @@ export function App() {
       setTokenInput('');
       setHasStoredToken(Boolean(localData[TOKEN_STORAGE_KEY]));
 
-      setNumCtx(settings.numCtx ?? DEFAULT_SETTINGS.numCtx);
+      const parseFiniteSettingNumber = (value: unknown, fallback: number, requirePositive = false): number => {
+        if (value == null || typeof value === 'boolean' || String(value).trim() === '') {
+          return fallback;
+        }
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed)) return fallback;
+        if (requirePositive && parsed <= 0) return fallback;
+        return parsed;
+      };
+      setNumCtx(parseFiniteSettingNumber(settings.numCtx, DEFAULT_SETTINGS.numCtx, true));
       setNumPredict(clampNumPredict(settings.numPredict, DEFAULT_SETTINGS.numPredict));
-      setTemperature(settings.temperature ?? DEFAULT_SETTINGS.temperature);
-      setTopP(settings.topP ?? DEFAULT_SETTINGS.topP);
+      setTemperature(parseFiniteSettingNumber(settings.temperature, DEFAULT_SETTINGS.temperature));
+      setTopP(parseFiniteSettingNumber(settings.topP, DEFAULT_SETTINGS.topP));
       setKeepAlive(settings.keepAlive ?? DEFAULT_SETTINGS.keepAlive);
       setSelectedModel(settings.selectedModel || '');
       setHasUnsavedChanges(false);
@@ -145,20 +154,34 @@ export function App() {
       const health = await api.getHealth();
       setConnectionStatus(formatHealthSummary(health));
     } catch (error) {
-      setConnectionStatus({
-        variant: 'error',
-        text: `Gagal terhubung: ${describeApiError(error)}`,
-      });
+      if (
+        error instanceof MarsExtensionApiError &&
+        error.status === 503 &&
+        error.data &&
+        typeof error.data === 'object' &&
+        (error.data as Partial<HealthResponse>).status === 'degraded'
+      ) {
+        setConnectionStatus(formatHealthSummary(error.data as HealthResponse));
+      } else {
+        setConnectionStatus({
+          variant: 'error',
+          text: `Gagal terhubung: ${describeApiError(error)}`,
+        });
+      }
     } finally {
       setIsTestingConnection(false);
     }
   };
 
   const handleClearToken = async () => {
-    await browser.storage.local.remove(TOKEN_STORAGE_KEY);
-    setTokenInput('');
-    setHasStoredToken(false);
-    showToast('Token API dihapus');
+    try {
+      await browser.storage.local.remove(TOKEN_STORAGE_KEY);
+      setTokenInput('');
+      setHasStoredToken(false);
+      showToast('Token API dihapus');
+    } catch (error) {
+      showToast(describeApiError(error), false);
+    }
   };
 
   const handleApplyPreset = (presetKey: PresetKey) => {
@@ -173,8 +196,12 @@ export function App() {
   };
 
   const handleClearBrowserCache = async () => {
-    await browser.storage.local.remove([CACHE_STORAGE_KEY, LEGACY_CACHE_STORAGE_KEY]);
-    showToast('Cache browser dihapus');
+    try {
+      await browser.storage.local.remove([CACHE_STORAGE_KEY, LEGACY_CACHE_STORAGE_KEY]);
+      showToast('Cache browser dihapus');
+    } catch (error) {
+      showToast(describeApiError(error), false);
+    }
   };
 
   const handleClearServerCache = async () => {
@@ -205,14 +232,19 @@ export function App() {
     const normalizedHosts = parseDisabledHosts(disabledHosts);
     const requestedBatchSize = parseInt(maxBatchSizeInput, 10);
 
+    const needsModelActivation = Boolean(
+      selectedModel && selectedModel !== loadedBackendActiveModelRef.current,
+    );
+    const connectionChanged =
+      Boolean(enteredToken) || baseUrl !== previousSettings.apiBaseUrl;
     const nextSettings: MarsSettings = {
       apiBaseUrl: baseUrl,
       maxBatchSize: clampMaxBatchSize(requestedBatchSize, DEFAULT_SETTINGS.maxBatchSize),
       autoTranslate,
       disabledHosts: normalizedHosts,
-      selectedModel,
-      numCtx: numCtx || DEFAULT_SETTINGS.numCtx,
-      numPredict: numPredict || DEFAULT_SETTINGS.numPredict,
+      selectedModel: needsModelActivation ? previousSelectedModel : selectedModel,
+      numCtx: Number.isFinite(numCtx) && numCtx > 0 ? numCtx : DEFAULT_SETTINGS.numCtx,
+      numPredict: clampNumPredict(numPredict, DEFAULT_SETTINGS.numPredict),
       temperature: Number.isFinite(temperature) ? temperature : DEFAULT_SETTINGS.temperature,
       topP: Number.isFinite(topP) ? topP : DEFAULT_SETTINGS.topP,
       keepAlive: keepAlive || DEFAULT_SETTINGS.keepAlive,
@@ -229,19 +261,20 @@ export function App() {
       await saveSettings(nextSettings);
 
       let activationError: unknown = null;
-      if (selectedModel && selectedModel !== loadedBackendActiveModelRef.current) {
+      if (needsModelActivation) {
         showToast('Memuat model ke GPU...');
         try {
           const activated = await api.setActiveModel(selectedModel);
           nextSettings.selectedModel = activated.active_model;
           loadedBackendActiveModelRef.current = activated.active_model;
           setSelectedModel(activated.active_model);
+          await saveSettings(nextSettings);
         } catch (error) {
-          nextSettings.selectedModel = previousSelectedModel;
           setSelectedModel(previousSelectedModel);
           activationError = error;
         }
-        await saveSettings(nextSettings);
+      } else if (connectionChanged && models.length === 0) {
+        await fetchModels();
       }
 
       setApiBaseUrl(nextSettings.apiBaseUrl);

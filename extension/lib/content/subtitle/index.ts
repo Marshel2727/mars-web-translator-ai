@@ -106,11 +106,21 @@ export function initSubtitleTranslator(
     if (event.source !== window || !event.data) return;
     if (!sessionToken || event.data.token !== sessionToken) return;
 
+    if (event.data.type === 'MARS_INTERCEPTOR_READY') {
+      win._marsSubtitleInterceptorInjected = true;
+      win.marsVideoInfo = win.marsVideoInfo || {};
+      if (typeof event.data.platform === 'string' && event.data.platform) {
+        win.marsVideoInfo.platform = event.data.platform;
+      }
+      return;
+    }
+
     if (event.data.type === 'MARS_TRANSLATE_SUBTITLE') {
-      const { url, content, subtitleType } = event.data as {
+      const { url, content, subtitleType, loadMethod } = event.data as {
         url: string;
         content: string;
         subtitleType: string;
+        loadMethod?: string;
       };
       console.log(
         `[Mars Translator] 📝 Memproses subtitle (${subtitleType}) untuk: ${url}`,
@@ -129,6 +139,11 @@ export function initSubtitleTranslator(
           const parsed = parseYouTube(content);
           parsedItems = parsed.items;
           parsedData = parsed.data;
+        } else if (subtitleType === 'cue') {
+          const trimmed = String(content ?? '').trim();
+          if (trimmed) {
+            parsedItems = [{ id: 'cue_0', text: trimmed }];
+          }
         }
 
         if (parsedItems.length === 0) {
@@ -146,8 +161,15 @@ export function initSubtitleTranslator(
 
         win.marsSubtitleDetected = true;
         win.marsSubtitleDetectedType = subtitleType;
+        win.marsVideoInfo = win.marsVideoInfo || {};
+        win.marsVideoInfo.subtitleDetected = true;
+        win.marsVideoInfo.subtitleFormat = subtitleType;
+        win.marsVideoInfo.subtitleLoadMethod = loadMethod || win.marsVideoInfo.subtitleLoadMethod || 'fetch';
+        win.marsVideoInfo.subtitleStatus = 'translating';
 
-        showSubtitleStatus('Memulai Pre-Fetch Subtitle...', 0);
+        if (subtitleType !== 'cue') {
+          showSubtitleStatus('Memulai Pre-Fetch Subtitle...', 0);
+        }
 
         const translatedMap = await translateSubtitleChunks(
           parsedItems,
@@ -158,11 +180,15 @@ export function initSubtitleTranslator(
         let translatedContent = content;
         if (subtitleType === 'vtt' && structure) {
           translatedContent = reconstructVTT(structure, translatedMap);
-        } else if (subtitleType === 'youtube') {
+        } else if (subtitleType === 'youtube' && parsedData) {
           translatedContent = reconstructYouTube(parsedData, translatedMap);
+        } else if (subtitleType === 'cue') {
+          translatedContent = translatedMap.cue_0 ?? content;
         }
 
-        if (!abortedTranslationMaps.has(translatedMap)) {
+        const wasAborted = abortedTranslationMaps.has(translatedMap);
+        win.marsVideoInfo.subtitleStatus = wasAborted ? 'error' : 'done';
+        if (!wasAborted && subtitleType !== 'cue') {
           showSubtitleStatus('Subtitle Diterjemahkan', 100, true);
         }
 
@@ -171,12 +197,15 @@ export function initSubtitleTranslator(
             type: 'MARS_SUBTITLE_TRANSLATED',
             originalUrl: url,
             translatedContent,
+            aborted: wasAborted,
             token: sessionToken,
           },
           '*',
         );
       } catch (err) {
         console.error('[Mars Translator] Error saat memproses subtitle:', err);
+        win.marsVideoInfo = win.marsVideoInfo || {};
+        win.marsVideoInfo.subtitleStatus = 'error';
         showSubtitleStatus('Gagal menerjemahkan subtitle', null, false, true);
 
         window.postMessage(
@@ -184,6 +213,7 @@ export function initSubtitleTranslator(
             type: 'MARS_SUBTITLE_TRANSLATED',
             originalUrl: url,
             translatedContent: content,
+            aborted: true,
             token: sessionToken,
           },
           '*',
