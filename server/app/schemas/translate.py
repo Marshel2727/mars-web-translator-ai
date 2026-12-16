@@ -29,7 +29,7 @@ class OllamaOptionsPayload(BaseModel):
 
 class BatchTranslateRequest(BaseModel):
     mode: Literal["translate", "explain", "subtitle"] = Field(default="translate")
-    items: list[TranslateItem] = Field(..., min_length=1, max_length=20)
+    items: list[TranslateItem] = Field(..., min_length=1)
     model: str | None = Field(
         default=None, min_length=1, max_length=200, pattern=MODEL_PATTERN
     )

@@ -387,3 +387,147 @@ async def test_ollama_retry_has_no_sleep_after_final_attempt(monkeypatch):
         await client.list_models()
     assert fake.request.await_count == 3
     assert sleep.await_count == 2
+
+
+def test_security_token_trims_settings_and_rejects_non_string(monkeypatch):
+    from app.core.security import _origin_allowed, _token_valid
+
+    monkeypatch.setattr(
+        "app.core.security.settings.MARS_API_TOKEN",
+        f"  {TEST_API_TOKEN}  ",
+    )
+    assert _token_valid(TEST_API_TOKEN) is True
+    assert _token_valid(f" {TEST_API_TOKEN} ") is True
+    assert _token_valid(12345) is False
+    assert _token_valid(["token"]) is False
+    assert _token_valid(None) is False
+    assert _origin_allowed("http://localhost:3000/") is True
+
+
+@pytest.mark.asyncio
+async def test_ollama_gpu_info_canonicalizes_latest_tag(monkeypatch):
+    client = OllamaClient()
+
+    fake_without_tag = _FakeHttpClient(
+        _response(200, {"models": [{"name": "gemma4", "size": 1000, "size_vram": 1000}]})
+    )
+    monkeypatch.setattr(client, "client", lambda: fake_without_tag)
+    info = await client.get_model_gpu_info("gemma4:latest")
+    assert info["on_gpu"] is True
+    assert info["gpu_percent"] == 100
+
+    fake_with_tag = _FakeHttpClient(
+        _response(200, {"models": [{"name": "gemma4:latest", "size": 1000, "size_vram": 500}]})
+    )
+    monkeypatch.setattr(client, "client", lambda: fake_with_tag)
+    info2 = await client.get_model_gpu_info("gemma4")
+    assert info2["on_gpu"] is True
+    assert info2["gpu_percent"] == 50
+
+
+@pytest.mark.asyncio
+async def test_ollama_handles_protocol_error_and_malformed_json(monkeypatch):
+    from app.clients.ollama_client import OllamaError
+
+    request = httpx.Request("GET", "http://ollama.test/api")
+    client = OllamaClient()
+
+    fake_proto = _FakeHttpClient(httpx.RemoteProtocolError("peer closed", request=request))
+    monkeypatch.setattr(client, "client", lambda: fake_proto)
+    with pytest.raises(OllamaUnavailableError):
+        await client.list_models()
+
+    bad_json_resp = httpx.Response(200, request=request, content=b"not json")
+    monkeypatch.setattr(client, "client", lambda: _FakeHttpClient(bad_json_resp))
+    with pytest.raises(OllamaError):
+        await client.list_models()
+
+    null_models_resp = _response(200, {"models": None})
+    monkeypatch.setattr(client, "client", lambda: _FakeHttpClient(null_models_resp))
+    assert await client.list_models() == []
+    assert await client.running_models() == []
+
+    null_gen_resp = _response(200, {"response": None})
+    monkeypatch.setattr(client, "client", lambda: _FakeHttpClient(null_gen_resp))
+    assert await client.generate("hello") == ""
+
+
+@pytest.mark.asyncio
+async def test_ollama_client_recreates_closed_async_client():
+    await OllamaClient.close()
+    first = OllamaClient.client()
+    await first.aclose()
+    second = OllamaClient.client()
+    assert second is not first
+    assert not second.is_closed
+    await OllamaClient.close()
+
+
+@pytest.mark.asyncio
+async def test_health_does_not_retry_ps_when_gpu_info_raises_ollama_error():
+    from app.api.v1.endpoints.health import get_health_payload
+
+    active = get_active_model()
+    with (
+        patch(
+            "app.api.v1.endpoints.health.list_installed_models",
+            new=AsyncMock(return_value=[active]),
+        ),
+        patch("app.api.v1.endpoints.health.OllamaClient") as client_class,
+    ):
+        client_class.return_value.get_model_gpu_info = AsyncMock(
+            side_effect=OllamaUnavailableError("ps failed")
+        )
+        client_class.return_value.is_model_on_gpu = AsyncMock(return_value=True)
+
+        payload, healthy = await get_health_payload()
+
+    assert healthy is False
+    assert payload["ollama"]["status"] == "unavailable"
+    client_class.return_value.is_model_on_gpu.assert_not_awaited()
+
+
+def test_get_active_model_handles_non_dict_json_on_disk(tmp_path, monkeypatch):
+    active_file = tmp_path / "active_model.json"
+    active_file.write_text('["corrupt"]', encoding="utf-8")
+    monkeypatch.setattr("app.services.model_service._ACTIVE_MODEL_FILE", active_file)
+
+    active = get_active_model()
+    assert active.endswith(":latest") or ":" in active
+
+
+def test_translation_profile_normalizes_numeric_option_types():
+    assert get_translation_profile(
+        "model:latest", {"temperature": 0, "top_p": 1}
+    ) == get_translation_profile("model:latest", {"temperature": 0.0, "top_p": 1.0})
+
+
+def test_batch_request_respects_configured_max_batch_items_above_20(monkeypatch):
+    from app.schemas.translate import BatchTranslateRequest
+
+    monkeypatch.setattr("app.schemas.translate.settings.MAX_BATCH_ITEMS", 25)
+    req = BatchTranslateRequest(
+        items=[{"id": f"i{i}", "text": "Hello"} for i in range(25)]
+    )
+    assert len(req.items) == 25
+
+
+@pytest.mark.asyncio
+async def test_lifespan_closes_resources_on_startup_failure():
+    from app.main import app as fastapi_app, lifespan
+
+    with (
+        patch("app.main.validate_security_settings"),
+        patch(
+            "app.main.ensure_active_model_on_gpu",
+            new=AsyncMock(side_effect=RuntimeError("gpu check failed")),
+        ),
+        patch.object(TranslationCacheService, "close", new=AsyncMock()) as close_cache,
+        patch.object(OllamaClient, "close", new=AsyncMock()) as close_ollama,
+    ):
+        with pytest.raises(RuntimeError, match="gpu check failed"):
+            async with lifespan(fastapi_app):
+                pass
+
+    close_cache.assert_awaited_once()
+    close_ollama.assert_awaited_once()

@@ -273,3 +273,129 @@ def test_websocket_translate_rejects_invalid_micro_batch_size():
 
     assert frame["event"] == "error"
     assert frame["request_id"] == "req-bad-mbs"
+
+
+def test_websocket_rejects_non_dict_auth_frame_and_non_string_token():
+    with pytest.raises(WebSocketDisconnect) as caught_list:
+        with client.websocket_connect("/api/v1/ws/health") as websocket:
+            websocket.send_json(["auth", TEST_API_TOKEN])
+            assert websocket.receive_json()["code"] == "AUTH_INVALID"
+            websocket.receive_json()
+    assert caught_list.value.code == 4401
+
+    with pytest.raises(WebSocketDisconnect) as caught_int:
+        with client.websocket_connect("/api/v1/ws/health") as websocket:
+            websocket.send_json({"action": "auth", "token": 123456})
+            assert websocket.receive_json()["code"] == "AUTH_INVALID"
+            websocket.receive_json()
+    assert caught_int.value.code == 4401
+
+
+def test_websocket_translate_reports_unexpected_background_error_and_model_error(mock_ollama_client):
+    from app.clients.ollama_client import OllamaModelError
+
+    mock_ollama_client.generate.side_effect = RuntimeError("unexpected boom")
+    with client.websocket_connect("/api/v1/ws/translate") as websocket:
+        authenticate(websocket)
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-err-1",
+                "items": [{"id": "1", "text": "Trigger unexpected error"}],
+            }
+        )
+        frame = websocket.receive_json()
+        assert frame["event"] == "error"
+        assert frame["code"] == "INTERNAL_ERROR"
+        assert frame["request_id"] == "req-err-1"
+
+        mock_ollama_client.generate.side_effect = OllamaModelError(404, "model missing")
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-err-2",
+                "items": [{"id": "2", "text": "Trigger model error"}],
+            }
+        )
+        frame2 = websocket.receive_json()
+        assert frame2["event"] == "error"
+        assert frame2["code"] == "OLLAMA_MODEL_ERROR"
+        assert frame2["request_id"] == "req-err-2"
+
+
+def test_websocket_cache_models_health_handle_malformed_frames():
+    with client.websocket_connect("/api/v1/ws/cache") as websocket:
+        authenticate(websocket)
+        websocket.send_text("not-json")
+        err1 = websocket.receive_json()
+        assert err1["event"] == "error"
+        assert err1["code"] == "VALIDATION_ERROR"
+
+        websocket.send_json(["not-a-dict"])
+        err2 = websocket.receive_json()
+        assert err2["event"] == "error"
+        assert err2["code"] == "VALIDATION_ERROR"
+
+        websocket.send_json({"action": "get_stats"})
+        ok = websocket.receive_json()
+        assert ok["event"] == "cache_stats"
+
+    with client.websocket_connect("/api/v1/ws/models") as websocket:
+        authenticate(websocket)
+        websocket.send_json(["not-a-dict"])
+        err = websocket.receive_json()
+        assert err["event"] == "error"
+        assert err["code"] == "VALIDATION_ERROR"
+
+    with client.websocket_connect("/api/v1/ws/health") as websocket:
+        authenticate(websocket)
+        websocket.send_json(["not-a-dict"])
+        err = websocket.receive_json()
+        assert err["event"] == "error"
+        assert err["code"] == "VALIDATION_ERROR"
+
+
+def test_websocket_translate_cancel_then_reuse_same_request_id(mock_ollama_client):
+    started = threading.Event()
+    call_num = 0
+
+    async def generate_side_effect(*args, **kwargs):
+        nonlocal call_num
+        call_num += 1
+        if call_num == 1:
+            started.set()
+            await asyncio.sleep(10)
+            return "[1] Tidak selesai"
+        return "[1] Berhasil baru"
+
+    mock_ollama_client.generate.side_effect = generate_side_effect
+
+    with client.websocket_connect("/api/v1/ws/translate") as websocket:
+        authenticate(websocket)
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-reuse",
+                "items": [{"id": "1", "text": "First long request"}],
+            }
+        )
+        assert started.wait(timeout=2.0)
+
+        websocket.send_json({"action": "cancel", "request_id": "req-reuse"})
+        cancelled_frame = websocket.receive_json()
+        assert cancelled_frame == {"event": "cancelled", "request_id": "req-reuse"}
+
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-reuse",
+                "items": [{"id": "2", "text": "Second reused request"}],
+            }
+        )
+        item_frame = websocket.receive_json()
+        done_frame = websocket.receive_json()
+        assert item_frame["event"] == "translated_item"
+        assert item_frame["id"] == "2"
+        assert item_frame["translated_text"] == "Berhasil baru"
+        assert done_frame["event"] == "batch_done"
+        assert done_frame["request_id"] == "req-reuse"

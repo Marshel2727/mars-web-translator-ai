@@ -1,9 +1,16 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_SERVER_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=(str(_SERVER_ENV_FILE), ".env"),
+        extra="ignore",
+    )
 
     APP_NAME: str = "Mars Web Translator AI"
     APP_ENV: str = "development"

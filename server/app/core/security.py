@@ -19,17 +19,26 @@ def validate_security_settings() -> None:
 def _origin_allowed(origin: str | None) -> bool:
     if not origin:
         return True
+    if not isinstance(origin, str):
+        return False
 
-    if re.fullmatch(settings.MARS_EXTENSION_ORIGIN_REGEX, origin):
+    normalized = origin.strip().rstrip("/")
+    if not normalized:
         return True
 
-    return origin in settings.allowed_origins
+    if re.fullmatch(settings.MARS_EXTENSION_ORIGIN_REGEX, normalized):
+        return True
+
+    return normalized in settings.allowed_origins
 
 
-def _token_valid(token: str | None) -> bool:
-    if not token:
+def _token_valid(token: object) -> bool:
+    if not isinstance(token, str) or not token:
         return False
-    return secrets.compare_digest(token, settings.MARS_API_TOKEN)
+    expected = settings.MARS_API_TOKEN.strip()
+    if not expected:
+        return False
+    return secrets.compare_digest(token.strip(), expected)
 
 
 async def require_api_access(

@@ -179,7 +179,6 @@ class TranslatorService:
                 len(chunks), len(unique_items), len(uncached_items),
             )
             unique_results = {}
-            all_cache_entries: list[tuple[str, str, str, str]] = []
             for chunk in chunks:
                 parsed = await self._generate_and_parse_chunk(chunk, mode, options)
                 if parsed is None:
@@ -187,9 +186,8 @@ class TranslatorService:
                     continue
                 chunk_results, chunk_cache_entries = self._process_parsed_chunk(chunk, parsed, mode, profile)
                 unique_results.update(chunk_results)
-                all_cache_entries.extend(chunk_cache_entries)
+                await self._cache_batch_entries(chunk_cache_entries)
 
-            await self._cache_batch_entries(all_cache_entries)
             missing_items = [item for item in unique_items if item.id not in unique_results]
             if missing_items:
                 unique_results.update(await self._translate_items_individually(missing_items, mode, options))

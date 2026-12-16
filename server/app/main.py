@@ -20,14 +20,15 @@ from app.services.model_service import ensure_active_model_on_gpu
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    validate_security_settings()
-    await ensure_active_model_on_gpu()
     cache = TranslationCacheService()
-    await cache.initialize()
-    yield
-    # Shutdown
-    await cache.close()
-    await OllamaClient.close()
+    try:
+        validate_security_settings()
+        await ensure_active_model_on_gpu()
+        await cache.initialize()
+        yield
+    finally:
+        await cache.close()
+        await OllamaClient.close()
 
 
 app = FastAPI(

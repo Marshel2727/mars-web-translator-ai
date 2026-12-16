@@ -314,3 +314,44 @@ class TestQAChecks:
             )
             == "Token teknis atau URL penting hilang dari hasil terjemahan."
         )
+
+    def test_sanitize_preserves_normal_indonesian_sentences_with_teks(self):
+        assert (
+            self.srv._sanitize_model_output(
+                "Translate the selected text into your language.",
+                "Terjemahkan teks yang dipilih ke bahasa Anda.",
+            )
+            == "Terjemahkan teks yang dipilih ke bahasa Anda."
+        )
+        assert (
+            self.srv._sanitize_model_output(
+                "Explain how this text parser works.",
+                "Jelaskan cara kerja parser teks ini.",
+            )
+            == "Jelaskan cara kerja parser teks ini."
+        )
+        # Real uppercase prompt header leaks are still stripped
+        assert (
+            self.srv._sanitize_model_output(
+                "Hello world",
+                "Terjemahkan DATA berikut TEKS: Halo dunia",
+            )
+            == "Halo dunia"
+        )
+
+    def test_technical_tokens_handles_bracketed_urls(self):
+        assert (
+            self.srv._check_technical_tokens(
+                "Refer to [https://example.com/docs] for details.",
+                "Lihat https://example.com/docs untuk detail.",
+            )
+            is None
+        )
+
+    def test_language_detector_ignores_standalone_hyphens(self):
+        from app.utils.language_detector import _normalize_words
+
+        words = _normalize_words("Hello -- world --- test -value-")
+        assert "--" not in words
+        assert "---" not in words
+        assert "value" in words
