@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import random
 import re
 import statistics
 import subprocess
@@ -610,6 +611,8 @@ _REPEAT_STAT_KEYS: tuple[str, ...] = (
     "mean_token_f1",
     "mean_technical_preservation",
     "mean_technical_preservation_with_tokens",
+    "fallback_rate",
+    "final_failsafe_rate",
 )
 
 
@@ -776,6 +779,7 @@ async def run_live_eval_async(
     keep_xml_unescape: bool = False,
     qa_mode: str = "mask",
     disable_glossary: bool = False,
+    shuffle_seed: int | None = None,
 ) -> dict[str, Any]:
     """Run live evaluation via TranslatorService against local Ollama."""
     _ensure_server_on_path()
@@ -994,16 +998,22 @@ async def run_live_eval_async(
             if repeat_idx > 0:
                 await _reset_eval_state()
 
+            run_seed = shuffle_seed + repeat_idx if shuffle_seed is not None else None
+            run_records = list(records)
+            if run_seed is not None:
+                random.Random(run_seed).shuffle(run_records)
+
             request_latencies_ms: list[float] = []
             per_item_latencies_ms: list[float] = []
+            per_item_latency_by_id: dict[str, float] = {}
             translations: dict[str, str] = {}
             vram_monitor = _VramMonitor(interval_s=1.0)
             vram_monitor.start()
             eval_start = time.perf_counter()
 
             try:
-                for start in range(0, len(records), batch_size):
-                    batch_records = records[start : start + batch_size]
+                for start in range(0, len(run_records), batch_size):
+                    batch_records = run_records[start : start + batch_size]
                     batch_items = [
                         TranslateItem(id=rec.id, text=rec.source) for rec in batch_records
                     ]
@@ -1015,6 +1025,8 @@ async def run_live_eval_async(
                     request_latencies_ms.append(elapsed_ms)
                     amortized_ms = elapsed_ms / len(batch_records)
                     per_item_latencies_ms.extend([amortized_ms] * len(batch_records))
+                    for rec in batch_records:
+                        per_item_latency_by_id[rec.id] = amortized_ms
                     translations.update(batch_output)
 
                 total_elapsed_s = time.perf_counter() - eval_start
@@ -1088,7 +1100,7 @@ async def run_live_eval_async(
             qa_unchanged_count = 0
             qa_rejected_count = 0
 
-            for idx, rec in enumerate(records):
+            for rec in records:
                 hypothesis = translations.get(rec.id, rec.source)
                 events = qa_events_by_source.get(rec.source, [])
                 first_feedback = events[0] if events else None
@@ -1154,7 +1166,7 @@ async def run_live_eval_async(
                         "qa_status": qa_status,
                         "qa_feedback": last_feedback,
                         "glossary_changed": glossary_changed,
-                        "latency_ms": round(per_item_latencies_ms[idx], 2),
+                        "latency_ms": round(per_item_latency_by_id[rec.id], 2),
                         "chrf": round(chrf, 4),
                         "token_f1": round(token_f1, 4),
                         "technical_token_count": len(src_tech_tokens),
@@ -1185,6 +1197,7 @@ async def run_live_eval_async(
                     "top_p": top_p,
                     "warmup_batches": warmup_batches,
                     "repeats": repeats,
+                    "shuffle_seed": shuffle_seed,
                     "batch_size": batch_size,
                     "batch_count": batch_count,
                     "total_elapsed_s": round(total_elapsed_s, 3),
@@ -1243,6 +1256,8 @@ async def run_live_eval_async(
             run_summaries.append(
                 {
                     "run_index": repeat_idx + 1,
+                    "shuffle_seed": run_seed,
+                    "order_first5_ids": [r.id for r in run_records[:5]],
                     "total_elapsed_s": summary["total_elapsed_s"],
                     "latency_p50_ms": summary["latency_p50_ms"],
                     "latency_p95_ms": summary["latency_p95_ms"],
@@ -1260,6 +1275,7 @@ async def run_live_eval_async(
                     "initial_qa_rejection_rate": initial_qa_rejection_rate,
                     "qa_rejected_count": qa_rejected_count,
                     "final_failsafe_count": qa_rejected_count,
+                    "final_failsafe_rate": final_failsafe_rate,
                     "fallback_calls": fallback_calls,
                     "fallback_rate": summary["fallback_rate"],
                     "glossary_changed_count": glossary_changed_count,
@@ -1308,6 +1324,7 @@ def run_live_eval(
     keep_xml_unescape: bool = False,
     qa_mode: str = "mask",
     disable_glossary: bool = False,
+    shuffle_seed: int | None = None,
 ) -> dict[str, Any]:
     """Synchronous wrapper for ``run_live_eval_async``."""
     return asyncio.run(
@@ -1325,6 +1342,7 @@ def run_live_eval(
             keep_xml_unescape=keep_xml_unescape,
             qa_mode=qa_mode,
             disable_glossary=disable_glossary,
+            shuffle_seed=shuffle_seed,
         )
     )
 
@@ -1400,6 +1418,12 @@ def format_eval_summary(report: dict[str, Any]) -> str:
                 f"QA Mode                  : {qa_mode}",
                 f"Temperature / Top-p      : {report.get('temperature')} / {report.get('top_p')}",
                 f"Warmup batches           : {report.get('warmup_batches', 0)}",
+            ]
+        )
+        if report.get("shuffle_seed") is not None:
+            lines.append(f"Shuffle seed             : {report['shuffle_seed']}")
+        lines.extend(
+            [
                 f"Batch size / count       : {report['batch_size']} / {report['batch_count']}",
                 f"Total elapsed            : {report['total_elapsed_s']:.2f}s",
                 f"Throughput               : {report.get('segments_per_sec', 0.0):.2f} seg/s | {report.get('tokens_per_sec', 0.0):.1f} tok/s",
@@ -1567,6 +1591,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Number of independent timed --live passes to run and aggregate (default: 1).",
     )
     parser.add_argument(
+        "--shuffle-seed",
+        type=int,
+        default=None,
+        help="Optional PRNG base seed for per-repeat record shuffling in --live mode (uses seed + repeat_idx).",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Exit with code 1 if any QA rejections occur.",
@@ -1600,6 +1630,7 @@ def main(argv: list[str] | None = None) -> int:
             keep_xml_unescape=args.keep_xml_unescape,
             qa_mode=args.qa_mode,
             disable_glossary=args.no_glossary,
+            shuffle_seed=args.shuffle_seed,
         )
 
     print(format_eval_summary(report))

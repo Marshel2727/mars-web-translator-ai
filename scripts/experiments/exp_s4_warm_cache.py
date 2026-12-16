@@ -3,7 +3,7 @@
 
 Scientific protocol:
   - Step 1 (Warm-Fill): populate production SQLite cache via --use-cache (repeats=1, warmup=0)
-  - Step 2 (Measure)  : measure 100% cache-hit latency & speedup (warmup=1, repeats=3, BS=10)
+  - Step 2 (Measure)  : measure 100% cache-hit latency & speedup (warmup=1, repeats=3, shuffle_seed=42, BS=10)
   - Decoding          : --temperature 0.0 --top-p 1.0
   - Output            : Artikel/eval_results/s4_warm_bs10.json
 """
@@ -24,7 +24,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
     "title": "Skenario 4: Efisiensi Warm Cache SQLite WAL V2 (2 Tahap)",
     "description": (
         "Tahap 1 mengisi cache SQLite produksi dengan --use-cache; Tahap 2 mengukur "
-        "latensi & speedup cache hit 100% (T=0.0, top_p=1.0, warmup=1, n=3, BS=10)."
+        "latensi & speedup cache hit 100% (T=0.0, top_p=1.0, warmup=1, n=3, shuffle_seed=42, BS=10)."
     ),
     "runner": "venv",
     "dataset": "dataset/eval/eval.jsonl",
@@ -56,7 +56,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
             "outputs": [],
         },
         {
-            "name": "Tahap 2: Pengukuran Warm Cache terukur (warmup=1, n=3)",
+            "name": "Tahap 2: Pengukuran Warm Cache terukur (warmup=1, n=3, shuffle_seed=42)",
             "runner": "venv",
             "script": "scripts/run_eval.py",
             "args": [
@@ -74,6 +74,8 @@ EXPERIMENT_SPEC: dict[str, Any] = {
                 "1",
                 "--repeats",
                 "3",
+                "--shuffle-seed",
+                "42",
                 "--batch-size",
                 "10",
                 "--output",

@@ -11,6 +11,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from compare_qa_defects import (  # noqa: E402
     _build_table5_note,
+    _format_fallback_failsafe_cell,
     build_affected_comparison,
     classify_item_defects,
     collect_pytest_counts,
@@ -492,3 +493,158 @@ class TestSummarizeAndCli:
         )
         proc = subprocess.run([py_exe, "-c", script], capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr + proc.stdout
+
+    def test_format_fallback_failsafe_cell_uses_repeated_stats_means(self):
+        assert _format_fallback_failsafe_cell(None) == "—"
+        assert _format_fallback_failsafe_cell({}) == "—"
+
+        # When repeated_stats has means, they must win over top-level last-run scalars.
+        rpt_with_rep = {
+            "fallback_rate": 9.0,
+            "final_failsafe_rate": 7.5,
+            "qa_rejection_rate": 6.0,
+            "repeated_stats": {
+                "fallback_rate": {"mean": 3.5},
+                "final_failsafe_rate": {"mean": 1.25},
+            },
+        }
+        assert _format_fallback_failsafe_cell(rpt_with_rep) == "3.50% / 1.25%"
+
+        # Partial repeated_stats falls back per-key to top-level scalars / qa_rejection_rate.
+        rpt_partial = {
+            "fallback_rate": 4.0,
+            "qa_rejection_rate": 2.25,
+            "repeated_stats": {
+                "fallback_rate": {"mean": 1.5},
+            },
+        }
+        assert _format_fallback_failsafe_cell(rpt_partial) == "1.50% / 2.25%"
+
+        # Absent repeated_stats falls back to top-level scalars.
+        rpt_no_rep = {
+            "fallback_rate": 4.0,
+            "qa_rejection_rate": 0.5,
+        }
+        assert _format_fallback_failsafe_cell(rpt_no_rep) == "4.00% / 0.50%"
+
+    def test_tabel3_and_tabel6_use_repeated_stats_and_shuffle_seed(self):
+        import openpyxl
+
+        from excel_report import WorkbookContext, _rpt_val
+        from excel_report.sheets_eval import build_tabel3_sheet, build_tabel6_perf_sheet
+        from excel_report.styles import build_excel_theme
+
+        off_rpt = {
+            "total_items": 500,
+            "technical_token_items": 340,
+            "fallback_rate": 10.0,
+            "final_failsafe_rate": 5.0,
+            "repeated_stats": {
+                "fallback_rate": {"mean": 1.0},
+                "final_failsafe_rate": {"mean": 0.2},
+                "mean_chrf": {"mean": 70.0},
+                "mean_token_f1": {"mean": 72.0},
+                "mean_technical_preservation": {"mean": 0.8},
+                "mean_technical_preservation_with_tokens": {"mean": 0.7},
+            },
+        }
+        on_rpt = {
+            "total_items": 500,
+            "technical_token_items": 340,
+            "shuffle_seed": 42,
+            "repeats": 3,
+            "warmup_batches": 1,
+            "fallback_rate": 12.0,
+            "final_failsafe_rate": 4.0,
+            "repeated_stats": {
+                "fallback_rate": {"mean": 4.5},
+                "final_failsafe_rate": {"mean": 0.6},
+                "mean_chrf": {"mean": 81.0},
+                "mean_token_f1": {"mean": 83.0},
+                "mean_technical_preservation": {"mean": 1.0},
+                "mean_technical_preservation_with_tokens": {"mean": 1.0},
+                "total_elapsed_s": {"mean": 350.0},
+                "latency_p50_ms": {"mean": 6800.0},
+                "latency_p95_ms": {"mean": 9600.0},
+                "per_item_latency_p50_ms": {"mean": 680.0},
+                "per_item_latency_p95_ms": {"mean": 960.0},
+                "segments_per_sec": {"mean": 1.43},
+                "tokens_per_sec": {"mean": 66.5},
+            },
+        }
+        s2b_rpt = {
+            "repeats": 3,
+            "warmup_batches": 1,
+            "fallback_rate": 9.0,
+            "repeated_stats": {
+                "fallback_rate": {"mean": 2.25},
+                "final_failsafe_rate": {"mean": 0.0},
+                "total_elapsed_s": {"mean": 120.0},
+                "latency_p50_ms": {"mean": 2400.0},
+                "latency_p95_ms": {"mean": 3100.0},
+                "per_item_latency_p50_ms": {"mean": 240.0},
+                "per_item_latency_p95_ms": {"mean": 310.0},
+                "segments_per_sec": {"mean": 4.17},
+                "tokens_per_sec": {"mean": 80.0},
+            },
+        }
+
+        wb = openpyxl.Workbook()
+        ctx = WorkbookContext(
+            wb=wb,
+            theme=build_excel_theme(),
+            summaries=[],
+            affected=[],
+            off_summary={"label": "QA-Off"},
+            on_summary={"label": "QA-On"},
+            off_report=off_rpt,
+            on_report=on_rpt,
+            base_report=None,
+            tok_items=340,
+            total_items=500,
+            off_label="QA-Off",
+            on_label="QA-On",
+            effective_pytest_counts={},
+            effective_vitest_counts={},
+            glossary_replay_off=None,
+            glossary_replay_on=None,
+            glossary_live_off=None,
+            glossary_live_on=None,
+            n_glossary_rules=0,
+            n_live_glossary_rules=0,
+            live_api_rpt=None,
+            live_sub_rpt=None,
+            live_web_rpt=None,
+            live_db_audit=None,
+            s2_specs=[("S2-B", "gemma4:e2b", "Artikel/eval_results/s2_e2b.json")],
+            s2_reports={"S2-B": s2b_rpt},
+            s3_bs1_rpt=None,
+            s3_bs5_rpt=None,
+            s3_bs20_rpt=None,
+            s4_cold_rpt=on_rpt,
+            s4_cold_src="Artikel/eval_results/s1_mask_t0.json",
+            s4_warm_rpt=None,
+            s4_warm_src="Artikel/eval_results/s4_warm_cache.json",
+            defect_categories=(),
+            table5_default_ids=(),
+            rpt_val=_rpt_val,
+            format_fallback_failsafe_cell=_format_fallback_failsafe_cell,
+            build_table5_note=lambda *args, **kwargs: ("", ""),
+            status_badge=lambda r: "OK" if r else "TODO",
+        )
+
+        build_tabel3_sheet(ctx)
+        build_tabel6_perf_sheet(ctx)
+
+        ws3 = wb["Tabel3_Mutu_dan_Model"]
+        assert ws3["I5"].value == "1.00% / 0.20%"
+        assert ws3["I6"].value == "4.50% / 0.60%"
+        assert ws3["I7"].value == "+3.50 / +0.40 pp"
+        assert "shuffle_seed=42" in str(ws3["A2"].value)
+        assert "shuffle_seed=42" in str(ws3["A14"].value)
+
+        ws6 = wb["Tabel6_Model_Batch_Cache"]
+        assert ws6["I6"].value == 4.5
+        assert ws6["I7"].value == 2.25
+        assert "shuffle_seed=42" in str(ws6["A2"].value)
+        assert "shuffle_seed=42" in str(ws6.cell(row=ws6.max_row, column=1).value)

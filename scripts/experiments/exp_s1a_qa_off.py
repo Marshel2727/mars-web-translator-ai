@@ -6,7 +6,7 @@ Scientific protocol:
   - Model    : mars-translator-gemma4:latest (default Modelfile model)
   - Mode     : --qa-mode off (no XML unescape, no masking, no QA gate, no glossary)
   - Decoding : --temperature 0.0 --top-p 1.0 (greedy deterministic decoding)
-  - Stability: --warmup-batches 1 --repeats 3 --batch-size 10 (cold cache)
+  - Stability: --warmup-batches 1 --repeats 3 --shuffle-seed 42 --batch-size 10 (cold cache)
   - Output   : Artikel/eval_results/s1_off_t0.json
 """
 
@@ -26,7 +26,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
     "title": "Skenario 1-A: Baseline LLM Tanpa Sanitasi/QA/Glosarium (QA-Off)",
     "description": (
         "Evaluasi live korpus N=500 tanpa lapisan sanitasi, gerbang QA, maupun glosarium "
-        "pada protokol decoding terkunci (T=0.0, top_p=1.0, warmup=1, n=3)."
+        "pada protokol decoding terkunci (T=0.0, top_p=1.0, warmup=1, n=3, shuffle_seed=42)."
     ),
     "runner": "venv",
     "script": "scripts/run_eval.py",
@@ -44,6 +44,8 @@ EXPERIMENT_SPEC: dict[str, Any] = {
         "1",
         "--repeats",
         "3",
+        "--shuffle-seed",
+        "42",
         "--batch-size",
         "10",
         "--output",

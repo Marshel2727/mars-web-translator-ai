@@ -6,7 +6,7 @@ Scientific protocol:
   - Model    : gemma4:12b-it-qat (70% GPU / 30% CPU RAM on RTX 4060 8 GB)
   - Mode     : --qa-mode mask
   - Decoding : --temperature 0.0 --top-p 1.0
-  - Stability: --warmup-batches 1 --repeats 3 --batch-size 10
+  - Stability: --warmup-batches 1 --repeats 3 --shuffle-seed 42 --batch-size 10
   - Timeout  : REQUEST_TIMEOUT=300 (extended for partial CPU offload latency)
   - Output   : Artikel/eval_results/s2_12b.json
 """
@@ -27,7 +27,7 @@ EXPERIMENT_SPEC: dict[str, Any] = {
     "title": "Skenario 2-E: Pembandingan Model gemma4:12b-it-qat (12B QAT, Partial Offload)",
     "description": (
         "Evaluasi kualitas & latensi model gemma4:12b-it-qat dengan pipeline QA-Mask dan "
-        "REQUEST_TIMEOUT=300 (T=0.0, top_p=1.0, warmup=1, n=3)."
+        "REQUEST_TIMEOUT=300 (T=0.0, top_p=1.0, warmup=1, n=3, shuffle_seed=42)."
     ),
     "runner": "venv",
     "script": "scripts/run_eval.py",
@@ -47,6 +47,8 @@ EXPERIMENT_SPEC: dict[str, Any] = {
         "1",
         "--repeats",
         "3",
+        "--shuffle-seed",
+        "42",
         "--batch-size",
         "10",
         "--output",

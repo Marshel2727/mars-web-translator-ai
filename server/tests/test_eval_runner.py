@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import sys
 
 import pytest
@@ -414,6 +415,54 @@ class TestDatasetAndOfflineEval:
         assert captured["warmup_batches"] == 1
         assert captured["repeats"] == 3
         assert captured["limit"] == 5
+        assert captured["shuffle_seed"] is None
+
+    @pytest.mark.parametrize(
+        ("cli_extra", "expected_seed"),
+        [
+            ([], None),
+            (["--shuffle-seed", "42"], 42),
+        ],
+    )
+    def test_cli_shuffle_seed_flag_forwarded(
+        self, monkeypatch, cli_extra, expected_seed
+    ):
+        captured: dict[str, object] = {}
+
+        def fake_run_live_eval(**kwargs):
+            captured.update(kwargs)
+            return {
+                "mode": "live",
+                "dataset": "x",
+                "model": "m",
+                "qa_glossary_enabled": True,
+                "total_items": 0,
+                "mean_chrf": 0.0,
+                "mean_token_f1": 0.0,
+                "mean_technical_preservation": 1.0,
+                "mean_technical_preservation_with_tokens": 1.0,
+                "technical_token_items": 0,
+                "prompt_leak_count": 0,
+                "qa_accepted_count": 0,
+                "qa_unchanged_count": 0,
+                "qa_rejected_count": 0,
+                "qa_rejection_rate": 0.0,
+                "batch_size": 10,
+                "batch_count": 0,
+                "total_elapsed_s": 0.0,
+                "latency_p50_ms": 0.0,
+                "latency_p95_ms": 0.0,
+                "per_item_latency_p50_ms": 0.0,
+                "per_item_latency_p95_ms": 0.0,
+                "fallback_calls": 0,
+                "fallback_rate": 0.0,
+                "shuffle_seed": kwargs.get("shuffle_seed"),
+            }
+
+        monkeypatch.setattr("run_eval.run_live_eval", fake_run_live_eval)
+        rc = eval_main(["--live", *cli_extra])
+        assert rc == 0
+        assert captured["shuffle_seed"] == expected_seed
 
     @pytest.mark.asyncio
     async def test_run_live_eval_forwards_temperature_and_top_p(
@@ -545,6 +594,8 @@ class TestDatasetAndOfflineEval:
             "mean_token_f1",
             "mean_technical_preservation",
             "mean_technical_preservation_with_tokens",
+            "fallback_rate",
+            "final_failsafe_rate",
         ):
             assert key in stats
             assert {"mean", "sd", "population_sd", "min", "max"} <= set(stats[key].keys())
@@ -553,6 +604,233 @@ class TestDatasetAndOfflineEval:
         assert stats["tokens_per_sec"]["sd"] == pytest.approx(20.0)
         summary_txt = format_eval_summary(report)
         assert "Repeated runs (n=3) mean ± SD:" in summary_txt
+
+    @pytest.mark.asyncio
+    async def test_run_live_eval_shuffle_seed_orders_and_reproducibility(
+        self, mock_ollama_client, monkeypatch, tmp_path
+    ):
+        from app.services.translator_service import TranslatorService
+
+        rows = [
+            {
+                "id": f"item-{i}",
+                "source": f"Documentation sentence number {i} for testing.",
+                "target": f"Kalimat dokumentasi nomor {i} untuk pengujian.",
+            }
+            for i in range(1, 9)
+        ]
+        sample_jsonl = tmp_path / "shuffle_orders.jsonl"
+        sample_jsonl.write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n",
+            encoding="utf-8",
+        )
+        src_to_target = {r["source"]: r["target"] for r in rows}
+
+        async def fake_generate(prompt, *args, **kwargs):
+            matches = re.findall(r'<item index="(\d+)">(.*?)</item>', prompt, re.DOTALL)
+            return "\n".join(f"[{idx}] {src_to_target[src]}" for idx, src in matches)
+
+        mock_ollama_client.generate.side_effect = fake_generate
+
+        recorded_batches: list[list[str]] = []
+        orig_translate_batch = TranslatorService.translate_batch
+
+        async def spy_translate_batch(self, items, mode, options=None):
+            recorded_batches.append([item.id for item in items])
+            return await orig_translate_batch(self, items, mode=mode, options=options)
+
+        monkeypatch.setattr(TranslatorService, "translate_batch", spy_translate_batch)
+
+        report_a = await run_live_eval_async(
+            dataset_path=sample_jsonl,
+            batch_size=3,
+            use_cache=False,
+            repeats=3,
+            shuffle_seed=42,
+        )
+        # 8 items at batch_size=3 -> 3 batches per repeat -> 9 batches across 3 repeats
+        assert len(recorded_batches) == 9
+        orders_a = [
+            [item_id for batch in recorded_batches[r * 3 : (r + 1) * 3] for item_id in batch]
+            for r in range(3)
+        ]
+        assert len({tuple(order) for order in orders_a}) == 3
+        assert report_a["shuffle_seed"] == 42
+        for r_idx in range(3):
+            assert report_a["run_summaries"][r_idx]["shuffle_seed"] == 42 + r_idx
+            assert report_a["run_summaries"][r_idx]["order_first5_ids"] == orders_a[r_idx][:5]
+        assert "Shuffle seed             : 42" in format_eval_summary(report_a)
+
+        # Re-running with the same shuffle_seed=42 must produce identical orders
+        recorded_batches.clear()
+        report_b = await run_live_eval_async(
+            dataset_path=sample_jsonl,
+            batch_size=3,
+            use_cache=False,
+            repeats=3,
+            shuffle_seed=42,
+        )
+        orders_b = [
+            [item_id for batch in recorded_batches[r * 3 : (r + 1) * 3] for item_id in batch]
+            for r in range(3)
+        ]
+        assert orders_b == orders_a
+        assert [rs["order_first5_ids"] for rs in report_b["run_summaries"]] == [
+            rs["order_first5_ids"] for rs in report_a["run_summaries"]
+        ]
+
+        # shuffle_seed=None must preserve exact original order across all repeats
+        recorded_batches.clear()
+        canonical_ids = [r["id"] for r in rows]
+        report_unshuffled = await run_live_eval_async(
+            dataset_path=sample_jsonl,
+            batch_size=3,
+            use_cache=False,
+            repeats=2,
+            shuffle_seed=None,
+        )
+        orders_unshuffled = [
+            [item_id for batch in recorded_batches[r * 3 : (r + 1) * 3] for item_id in batch]
+            for r in range(2)
+        ]
+        assert orders_unshuffled == [canonical_ids, canonical_ids]
+        assert report_unshuffled["shuffle_seed"] is None
+        assert all(rs["shuffle_seed"] is None for rs in report_unshuffled["run_summaries"])
+        assert all(
+            rs["order_first5_ids"] == canonical_ids[:5]
+            for rs in report_unshuffled["run_summaries"]
+        )
+        assert "Shuffle seed" not in format_eval_summary(report_unshuffled)
+
+    @pytest.mark.asyncio
+    async def test_run_live_eval_shuffle_preserves_canonical_order_and_latency_mapping(
+        self, mock_ollama_client, monkeypatch, tmp_path
+    ):
+        import run_eval
+        from app.services.translator_service import TranslatorService
+
+        rows = [
+            {
+                "id": f"doc-{i}",
+                "source": f"Sample paragraph number {i} for latency check.",
+                "target": f"Contoh paragraf nomor {i} untuk cek latensi.",
+            }
+            for i in range(1, 7)
+        ]
+        sample_jsonl = tmp_path / "shuffle_latency.jsonl"
+        sample_jsonl.write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n",
+            encoding="utf-8",
+        )
+        src_to_target = {r["source"]: r["target"] for r in rows}
+
+        async def fake_generate(prompt, *args, **kwargs):
+            matches = re.findall(r'<item index="(\d+)">(.*?)</item>', prompt, re.DOTALL)
+            return "\n".join(f"[{idx}] {src_to_target[src]}" for idx, src in matches)
+
+        mock_ollama_client.generate.side_effect = fake_generate
+
+        clock = [0.0]
+        monkeypatch.setattr(run_eval.time, "perf_counter", lambda: clock[0])
+
+        batch_latencies_ms = [10.0, 40.0, 90.0]
+        expected_latency_by_id: dict[str, float] = {}
+        batch_counter = 0
+        orig_translate_batch = TranslatorService.translate_batch
+
+        async def timed_translate_batch(self, items, mode, options=None):
+            nonlocal batch_counter
+            lat_ms = batch_latencies_ms[batch_counter]
+            batch_counter += 1
+            clock[0] += lat_ms / 1000.0
+            amortized = lat_ms / len(items)
+            for item in items:
+                expected_latency_by_id[item.id] = round(amortized, 2)
+            return await orig_translate_batch(self, items, mode=mode, options=options)
+
+        monkeypatch.setattr(TranslatorService, "translate_batch", timed_translate_batch)
+
+        report = await run_live_eval_async(
+            dataset_path=sample_jsonl,
+            batch_size=2,
+            use_cache=False,
+            repeats=1,
+            shuffle_seed=42,
+        )
+        canonical_ids = [r["id"] for r in rows]
+        assert [item["id"] for item in report["items"]] == canonical_ids
+        assert report["mean_chrf"] == 100.0
+        assert report["mean_token_f1"] == 100.0
+        for item in report["items"]:
+            assert item["latency_ms"] == expected_latency_by_id[item["id"]]
+        # Confirm shuffling actually mixed latencies across canonical order
+        assert len({item["latency_ms"] for item in report["items"]}) == 3
+
+    @pytest.mark.asyncio
+    async def test_run_live_eval_repeated_stats_includes_fallback_and_failsafe_rates(
+        self, mock_ollama_client, tmp_path
+    ):
+        rows = [
+            {
+                "id": "fs-1",
+                "source": "Check `Future-like` object behavior.",
+                "target": "Periksa perilaku objek `Future-like`.",
+            },
+            {
+                "id": "fs-2",
+                "source": "Save the configuration file cleanly.",
+                "target": "Simpan berkas konfigurasi dengan bersih.",
+            },
+        ]
+        sample_jsonl = tmp_path / "failsafe_repeats.jsonl"
+        sample_jsonl.write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n",
+            encoding="utf-8",
+        )
+
+        repeat_state = {"call_num": 0}
+
+        async def fake_generate(prompt, *args, **kwargs):
+            repeat_state["call_num"] += 1
+            # Repeat 1: call 1 (batch) drops `Future-like` -> triggers fallback;
+            # call 2 (individual fallback for fs-1) also drops {{CODE_0}} -> final failsafe!
+            # Repeat 2: call 3 (batch) succeeds cleanly for both items.
+            matches = re.findall(r'<item index="(\d+)">(.*?)</item>', prompt, re.DOTALL)
+            if matches:
+                lines = []
+                for idx, src in matches:
+                    if "Future-like" in src:
+                        if repeat_state["call_num"] == 1:
+                            lines.append(f"[{idx}] Periksa perilaku objek `Future`.")
+                        else:
+                            lines.append(f"[{idx}] Periksa perilaku objek `Future-like`.")
+                    else:
+                        lines.append(f"[{idx}] Simpan berkas konfigurasi dengan bersih.")
+                return "\n".join(lines)
+            # Individual fallback prompt for fs-1: drop placeholder so QA rejects -> failsafe
+            return "Periksa perilaku objek hilang."
+
+        mock_ollama_client.generate.side_effect = fake_generate
+
+        report = await run_live_eval_async(
+            dataset_path=sample_jsonl,
+            batch_size=2,
+            use_cache=False,
+            repeats=2,
+            shuffle_seed=7,
+        )
+        assert report["run_summaries"][0]["fallback_rate"] == 100.0
+        assert report["run_summaries"][0]["final_failsafe_rate"] == 50.0
+        assert report["run_summaries"][1]["fallback_rate"] == 0.0
+        assert report["run_summaries"][1]["final_failsafe_rate"] == 0.0
+
+        stats = report["repeated_stats"]
+        assert stats["fallback_rate"]["mean"] == pytest.approx(50.0)
+        assert stats["fallback_rate"]["min"] == 0.0
+        assert stats["fallback_rate"]["max"] == 100.0
+        assert stats["final_failsafe_rate"]["mean"] == pytest.approx(25.0)
+        assert stats["final_failsafe_rate"]["min"] == 0.0
+        assert stats["final_failsafe_rate"]["max"] == 50.0
 
     @pytest.mark.asyncio
     async def test_run_live_eval_keep_xml_unescape_with_no_qa_glossary(
