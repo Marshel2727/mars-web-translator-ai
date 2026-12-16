@@ -147,7 +147,7 @@ Translates or explains up to `20` items in a single request, with single-query S
 | `items[].id` | string | Yes | Unique item ID (`1..128` chars). |
 | `items[].text` | string | Yes | Source text (`1..4000` chars). |
 | `model` | string | No | Optional model name; if provided, must match the active model (`404 MODEL_NOT_ACTIVE` otherwise). |
-| `options` | object | No | Optional Ollama parameters (`num_ctx`, `num_predict`, `temperature`, `top_p`, `keep_alive`). |
+| `options` | object | No | Optional Ollama parameters: `num_ctx` (`128..65536`), `num_predict` (`1..2048`), `temperature` (`0.0..2.0`), `top_p` (`0.0..1.0`), `keep_alive` (`"0"` or `<number>(ms\|s\|m\|h)`, max 32 chars). |
 
 #### Response Body
 
@@ -182,12 +182,14 @@ Inspects total cached rows, SQLite file size, and schema version (`2`), or clear
 
 Authenticated WebSocket channels are exposed under `/api/v1/ws/`:
 
-- `WS /api/v1/ws/health`
-- `WS /api/v1/ws/models`
-- `WS /api/v1/ws/translate`
-- `WS /api/v1/ws/cache`
+| Channel | Client Actions | Primary Events |
+| --- | --- | --- |
+| `WS /api/v1/ws/health` | `ping` | `pong` |
+| `WS /api/v1/ws/models` | `list`, `set_active` | `models_list`, `active_model_changed` |
+| `WS /api/v1/ws/translate` | `translate` (optional `request_id`, `micro_batch_size`), `cancel` | `translated_item`, `batch_done`, `cancelled` |
+| `WS /api/v1/ws/cache` | `get_stats`, `clear` | `cache_stats`, `cache_cleared` |
 
-Clients must send `{"action": "auth", "token": "<MARS_API_TOKEN>"}` within 5 seconds of connection and originate from an allowed origin.
+Clients must originate from an allowed origin (otherwise closed with code `4403` and `ORIGIN_FORBIDDEN`) and send `{"action": "auth", "token": "<MARS_API_TOKEN>"}` within 5 seconds of connection (otherwise closed with code `4401` and `AUTH_REQUIRED` / `AUTH_INVALID`). Upon success, the server responds with `{"event": "authenticated", "channel": "<channel>"}`.
 
 ---
 

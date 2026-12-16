@@ -20,7 +20,7 @@ Setiap permintaan terjemahan melewati enam tahap terkoordinasi mulai dari halama
 | Tahap | Komponen | Tanggung Jawab Utama |
 | --- | --- | --- |
 | **1. Pemindaian** | DOM Scanner & Interceptor | Memindai node teks via `TreeWalker` dengan prioritas *viewport*, atau mencegat trek subtitle WebVTT dan YouTube. |
-| **2. Pengiriman** | Service Worker MV3 | Melakukan deduplikasi intra-batch (maks. 20 item) dan mengirim request dengan header `X-Mars-Token`. |
+| **2. Pengiriman** | Service Worker MV3 | Melakukan deduplikasi intra-batch (maks. 20 item) dan mengirim request melalui WebSocket streaming (`/api/v1/ws/translate`) atau fallback HTTP dengan header `X-Mars-Token`. |
 | **3. Cache Lookup** | SQLite Cache V2 | Menjalankan satu query `get_batch()` berbasis kunci `(text_hash, mode, translation_profile)`. |
 | **4. Inferensi GPU** | Ollama Client & Gemma 4 | Mengirim item *cache miss* ke `mars-translator-gemma4:latest` di GPU dengan `num_ctx=4096`. |
 | **5. Validasi QA** | Sanitizer, QA & Glossary | Membersihkan output, unescape entitas XML, memvalidasi token teknis, dan menerapkan glossary terkompilasi. |
@@ -30,7 +30,7 @@ Setiap permintaan terjemahan melewati enam tahap terkoordinasi mulai dari halama
 
 ### Browser Extension
 
-Client browser dibangun di atas **Chrome Extension Manifest V3 (v1.2)** dengan fokus pada efisiensi DOM dan kestabilan antarmuka:
+Client browser dibangun di atas **Chrome Extension Manifest V3 (`v1.2`, WXT + React 19 + TypeScript + Tailwind CSS v4)** dengan fokus pada efisiensi DOM dan kestabilan antarmuka:
 
 - **Pemindai DOM Berbasis `WeakMap`:** `TreeWalker` memanfaatkan cache visibilitas `WeakMap` per siklus pemindaian untuk mencegah *layout thrashing*, melewati blok kode, dan mempertahankan fragmen teks inline pendek.
 - **Antrean Prioritas Viewport:** Teks yang sedang terlihat di layar diterjemahkan terlebih dahulu sebelum sisa halaman diproses di latar belakang.

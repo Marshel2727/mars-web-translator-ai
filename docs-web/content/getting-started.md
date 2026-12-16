@@ -13,8 +13,9 @@ Sebelum memulai instalasi, pastikan perangkat lokal Anda memenuhi kebutuhan mini
 | **Sistem Operasi** | Windows 10 / 11 (64-bit) |
 | **GPU & VRAM** | GPU yang didukung Ollama, direkomendasikan minimal **8 GB VRAM** (contoh: NVIDIA RTX 4060) |
 | **Python** | Python **3.11** atau lebih baru |
+| **Node.js & npm** | Node.js **20+** & npm (untuk build Chrome Extension WXT) |
 | **Runtime LLM** | Ollama **>= 0.30.5** (mendukung arsitektur `gemma4`) |
-| **Browser** | Google Chrome, Brave, atau browser berbasis Chromium lainnya |
+| **Browser** | Google Chrome, Brave, Microsoft Edge, atau browser berbasis Chromium lainnya |
 
 > [!IMPORTANT]
 > **Kebijakan GPU-Only:** Proyek ini sengaja tidak menyediakan mode *CPU fallback*. Skrip `start_all.ps1` menolak menjalankan backend FastAPI apabila model aktif tidak melaporkan `size_vram > 0` pada endpoint `/api/ps`.
@@ -97,11 +98,22 @@ Saat dijalankan, `start_all.ps1` mengeksekusi lima tahap berikut secara beruruta
 
 ## Pemasangan Chrome Extension
 
-Setelah server backend aktif, pasang extension Manifest V3 ke browser Chromium Anda:
+Extension dibangun menggunakan **WXT + React + TypeScript + Tailwind CSS v4**, sehingga perlu dibuild terlebih dahulu sebelum dimuat ke browser Chromium:
 
-1. Buka `chrome://extensions` atau `brave://extensions`.
+```powershell
+cd extension
+npm install
+npm run build
+```
+
+> [!NOTE]
+> Untuk pengembangan dengan *Hot Module Replacement* (HMR) dan *auto-reload* browser, jalankan `npm run dev` di dalam folder `extension/`.
+
+Setelah build selesai dan server backend aktif, pasang extension Manifest V3 ke browser Anda:
+
+1. Buka `chrome://extensions`, `brave://extensions`, atau `edge://extensions`.
 2. Aktifkan sakelar **Developer Mode** di pojok kanan atas.
-3. Klik **Load unpacked**, lalu pilih folder `extension/` di dalam repositori.
+3. Klik **Load unpacked**, lalu pilih folder `extension/.output/chrome-mv3` di dalam repositori.
 4. Buka halaman **Pengaturan** extension Mars Translator.
 5. Isi **Server URL** dengan `http://127.0.0.1:8000` dan tempel `MARS_API_TOKEN` dari `server/.env`, lalu simpan.
 

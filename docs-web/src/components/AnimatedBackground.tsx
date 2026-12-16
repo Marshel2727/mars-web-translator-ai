@@ -29,7 +29,7 @@ export function AnimatedBackground() {
         style={{ backgroundColor: "var(--orb-primary)" }}
         animate={
           shouldReduceMotion
-            ? undefined
+            ? { x: 0, y: 0, scale: 1 }
             : {
                 x: [0, 45, -25, 0],
                 y: [0, 30, -20, 0],
@@ -38,7 +38,7 @@ export function AnimatedBackground() {
         }
         transition={
           shouldReduceMotion
-            ? undefined
+            ? { duration: 0 }
             : {
                 duration: 22,
                 ease: "easeInOut",
@@ -52,7 +52,7 @@ export function AnimatedBackground() {
         style={{ backgroundColor: "var(--orb-secondary)" }}
         animate={
           shouldReduceMotion
-            ? undefined
+            ? { x: 0, y: 0, scale: 1 }
             : {
                 x: [0, -40, 30, 0],
                 y: [0, -35, 25, 0],
@@ -61,7 +61,7 @@ export function AnimatedBackground() {
         }
         transition={
           shouldReduceMotion
-            ? undefined
+            ? { duration: 0 }
             : {
                 duration: 26,
                 ease: "easeInOut",
@@ -75,7 +75,7 @@ export function AnimatedBackground() {
         style={{ backgroundColor: "var(--orb-primary)" }}
         animate={
           shouldReduceMotion
-            ? undefined
+            ? { x: 0, y: 0, scale: 1 }
             : {
                 x: [0, 28, -22, 0],
                 y: [0, -24, 18, 0],
@@ -84,7 +84,7 @@ export function AnimatedBackground() {
         }
         transition={
           shouldReduceMotion
-            ? undefined
+            ? { duration: 0 }
             : {
                 duration: 20,
                 ease: "easeInOut",

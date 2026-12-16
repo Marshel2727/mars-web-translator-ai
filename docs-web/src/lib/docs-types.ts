@@ -18,7 +18,10 @@ export interface DocPage {
 function cleanHeadingText(raw: string): string {
   return raw
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_~]/g, "")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(^|[\s(])([*_])(?=\S)(.+?)(?<=\S)\2(?=$|[\s).,!?:;])/g, "$1$3")
+    .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1")
     .trim();
 }
 
@@ -26,16 +29,30 @@ export function extractHeadings(markdown: string): TocHeading[] {
   const lines = markdown.split(/\r?\n/);
   const headings: TocHeading[] = [];
   const seenIds = new Map<string, number>();
-  let inCodeBlock = false;
+  let activeFence: { char: string; length: number } | null = null;
 
   for (const line of lines) {
     const trimmed = line.trim();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      inCodeBlock = !inCodeBlock;
-      continue;
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const char = marker[0];
+      const length = marker.length;
+      if (!activeFence) {
+        activeFence = { char, length };
+        continue;
+      }
+      if (
+        char === activeFence.char &&
+        length >= activeFence.length &&
+        trimmed.slice(length).trim() === ""
+      ) {
+        activeFence = null;
+        continue;
+      }
     }
 
-    if (inCodeBlock) {
+    if (activeFence) {
       continue;
     }
 
@@ -47,7 +64,7 @@ export function extractHeadings(markdown: string): TocHeading[] {
     const level = match[1].length as 2 | 3;
     const rawText = match[2].trim();
     const text = cleanHeadingText(rawText);
-    const baseId = slugifyHeading(rawText) || "section";
+    const baseId = slugifyHeading(text) || "section";
 
     const nextCount = (seenIds.get(baseId) ?? 0) + 1;
     seenIds.set(baseId, nextCount);

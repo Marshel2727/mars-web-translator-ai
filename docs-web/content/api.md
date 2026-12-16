@@ -184,7 +184,7 @@ GET /api/v1/cache/stats
 DELETE /api/v1/cache/clear
 ```
 
-Gunakan `GET /api/v1/cache/stats` untuk memantau jumlah baris tersimpan, ukuran file SQLite, dan `schema_version` (`2`), atau `DELETE /api/v1/cache/clear` untuk mengosongkan seluruh cache terjemahan pada backend.
+Gunakan `GET /api/v1/cache/stats` untuk memantau jumlah baris tersimpan (`total_entries`), ukuran file SQLite (`db_size_bytes`), dan `schema_version` (`2`), atau `DELETE /api/v1/cache/clear` untuk mengosongkan seluruh cache terjemahan pada backend.
 
 ## Validasi & Batas Input
 
@@ -198,17 +198,24 @@ Seluruh payload request divalidasi oleh skema Pydantic sebelum diteruskan ke Oll
 | **Panjang `items[].text`** | **1–4.000** karakter per item |
 | **Panjang Nama `model`** | Maksimal **200** karakter dan mengikuti pola nama model Ollama |
 | **Nilai `mode` yang Sah** | `translate`, `explain`, atau `subtitle` |
+| **`options.num_ctx`** | Integer **128–65.536** (opsional) |
+| **`options.num_predict`** | Integer **1–2.048** (opsional) |
+| **`options.temperature`** | Float **0.0–2.0** (opsional) |
+| **`options.top_p`** | Float **0.0–1.0** (opsional) |
+| **`options.keep_alive`** | `"0"` atau durasi seperti `"30m"`, `"1h"`, `"10s"`, `"500ms"` (maks. 32 karakter) |
 
 ## Channel WebSocket
 
 Empat endpoint WebSocket terautentikasi tersedia di bawah prefix `/api/v1/ws/`:
 
-- `WS /api/v1/ws/health`
-- `WS /api/v1/ws/models`
-- `WS /api/v1/ws/translate`
-- `WS /api/v1/ws/cache`
+| Channel | Action Klien | Event Respons Utama |
+| --- | --- | --- |
+| `WS /api/v1/ws/health` | `ping` | `pong` (status kesehatan, Ollama, model aktif, `translation_profile`) |
+| `WS /api/v1/ws/models` | `list`, `set_active` | `models_list`, `active_model_changed` |
+| `WS /api/v1/ws/translate` | `translate` (opsional `request_id`, `micro_batch_size`), `cancel` | `translated_item`, `batch_done`, `cancelled` |
+| `WS /api/v1/ws/cache` | `get_stats`, `clear` | `cache_stats`, `cache_cleared` |
 
-Koneksi harus berasal dari `Origin` yang diizinkan dan mengirim pesan autentikasi berikut paling lambat **5 detik** setelah terhubung:
+Koneksi harus berasal dari `Origin` yang diizinkan (jika tidak, server mengirim `ORIGIN_FORBIDDEN` dan menutup koneksi dengan kode `4403`) serta mengirim pesan autentikasi berikut paling lambat **5 detik** setelah terhubung (jika gagal atau melewati batas waktu, server mengirim `AUTH_REQUIRED` / `AUTH_INVALID` dan menutup koneksi dengan kode `4401`):
 
 ```json
 {
@@ -216,6 +223,8 @@ Koneksi harus berasal dari `Origin` yang diizinkan dan mengirim pesan autentikas
   "token": "<MARS_API_TOKEN>"
 }
 ```
+
+Setelah terautentikasi, server membalas `{"event": "authenticated", "channel": "<nama-channel>"}`.
 
 ## Kode Error HTTP
 
