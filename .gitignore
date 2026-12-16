@@ -67,3 +67,6 @@ native_host/native_host.exe
 # WXT
 .wxt/
 .output/
+
+# Local thesis/paper artifacts & evaluation outputs (kept local only)
+Artikel/
