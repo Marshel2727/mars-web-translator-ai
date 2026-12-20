@@ -10,7 +10,7 @@ import type {
   SessionCacheSnapshot,
 } from '../../utils/types';
 
-const SESSION_CACHE_SAVE_DELAY_MS = 200;
+const SESSION_CACHE_SAVE_DELAY_MS = 1000;
 
 type StorageNamespace = WxtBrowser['storage'];
 
@@ -27,6 +27,7 @@ let sessionProfileContext: SessionCacheContext | null = null;
 let sessionCacheHydrated = false;
 let sessionCacheHydratePromise: Promise<void> | null = null;
 let sessionCacheSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let sessionCacheDirty = false;
 let sessionCacheEpoch = 0;
 
 /**
@@ -78,7 +79,10 @@ function isSameSessionContext(
   );
 }
 
-function setSessionCacheEntry(key: string, value: string): void {
+function setSessionCacheEntry(key: string, value: string): boolean {
+  if (sessionCacheMap.get(key) === value) {
+    return false;
+  }
   if (sessionCacheMap.has(key)) {
     sessionCacheMap.delete(key);
   }
@@ -88,23 +92,28 @@ function setSessionCacheEntry(key: string, value: string): void {
     if (oldestKey === undefined) break;
     sessionCacheMap.delete(oldestKey);
   }
+  sessionCacheDirty = true;
+  return true;
 }
 
 async function persistSessionCache(): Promise<void> {
+  if (!sessionCacheDirty) return;
   const sessionStorage = getSessionStorageArea();
   if (typeof sessionStorage?.set !== 'function') return;
+  sessionCacheDirty = false;
   try {
     await sessionStorage.set({
       [SESSION_PROFILE_STORAGE_KEY]: sessionProfileContext,
       [SESSION_CACHE_STORAGE_KEY]: Object.fromEntries(sessionCacheMap),
     });
   } catch {
+    sessionCacheDirty = true;
     // Abaikan kegagalan storage.session agar tidak mengganggu worker.
   }
 }
 
 function scheduleSessionCacheSave(): void {
-  if (typeof getSessionStorageArea()?.set !== 'function') return;
+  if (!sessionCacheDirty || typeof getSessionStorageArea()?.set !== 'function') return;
   if (sessionCacheSaveTimer) {
     clearTimeout(sessionCacheSaveTimer);
   }
@@ -123,6 +132,7 @@ export function clearSessionCacheState(markHydrated = true): void {
   sessionProfileContext = null;
   sessionCacheHydrated = markHydrated;
   sessionCacheHydratePromise = null;
+  sessionCacheDirty = false;
   if (sessionCacheSaveTimer) {
     clearTimeout(sessionCacheSaveTimer);
     sessionCacheSaveTimer = null;
@@ -190,6 +200,7 @@ async function ensureSessionCacheHydrated(): Promise<void> {
         isSameSessionContext(sessionProfileContext, storedContext);
 
       const rawEntries = data?.[SESSION_CACHE_STORAGE_KEY];
+      const wasDirtyBeforeMerge = sessionCacheDirty;
       if (canMergeEntries && rawEntries && typeof rawEntries === 'object') {
         for (const [key, value] of Object.entries(rawEntries as Record<string, unknown>)) {
           if (typeof key === 'string' && typeof value === 'string' && !sessionCacheMap.has(key)) {
@@ -197,6 +208,7 @@ async function ensureSessionCacheHydrated(): Promise<void> {
           }
         }
       }
+      sessionCacheDirty = wasDirtyBeforeMerge;
       sessionCacheHydrated = true;
     } catch {
       if (startEpoch === sessionCacheEpoch) {
@@ -229,12 +241,15 @@ export function cacheTranslatedItemInSession(
   if (sessionProfileContext !== null && !isSameSessionContext(sessionProfileContext, context)) {
     return;
   }
+  let contextChanged = false;
   if (sessionProfileContext === null) {
     sessionProfileContext = {
       translationProfile: context.translationProfile,
       model: context.model,
       optionsFingerprint: context.optionsFingerprint || '',
     };
+    sessionCacheDirty = true;
+    contextChanged = true;
   }
 
   const cacheKey = JSON.stringify([
@@ -244,8 +259,10 @@ export function cacheTranslatedItemInSession(
     context.optionsFingerprint || '',
     normalizedOriginal,
   ]);
-  setSessionCacheEntry(cacheKey, translatedText);
-  scheduleSessionCacheSave();
+  const entryChanged = setSessionCacheEntry(cacheKey, translatedText);
+  if (entryChanged || contextChanged) {
+    scheduleSessionCacheSave();
+  }
 }
 
 /**
@@ -268,6 +285,7 @@ export async function putSessionCacheData(
 ): Promise<void> {
   await ensureSessionCacheHydrated();
 
+  let changed = false;
   if (context && context.translationProfile && context.model) {
     const normalizedCtx: SessionCacheContext = {
       translationProfile: context.translationProfile,
@@ -276,6 +294,9 @@ export async function putSessionCacheData(
     };
     if (sessionProfileContext !== null && !isSameSessionContext(sessionProfileContext, normalizedCtx)) {
       sessionCacheMap.clear();
+      changed = true;
+    } else if (sessionProfileContext === null) {
+      changed = true;
     }
     sessionProfileContext = normalizedCtx;
   }
@@ -283,9 +304,14 @@ export async function putSessionCacheData(
   if (entries && typeof entries === 'object') {
     for (const [key, value] of Object.entries(entries)) {
       if (typeof key === 'string' && typeof value === 'string' && value.length > 0) {
-        setSessionCacheEntry(key, value);
+        if (setSessionCacheEntry(key, value)) {
+          changed = true;
+        }
       }
     }
   }
-  scheduleSessionCacheSave();
+  if (changed) {
+    sessionCacheDirty = true;
+    scheduleSessionCacheSave();
+  }
 }

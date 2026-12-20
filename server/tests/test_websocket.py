@@ -399,3 +399,45 @@ def test_websocket_translate_cancel_then_reuse_same_request_id(mock_ollama_clien
         assert item_frame["translated_text"] == "Berhasil baru"
         assert done_frame["event"] == "batch_done"
         assert done_frame["request_id"] == "req-reuse"
+
+
+def test_websocket_translate_overwrite_inflight_request_suppresses_stale_cancelled(mock_ollama_client):
+    started = threading.Event()
+    call_num = 0
+
+    async def generate_side_effect(*args, **kwargs):
+        nonlocal call_num
+        call_num += 1
+        if call_num == 1:
+            started.set()
+            await asyncio.sleep(10)
+            return "[1] Lama"
+        return "[1] Baru"
+
+    mock_ollama_client.generate.side_effect = generate_side_effect
+
+    with client.websocket_connect("/api/v1/ws/translate") as websocket:
+        authenticate(websocket)
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-overwrite",
+                "items": [{"id": "old", "text": "First inflight request"}],
+            }
+        )
+        assert started.wait(timeout=2.0)
+
+        websocket.send_json(
+            {
+                "action": "translate",
+                "request_id": "req-overwrite",
+                "items": [{"id": "new", "text": "Replacement request"}],
+            }
+        )
+        item_frame = websocket.receive_json()
+        done_frame = websocket.receive_json()
+        assert item_frame["event"] == "translated_item"
+        assert item_frame["id"] == "new"
+        assert item_frame["translated_text"] == "Baru"
+        assert done_frame["event"] == "batch_done"
+        assert done_frame["request_id"] == "req-overwrite"

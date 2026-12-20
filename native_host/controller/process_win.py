@@ -145,3 +145,50 @@ def find_listening_pid(
             if pid > 0 and pid != own_pid:
                 return pid
     return None
+
+
+def get_process_cmdline(pid: int | None, *, facade: Any = None) -> str | None:
+    if pid is None or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
+    if os.name == "nt":
+        run_cmd = resolve_facade_attr(
+            facade, "_run_hidden_command", _run_hidden_command
+        )
+        try:
+            result = run_cmd(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    (
+                        f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}' "
+                        "-ErrorAction SilentlyContinue).CommandLine"
+                    ),
+                ],
+                timeout=5.0,
+            )
+        except Exception:
+            return None
+        if result.returncode != 0:
+            return None
+        cmdline = (result.stdout or "").strip()
+        return cmdline or None
+
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            raw = handle.read()
+        decoded = raw.replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
+        return decoded or None
+    except OSError:
+        return None
+
+
+def is_mars_backend_cmdline(cmdline: str | None) -> bool:
+    if not isinstance(cmdline, str) or not cmdline.strip():
+        return False
+    lowered = cmdline.lower()
+    if "app.main:app" in lowered:
+        return True
+    return "uvicorn" in lowered and (
+        "app.main" in lowered or "mars-web-translator" in lowered
+    )

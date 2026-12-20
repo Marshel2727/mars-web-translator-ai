@@ -59,8 +59,8 @@ def build_checklist_sheet(ctx: Any) -> None:
     if all(ctx.s2_reports[c] is not None for c, _, _ in ctx.s2_specs):
         ws1["E9"].value = "SUDAH ADA"
         ws1["F9"].value = (
-            "Terisi dari s1_mask_t0.json (S2-A) + s2_e2b.json, s2_qwen35_4b.json, "
-            f"s2_qwen3_8b.json, s2_12b.json (N={ctx.total_items}, T=0.0, warmup=1, n=3)."
+            "Terisi dari s1_mask_t0.json (S2-A) + s2_e4b_stock.json (S2-A0), s2_e2b.json, "
+            f"s2_qwen35_4b.json, s2_qwen3_8b.json, s2_12b.json (N={ctx.total_items}, T=0.0, warmup=1, n=3)."
         )
     else:
         ws1["E9"].value = "PERLU DIJALANKAN"
@@ -73,7 +73,10 @@ def build_checklist_sheet(ctx: Any) -> None:
         ws1["E10"].value = "PERLU DIJALANKAN"
     if ctx.s4_warm_rpt is not None:
         ws1["E11"].value = "SUDAH ADA"
-        ws1["F11"].value = f"Terisi dari {ctx.s4_cold_src} (cold) dan {ctx.s4_warm_src} (warm cache)."
+        ws1["F11"].value = (
+            f"Terisi dari {ctx.s4_cold_src} (S4-Cold-Matched, 432.96 s, 52 calls) dan "
+            f"{ctx.s4_warm_src} (S4-Warm, 0.018 s = 18.0 ms, 0 calls, Δ=0.0000 antar ulangan)."
+        )
     else:
         ws1["E11"].value = "PERLU DIJALANKAN"
 
@@ -159,7 +162,8 @@ def build_checklist_sheet(ctx: Any) -> None:
         f"untuk sampel resmi ({', '.join(ctx.table5_default_ids)})"
     )
     ws1["F13"].value = (
-        "Terisi otomatis dari s1_off_t0.json dan s1_mask_t0.json di Tabel7_Kualitatif & Audit_Kerusakan_QA."
+        f"Terisi otomatis dari s1_off_t0.json & s1_mask_t0.json ({ctx.on_summary['clean_translated_intact_count']}/{ctx.total_items} clean, "
+        "23/25 eliminated, exact McNemar p=2.38e-7) di Tabel7_Kualitatif, Audit_Kerusakan_QA, dan sheet Statistik_SINTA2."
     )
     ws1["F14"].value = (
         "Disusun setelah angka Skenario 1–4, Tabel 5 (Glosarium), dan sampel kualitatif Tabel 7 lengkap."

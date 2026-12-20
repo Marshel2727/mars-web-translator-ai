@@ -15,7 +15,9 @@ from typing import Any, TypeVar
 import urllib.parse
 
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-DEFAULT_OLLAMA_MODEL = "mars-translator-gemma4:latest"
+DEFAULT_OLLAMA_MODEL = "mars-translator-gemma4-text:latest"
+DEFAULT_OLLAMA_NUM_CTX = 4096
+DEFAULT_OLLAMA_KEEP_ALIVE = "30m"
 BACKEND_HOST = "127.0.0.1"
 BACKEND_PORT = 8000
 BACKEND_HEALTH_URL = f"http://{BACKEND_HOST}:{BACKEND_PORT}/api/v1/health/"
@@ -141,6 +143,36 @@ def resolve_ollama_base_url(env_vars: dict[str, str]) -> str:
             (parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)
         ).rstrip("/")
     return normalized
+
+
+def resolve_ollama_num_ctx(env_vars: dict[str, str]) -> int:
+    for raw in (
+        env_vars.get("OLLAMA_NUM_CTX"),
+        env_vars.get("DEFAULT_NUM_CTX"),
+        os.environ.get("OLLAMA_NUM_CTX"),
+    ):
+        if raw is None:
+            continue
+        trimmed = str(raw).strip()
+        if not trimmed:
+            continue
+        try:
+            parsed = int(trimmed)
+        except ValueError:
+            continue
+        if parsed > 0:
+            return parsed
+    return DEFAULT_OLLAMA_NUM_CTX
+
+
+def resolve_ollama_keep_alive(env_vars: dict[str, str]) -> str:
+    for raw in (
+        env_vars.get("OLLAMA_KEEP_ALIVE"),
+        os.environ.get("OLLAMA_KEEP_ALIVE"),
+    ):
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return DEFAULT_OLLAMA_KEEP_ALIVE
 
 
 def resolve_active_model(

@@ -148,6 +148,31 @@ class TestClassifyItemDefects:
         assert silent["untranslated_silent"] is True
         assert silent["is_defective"] is True
 
+        silent_unchanged = classify_item_defects(
+            {
+                "id": "u-2",
+                "source": "Squash and merge pull request",
+                "reference": "Gabungkan dan rapikan Pull Request",
+                "hypothesis": "Squash and merge pull request",
+                "qa_status": "unchanged",
+            }
+        )
+        assert silent_unchanged["failsafe_reverted"] is False
+        assert silent_unchanged["untranslated_silent"] is True
+        assert silent_unchanged["is_defective"] is True
+
+        legit_unchanged = classify_item_defects(
+            {
+                "id": "u-3",
+                "source": "pip install numpy",
+                "reference": "pip install numpy",
+                "hypothesis": "pip install numpy",
+                "qa_status": "unchanged",
+            }
+        )
+        assert legit_unchanged["untranslated_silent"] is False
+        assert legit_unchanged["is_defective"] is False
+
 
 class TestSummarizeAndCli:
     def test_summarize_and_cli_exports_markdown_and_csv(self, tmp_path):
@@ -448,11 +473,12 @@ class TestSummarizeAndCli:
             "import zipfile; "
             "assert 'Tabel7_Kualitatif' in wb.sheetnames; "
             "assert 'Grafik_Evaluasi_Bab3' in wb.sheetnames; "
+            "assert 'Statistik_SINTA2' in wb.sheetnames; "
             "assert 'Analisis_Database_Live' in wb.sheetnames; "
             "assert len(wb['Analisis_Database_Live']._charts) == 2; "
             "ws_g = wb['Grafik_Evaluasi_Bab3']; "
             "assert len(ws_g._charts) == 6; "
-            "assert all(str(ws_g[c].value).startswith('=') for c in ('B6', 'B12', 'C12', 'B20', 'B27', 'D27', 'B32', 'C32')); "
+            "assert all(str(ws_g[c].value).startswith('=') for c in ('B6', 'B12', 'C12', 'B21', 'B28', 'D28', 'B33', 'C33')); "
             "zf = zipfile.ZipFile(dst_xlsx); "
             "chart_xmls = [n for n in zf.namelist() if n.startswith('xl/charts/chart') and n.endswith('.xml')]; "
             "assert len(chart_xmls) == 8; "
@@ -464,7 +490,9 @@ class TestSummarizeAndCli:
             "assert ws3['A6'].value == 'S1-B'; "
             "assert ws3['A7'].value == 'Delta'; "
             "assert ws3['A8'].value == 'S2-A'; "
-            "assert ws3['A12'].value == 'S2-E'; "
+            "assert ws3['A9'].value == 'S2-A0'; "
+            "assert ws3['A13'].value == 'S2-E'; "
+            "assert ws3.max_row == 15; "
             "assert ws3['I4'].value == 'Fallback / Fail-Safe (%)'; "
             "expected_fb_fs = _format_fallback_failsafe_cell(on_report); "
             "assert ws3['I6'].value == expected_fb_fs; "
@@ -477,7 +505,7 @@ class TestSummarizeAndCli:
             "assert ws5_g['B6'].value == f'0/{n_rules}'; "
             "assert ws5_g['B7'].value == f'{n_rules}/{n_rules}'; "
             "assert str(ws5_g['B11'].value).endswith(f'/{expected_live_rules})'); "
-            "assert len(wb.sheetnames) == 10; "
+            "assert len(wb.sheetnames) == 11; "
             "assert all(wb[s].freeze_panes is not None and wb[s].sheet_properties.tabColor is not None and wb[s].page_setup.orientation == 'landscape' and wb[s].sheet_properties.pageSetUpPr.fitToPage is True for s in wb.sheetnames); "
             "ws7 = wb['Tabel7_Kualitatif']; "
             "assert (ws7.column_dimensions['D'].width or 0) >= 35; "
@@ -671,7 +699,7 @@ class TestSummarizeAndCli:
         assert ws3["I6"].value == "4.50% / 0.60%"
         assert ws3["I7"].value == "+3.50 / +0.40 pp"
         assert "shuffle_seed=42" in str(ws3["A2"].value)
-        assert "shuffle_seed=42" in str(ws3["A14"].value)
+        assert "shuffle_seed=42" in str(ws3.cell(row=ws3.max_row, column=1).value)
 
         ws6 = wb["Tabel6_Model_Batch_Cache"]
         assert ws6["I6"].value == 4.5

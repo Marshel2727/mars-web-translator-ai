@@ -141,6 +141,8 @@ export interface VideoSubtitleInfo {
   subtitleStatus: string;
   tracks: VideoSubtitleTrackInfo[];
   interceptorPresent: boolean;
+  subtitleEnabled?: boolean;
+  isVideoPage?: boolean;
   detected?: boolean;
   type?: string;
 }

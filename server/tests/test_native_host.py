@@ -390,7 +390,11 @@ class TestStartAndWorker:
         monkeypatch.setattr(server_controller, "is_ollama_ready", fake_ollama_ready)
         monkeypatch.setattr(server_controller, "http_request_json", fake_http)
         monkeypatch.setattr(server_controller, "check_backend_health", fake_health)
+        monkeypatch.setattr(server_controller, "find_listening_pid", lambda _port=8000: None)
         monkeypatch.setattr(server_controller.subprocess, "Popen", fake_popen)
+        monkeypatch.delenv("OLLAMA_MAX_LOADED_MODELS", raising=False)
+        monkeypatch.delenv("OLLAMA_NUM_PARALLEL", raising=False)
+        monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
 
         res = server_controller.run_start_worker(
             paths,
@@ -412,11 +416,18 @@ class TestStartAndWorker:
         assert "stale log line" not in log_text
         assert "GPU verification passed" in log_text
 
-        # Verify Ollama env vars and uvicorn cwd=server/
+        # Verify Ollama env vars, warmup num_ctx, and uvicorn cwd=server/
         ollama_cmd, ollama_kwargs = popen_calls[0]
         assert ollama_cmd[1:] == ["serve"]
         assert ollama_kwargs["env"]["OLLAMA_FLASH_ATTENTION"] == "1"
         assert ollama_kwargs["env"]["OLLAMA_KV_CACHE_TYPE"] == "q8_0"
+        assert ollama_kwargs["env"]["OLLAMA_MAX_LOADED_MODELS"] == "1"
+        assert ollama_kwargs["env"]["OLLAMA_NUM_PARALLEL"] == "1"
+
+        generate_payloads = [p for (u, _m, p, _h) in http_calls if u.endswith("/api/generate")]
+        assert generate_payloads
+        assert generate_payloads[0]["options"]["num_ctx"] == 4096
+        assert generate_payloads[0]["options"]["num_predict"] == 1
 
         uvicorn_cmd, uvicorn_kwargs = popen_calls[1]
         assert "-m" in uvicorn_cmd and "uvicorn" in uvicorn_cmd
@@ -455,6 +466,271 @@ class TestStartAndWorker:
         assert err_res["status"] == "error"
         assert "size_vram=0" in err_res["message"]
         assert 7001 in killed_pids
+
+    def test_run_start_worker_adopts_existing_healthy_backend_on_port_8000(
+        self, tmp_path, monkeypatch
+    ):
+        paths = _make_test_paths(tmp_path)
+        paths.env_file.write_text("MARS_API_TOKEN=tok-adopt\n", encoding="utf-8")
+        paths.active_model_file.write_text(
+            json.dumps({"model": "mars-translator-gemma4:latest"}),
+            encoding="utf-8",
+        )
+
+        monkeypatch.setattr(server_controller, "is_ollama_ready", lambda _u, timeout=2.0: True)
+        monkeypatch.setattr(
+            server_controller,
+            "get_ollama_installed_models",
+            lambda _u, timeout=5.0: ["mars-translator-gemma4:latest"],
+        )
+        monkeypatch.setattr(
+            server_controller, "load_ollama_model", lambda *_a, **_kw: None
+        )
+        monkeypatch.setattr(
+            server_controller, "verify_model_uses_gpu", lambda *_a, **_kw: None
+        )
+        monkeypatch.setattr(server_controller, "find_listening_pid", lambda _port=8000: 8123)
+        monkeypatch.setattr(
+            server_controller,
+            "check_backend_health",
+            lambda _tok, timeout=2.5: (True, 200, {"status": "ok"}),
+        )
+
+        spawn_backend_mock = MagicMock()
+        kill_mock = MagicMock()
+        monkeypatch.setattr(server_controller, "_spawn_uvicorn_backend", spawn_backend_mock)
+        monkeypatch.setattr(server_controller, "kill_pid_tree", kill_mock)
+
+        res = server_controller.run_start_worker(
+            paths,
+            ollama_wait_attempts=2,
+            ollama_wait_interval=0.0,
+            backend_wait_attempts=2,
+            backend_wait_interval=0.0,
+            port_release_attempts=2,
+            port_release_interval=0.0,
+        )
+
+        assert res["ok"] is True
+        assert res["status"] == "running"
+        assert res["backend_pid"] == 8123
+        spawn_backend_mock.assert_not_called()
+        kill_mock.assert_not_called()
+        assert "Adopted existing healthy backend" in paths.server_log_file.read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize(
+        ("initial_health", "cmdline"),
+        [
+            ((False, 503, {"status": "degraded"}), None),
+            (
+                (False, None, None),
+                r'"C:\repo\server\venv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8000',
+            ),
+        ],
+    )
+    def test_run_start_worker_kills_stale_mars_backend_before_spawning_fresh_uvicorn(
+        self, tmp_path, monkeypatch, initial_health, cmdline
+    ):
+        paths = _make_test_paths(tmp_path)
+        paths.env_file.write_text("MARS_API_TOKEN=tok-stale\n", encoding="utf-8")
+        paths.active_model_file.write_text(
+            json.dumps({"model": "mars-translator-gemma4:latest"}),
+            encoding="utf-8",
+        )
+
+        monkeypatch.setattr(server_controller, "is_ollama_ready", lambda _u, timeout=2.0: True)
+        monkeypatch.setattr(
+            server_controller,
+            "get_ollama_installed_models",
+            lambda _u, timeout=5.0: ["mars-translator-gemma4:latest"],
+        )
+        monkeypatch.setattr(
+            server_controller, "load_ollama_model", lambda *_a, **_kw: None
+        )
+        monkeypatch.setattr(
+            server_controller, "verify_model_uses_gpu", lambda *_a, **_kw: None
+        )
+
+        port_state = {"pid": 9100}
+        killed_pids = []
+        unload_mock = MagicMock()
+
+        def fake_kill(pid):
+            killed_pids.append(pid)
+            if pid == 9100:
+                port_state["pid"] = None
+            return True
+
+        health_calls = {"n": 0}
+
+        def fake_health(_tok, timeout=2.5):
+            health_calls["n"] += 1
+            if health_calls["n"] == 1:
+                return initial_health
+            return (True, 200, {"status": "ok"})
+
+        fake_proc = MagicMock()
+        fake_proc.pid = 7777
+        fake_proc.poll.return_value = None
+        spawn_backend_mock = MagicMock(return_value=fake_proc)
+
+        monkeypatch.setattr(
+            server_controller, "find_listening_pid", lambda _port=8000: port_state["pid"]
+        )
+        monkeypatch.setattr(server_controller, "get_process_cmdline", lambda _pid: cmdline)
+        monkeypatch.setattr(server_controller, "kill_pid_tree", fake_kill)
+        monkeypatch.setattr(server_controller, "check_backend_health", fake_health)
+        monkeypatch.setattr(server_controller, "_spawn_uvicorn_backend", spawn_backend_mock)
+        monkeypatch.setattr(server_controller, "unload_ollama_model", unload_mock)
+
+        res = server_controller.run_start_worker(
+            paths,
+            ollama_wait_attempts=2,
+            ollama_wait_interval=0.0,
+            backend_wait_attempts=2,
+            backend_wait_interval=0.0,
+            port_release_attempts=3,
+            port_release_interval=0.0,
+        )
+
+        assert res["ok"] is True
+        assert res["status"] == "running"
+        assert res["backend_pid"] == 7777
+        assert killed_pids == [9100]
+        spawn_backend_mock.assert_called_once()
+        unload_mock.assert_not_called()
+
+    def test_run_start_worker_refuses_to_kill_foreign_process_on_port_8000(
+        self, tmp_path, monkeypatch
+    ):
+        paths = _make_test_paths(tmp_path)
+        paths.env_file.write_text("MARS_API_TOKEN=tok-foreign\n", encoding="utf-8")
+        paths.active_model_file.write_text(
+            json.dumps({"model": "mars-translator-gemma4:latest"}),
+            encoding="utf-8",
+        )
+
+        monkeypatch.setattr(server_controller, "is_ollama_ready", lambda _u, timeout=2.0: True)
+        monkeypatch.setattr(
+            server_controller,
+            "get_ollama_installed_models",
+            lambda _u, timeout=5.0: ["mars-translator-gemma4:latest"],
+        )
+        monkeypatch.setattr(
+            server_controller, "load_ollama_model", lambda *_a, **_kw: None
+        )
+        monkeypatch.setattr(
+            server_controller, "verify_model_uses_gpu", lambda *_a, **_kw: None
+        )
+        monkeypatch.setattr(server_controller, "find_listening_pid", lambda _port=8000: 9200)
+        monkeypatch.setattr(
+            server_controller,
+            "check_backend_health",
+            lambda _tok, timeout=2.5: (False, 404, None),
+        )
+        monkeypatch.setattr(
+            server_controller,
+            "get_process_cmdline",
+            lambda _pid: r'"C:\Program Files\nodejs\node.exe" server.js',
+        )
+
+        killed_pids = []
+        monkeypatch.setattr(
+            server_controller, "kill_pid_tree", lambda pid: killed_pids.append(pid) or True
+        )
+        monkeypatch.setattr(
+            server_controller, "unload_ollama_model", lambda *_a, **_kw: None
+        )
+        spawn_backend_mock = MagicMock()
+        monkeypatch.setattr(server_controller, "_spawn_uvicorn_backend", spawn_backend_mock)
+
+        res = server_controller.run_start_worker(
+            paths,
+            ollama_wait_attempts=2,
+            ollama_wait_interval=0.0,
+            backend_wait_attempts=2,
+            backend_wait_interval=0.0,
+            port_release_attempts=2,
+            port_release_interval=0.0,
+        )
+
+        assert res["ok"] is False
+        assert res["status"] == "error"
+        assert "9200" in res["message"]
+        assert 9200 not in killed_pids
+        spawn_backend_mock.assert_not_called()
+
+    def test_load_ollama_model_sends_num_ctx_and_spawn_ollama_sets_ram_caps(
+        self, tmp_path, monkeypatch
+    ):
+        captured_payloads = []
+
+        def fake_http(url, *, method="GET", payload=None, headers=None, timeout=5.0):
+            captured_payloads.append((url, method, payload, timeout))
+            return 200, {"done": True}
+
+        monkeypatch.setattr(server_controller, "http_request_json", fake_http)
+        server_controller.load_ollama_model("http://127.0.0.1:11434", "mars-translator-gemma4:latest")
+        server_controller.load_ollama_model(
+            "http://127.0.0.1:11434",
+            "mars-translator-gemma4:latest",
+            num_ctx=2048,
+            keep_alive="15m",
+        )
+
+        assert captured_payloads[0][2]["keep_alive"] == "30m"
+        assert captured_payloads[0][2]["options"] == {"num_predict": 1, "num_ctx": 4096}
+        assert captured_payloads[1][2]["keep_alive"] == "15m"
+        assert captured_payloads[1][2]["options"] == {"num_predict": 1, "num_ctx": 2048}
+
+        # Config resolution precedence
+        monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+        assert server_controller.resolve_ollama_num_ctx({}) == 8192
+        assert server_controller.resolve_ollama_num_ctx({"DEFAULT_NUM_CTX": "4096"}) == 4096
+        assert (
+            server_controller.resolve_ollama_num_ctx(
+                {"DEFAULT_NUM_CTX": "4096", "OLLAMA_NUM_CTX": "2048"}
+            )
+            == 2048
+        )
+        monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
+        assert server_controller.resolve_ollama_num_ctx({"OLLAMA_NUM_CTX": "invalid"}) == 4096
+
+        monkeypatch.delenv("OLLAMA_KEEP_ALIVE", raising=False)
+        assert server_controller.resolve_ollama_keep_alive({}) == "30m"
+        assert server_controller.resolve_ollama_keep_alive({"OLLAMA_KEEP_ALIVE": "10m"}) == "10m"
+
+        # _spawn_ollama_serve sets RAM/VRAM concurrency caps by default and honors overrides
+        paths = _make_test_paths(tmp_path)
+        popen_envs = []
+
+        def fake_popen(_cmd, **kwargs):
+            popen_envs.append(kwargs["env"])
+            proc = MagicMock()
+            proc.pid = 5001
+            return proc
+
+        monkeypatch.setattr(server_controller.subprocess, "Popen", fake_popen)
+        monkeypatch.delenv("OLLAMA_MAX_LOADED_MODELS", raising=False)
+        monkeypatch.delenv("OLLAMA_NUM_PARALLEL", raising=False)
+        server_controller._spawn_ollama_serve(paths)
+        assert popen_envs[0]["OLLAMA_MAX_LOADED_MODELS"] == "1"
+        assert popen_envs[0]["OLLAMA_NUM_PARALLEL"] == "1"
+
+        monkeypatch.setenv("OLLAMA_MAX_LOADED_MODELS", "2")
+        monkeypatch.setenv("OLLAMA_NUM_PARALLEL", "3")
+        server_controller._spawn_ollama_serve(paths)
+        assert popen_envs[1]["OLLAMA_MAX_LOADED_MODELS"] == "2"
+        assert popen_envs[1]["OLLAMA_NUM_PARALLEL"] == "3"
+
+        # Cmdline matcher checks
+        assert server_controller.is_mars_backend_cmdline(
+            r"C:\repo\server\venv\Scripts\python.exe -m uvicorn app.main:app --port 8000"
+        )
+        assert not server_controller.is_mars_backend_cmdline(
+            r"C:\Program Files\nodejs\node.exe server.js"
+        )
+        assert not server_controller.is_mars_backend_cmdline(None)
 
 
 class TestStatusRecoveryAndStop:
@@ -633,6 +909,46 @@ class TestStatusRecoveryAndStop:
         assert res["ok"] is True
         assert res["status"] == "stopping"
         assert res["phase"] == "unloading_model"
+
+    def test_concurrent_get_status_during_spawn_keeps_starting_state(self, tmp_path, monkeypatch):
+        paths = _make_test_paths(tmp_path)
+        paths.active_model_file.write_text(
+            json.dumps({"model": "mars-translator-gemma4-text:latest"}),
+            encoding="utf-8",
+        )
+        starter_pid = server_controller.os.getpid()
+        monkeypatch.setattr(server_controller, "is_pid_running", lambda pid: pid == starter_pid)
+        monkeypatch.setattr(
+            server_controller,
+            "check_backend_health",
+            lambda _tok: (False, None, None),
+        )
+
+        observed = {}
+
+        def fake_spawn(p):
+            mid_state = server_controller.read_state(p)
+            observed["mid_worker_pid"] = mid_state.get("worker_pid")
+            observed["mid_status"] = mid_state.get("status")
+            observed["poll"] = server_controller.get_status(p)
+            proc = MagicMock()
+            proc.pid = 7788
+            return proc
+
+        monkeypatch.setattr(server_controller, "spawn_start_worker", fake_spawn)
+
+        res = server_controller.start_server(paths)
+        assert res["ok"] is True
+        assert res["status"] == "starting"
+        assert observed["mid_status"] == "starting"
+        assert observed["mid_worker_pid"] == starter_pid
+        assert observed["poll"]["ok"] is True
+        assert observed["poll"]["status"] == "starting"
+        assert observed["poll"]["phase"] == "starting_ollama"
+
+        final_state = server_controller.read_state(paths)
+        assert final_state["status"] == "starting"
+        assert final_state["worker_pid"] == 7788
 
 
 class TestManifestGeneration:

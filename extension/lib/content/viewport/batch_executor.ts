@@ -192,6 +192,7 @@ export function createBatchExecutor({
 
     function applyResultItems(
       results: Array<{ id: string; translated_text: string }>,
+      syncSession = true,
     ): number {
       if (pageToken !== state.activePageToken || signal?.aborted) return 0;
       const pendingEntries: Array<{ entries: SavedTextEntry[]; translatedText: string }> =
@@ -236,6 +237,7 @@ export function createBatchExecutor({
               {
                 cacheContext: state.cacheContext,
                 markProcessed: true,
+                syncSession,
               },
             );
             if (applied) {
@@ -277,7 +279,7 @@ export function createBatchExecutor({
           if (item.translation_profile && item.model) {
             applyTranslationProfile(item.translation_profile, item.model);
           }
-          translatedCount += applyResultItems([item]);
+          translatedCount += applyResultItems([item], false);
         },
       });
 
@@ -287,11 +289,13 @@ export function createBatchExecutor({
 
       const dataModel = typeof data?.model === 'string' ? data.model : undefined;
       applyTranslationProfile(data?.translation_profile, dataModel);
-      translatedCount += applyResultItems(data?.results || []);
+      translatedCount += applyResultItems(data?.results || [], false);
       return translatedCount;
     }
 
-    const data = await api.translateBatch(uniqueItems);
+    const data = signal
+      ? await api.translateBatch(uniqueItems, 'translate', signal)
+      : await api.translateBatch(uniqueItems);
 
     if (pageToken !== state.activePageToken || signal?.aborted) {
       return 0;

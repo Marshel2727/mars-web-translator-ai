@@ -6,7 +6,9 @@ $Python = Join-Path $ServerDir "venv\Scripts\python.exe"
 $EnvFile = Join-Path $ServerDir ".env"
 $ActiveModelFile = Join-Path $ServerDir "app\data\active_model.json"
 $OllamaBaseUrl = "http://127.0.0.1:11434"
-$OllamaModel = "mars-translator-gemma4:latest"
+$OllamaModel = "mars-translator-gemma4-text:latest"
+$OllamaNumCtx = 4096
+$OllamaKeepAlive = "30m"
 $StartedOllama = $false
 $OllamaProcess = $null
 $ModelLoaded = $false
@@ -53,6 +55,8 @@ function Resolve-OllamaBaseUrl([string]$RawUrl) {
     return $normalized
 }
 
+$EnvOllamaNumCtx = $null
+$EnvDefaultNumCtx = $null
 if (Test-Path $EnvFile) {
     Get-Content $EnvFile -Encoding UTF8 | ForEach-Object {
         $line = ($_ -replace "^\uFEFF", "").Trim()
@@ -69,8 +73,36 @@ if (Test-Path $EnvFile) {
             if (-not [string]::IsNullOrWhiteSpace($candidateUrl)) {
                 $OllamaBaseUrl = Resolve-OllamaBaseUrl $candidateUrl
             }
+        } elseif ($line -match "^DEFAULT_NUM_CTX\s*=\s*(.+?)\s*$") {
+            $parsedCtx = 0
+            if ([int]::TryParse((Strip-DotEnvQuotes $Matches[1]), [ref]$parsedCtx) -and $parsedCtx -gt 0) {
+                $EnvDefaultNumCtx = $parsedCtx
+            }
+        } elseif ($line -match "^OLLAMA_NUM_CTX\s*=\s*(.+?)\s*$") {
+            $parsedCtx = 0
+            if ([int]::TryParse((Strip-DotEnvQuotes $Matches[1]), [ref]$parsedCtx) -and $parsedCtx -gt 0) {
+                $EnvOllamaNumCtx = $parsedCtx
+            }
+        } elseif ($line -match "^OLLAMA_KEEP_ALIVE\s*=\s*(.+?)\s*$") {
+            $candidateKa = Strip-DotEnvQuotes $Matches[1]
+            if (-not [string]::IsNullOrWhiteSpace($candidateKa)) {
+                $OllamaKeepAlive = $candidateKa
+            }
         }
     }
+}
+if ($null -ne $EnvDefaultNumCtx) {
+    $OllamaNumCtx = $EnvDefaultNumCtx
+}
+if ($null -ne $EnvOllamaNumCtx) {
+    $OllamaNumCtx = $EnvOllamaNumCtx
+}
+$envParsedCtx = 0
+if (-not [string]::IsNullOrWhiteSpace($env:OLLAMA_NUM_CTX) -and [int]::TryParse($env:OLLAMA_NUM_CTX.Trim(), [ref]$envParsedCtx) -and $envParsedCtx -gt 0) {
+    $OllamaNumCtx = $envParsedCtx
+}
+if (-not [string]::IsNullOrWhiteSpace($env:OLLAMA_KEEP_ALIVE)) {
+    $OllamaKeepAlive = $env:OLLAMA_KEEP_ALIVE.Trim()
 }
 $OllamaBaseUrl = Resolve-OllamaBaseUrl $OllamaBaseUrl
 
@@ -129,8 +161,11 @@ function Load-OllamaModel {
         model = $OllamaModel
         prompt = ""
         stream = $false
-        keep_alive = "30m"
-        options = @{ num_predict = 1 }
+        keep_alive = $OllamaKeepAlive
+        options = @{
+            num_predict = 1
+            num_ctx = $OllamaNumCtx
+        }
     } | ConvertTo-Json -Compress -Depth 4
 
     try {
@@ -206,7 +241,13 @@ try {
         if (-not $env:OLLAMA_KV_CACHE_TYPE) {
             $env:OLLAMA_KV_CACHE_TYPE = "q8_0"
         }
-        Write-Host "Ollama is not running. Starting Ollama (Flash Attention + KV Cache q8_0)..."
+        if (-not $env:OLLAMA_MAX_LOADED_MODELS) {
+            $env:OLLAMA_MAX_LOADED_MODELS = "1"
+        }
+        if (-not $env:OLLAMA_NUM_PARALLEL) {
+            $env:OLLAMA_NUM_PARALLEL = "1"
+        }
+        Write-Host "Ollama is not running. Starting Ollama (Flash Attention + KV Cache q8_0, max_models=1, parallel=1)..."
         $OllamaProcess = Start-Process -FilePath "ollama" -ArgumentList "serve" `
             -WindowStyle Hidden -PassThru
         $StartedOllama = $true

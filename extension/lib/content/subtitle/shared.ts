@@ -1,9 +1,24 @@
-import type { TranslateBatchResponse, TranslateItem, TranslationMode } from '~/utils/types';
+import type {
+  TranslateBatchResponse,
+  TranslateItem,
+  TranslateStreamOptions,
+  TranslationMode,
+} from '~/utils/types';
+
+export interface TimedSubtitleItem extends TranslateItem {
+  startMs?: number;
+  endMs?: number;
+}
 
 export interface SubtitleApiClient {
   translateBatch: (
     items: TranslateItem[],
     mode?: TranslationMode | 'subtitle',
+    signal?: AbortSignal,
+  ) => Promise<TranslateBatchResponse>;
+  translateBatchStream?: (
+    items: TranslateItem[],
+    options?: TranslateStreamOptions,
   ) => Promise<TranslateBatchResponse>;
 }
 
@@ -11,6 +26,23 @@ export interface SubtitleTranslatorCallbacks {
   apiClient?: SubtitleApiClient;
   onTranslationProfile?: (profile: string, model: string) => void;
   onPrefillCache?: (originalText: string, translatedText: string) => void;
+  lookupLocalCache?: (text: string) => string | null;
+  ensureCacheHydrated?: () => Promise<void>;
+  isAutoTranslateAllowed?: () => boolean;
+}
+
+/**
+ * Returns true if the hostname belongs to Frontend Masters (`frontendmasters.com` or `master.dev`).
+ */
+export function isFrontendMastersHost(
+  hostname: string = typeof location !== 'undefined' ? location.hostname : '',
+): boolean {
+  const lower = String(hostname || '').toLowerCase();
+  return (
+    lower.includes('frontendmasters.com') ||
+    lower === 'master.dev' ||
+    lower.endsWith('.master.dev')
+  );
 }
 
 export interface MarsVideoRuntimeInfo {
@@ -24,8 +56,11 @@ export interface MarsVideoRuntimeInfo {
 export interface MarsSubtitleWindow extends Window {
   _marsSubtitleInterceptorInjected?: boolean;
   marsVideoInfo?: MarsVideoRuntimeInfo;
+  marsSubtitleEnabled?: boolean;
   marsSubtitleDetected?: boolean;
   marsSubtitleDetectedType?: string | null;
+  marsNetworkTranslatedVideoId?: string | null;
+  marsSubtitlePassthroughUntil?: number;
 }
 
 export const abortedTranslationMaps = new WeakSet<Record<string, string>>();

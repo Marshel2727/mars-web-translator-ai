@@ -37,6 +37,7 @@ export function App() {
     handleTranslateVisible,
     handleRestoreOriginal,
     handleCheckSubtitle,
+    handleToggleSubtitleTab,
     handleRestoreSubtitle,
     handleToggleSite,
     handleTestApi,
@@ -78,10 +79,13 @@ export function App() {
         busyAction={busyAction}
         activeTabHost={activeTabHost}
         isSitePaused={isSitePaused}
+        showSubtitleToggle={Boolean(videoInfo?.isVideoPage || videoInfo?.subtitleEnabled)}
+        subtitleEnabled={Boolean(videoInfo?.subtitleEnabled)}
         showRestoreSubtitle={showRestoreSubtitle}
         onTranslateVisible={handleTranslateVisible}
         onRestoreOriginal={handleRestoreOriginal}
         onCheckSubtitle={handleCheckSubtitle}
+        onToggleSubtitleTab={handleToggleSubtitleTab}
         onToggleSite={handleToggleSite}
         onRestoreSubtitle={handleRestoreSubtitle}
       />

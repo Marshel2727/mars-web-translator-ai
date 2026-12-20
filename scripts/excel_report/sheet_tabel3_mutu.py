@@ -188,16 +188,19 @@ def build_tabel3_sheet(ctx: Any) -> None:
             list(zip(vals, t3_widths)), min_h=28.0, max_h=90.0
         )
 
-    ws3["A14"] = (
-        f"Catatan: Seluruh pengujian S1 & S2 dijalankan dengan greedy decoding (T=0.0, top_p=1.0, 1 warm-up batch, n=3{seed_note}). "
+    note_r = 5 + len(t3_rows) + 1
+    note_txt = (
+        f"Catatan: Seluruh pengujian S1 & S2 dijalankan dengan greedy decoding (T=0.0, top_p=1.0, 1 warm-up batch, n=3 ulangan{seed_note}; urutan batch diacak per ulangan dengan seed 42, 43, 44). "
         "Kolom N–P mencatat VRAM perangkat keras aktual via nvidia-smi (puncak, delta dari idle, % dari 8.188 MiB). "
-        "ᵃ S2-A adalah model berkonfigurasi Modelfile (mars-translator-gemma4:latest), sedangkan S2-B..S2-E adalah model dasar Ollama standar (prompts.py, think=False, num_ctx=4096). "
+        "ᵃ S2-A adalah model berkonfigurasi Modelfile (mars-translator-gemma4:latest); S2-A0 adalah backbone gemma4:e4b-it-qat stock tanpa Modelfile (untuk mengisolasi efek Modelfile vs backbone); "
+        "sedangkan S2-B..S2-E adalah model dasar Ollama standar (prompts.py, think=False, num_ctx=4096). "
         "ᵇ S2-E (gemma4:12b-it-qat) berjalan dengan partial GPU offload (70% GPU / 30% CPU RAM) pada RTX 4060 8 GB."
     )
-    ws3["A14"].font = th.subtitle_font
-    ws3["A14"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-    ws3.merge_cells("A14:P14")
-    ws3.row_dimensions[14].height = _estimate_row_height(
-        [(ws3["A14"].value, sum(t3_widths))], min_h=28.0, max_h=80.0
+    ws3[f"A{note_r}"] = note_txt
+    ws3[f"A{note_r}"].font = th.subtitle_font
+    ws3[f"A{note_r}"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    ws3.merge_cells(f"A{note_r}:P{note_r}")
+    ws3.row_dimensions[note_r].height = _estimate_row_height(
+        [(note_txt, sum(t3_widths))], min_h=28.0, max_h=84.0
     )
     _apply_sheet_chrome(ws3, "A5", "2563EB")

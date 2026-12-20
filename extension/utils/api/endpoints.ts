@@ -31,8 +31,23 @@ import {
 export async function translateBatch(
   items: TranslateItem[],
   mode: TranslationMode | 'subtitle' = 'translate',
+  signal?: AbortSignal,
 ): Promise<TranslateBatchResponse> {
+  if (signal?.aborted) {
+    throw new MarsExtensionApiError({
+      code: 'ABORTED',
+      message: 'Permintaan dibatalkan.',
+      status: 0,
+    });
+  }
   const options = await getOllamaOptions();
+  if (signal?.aborted) {
+    throw new MarsExtensionApiError({
+      code: 'ABORTED',
+      message: 'Permintaan dibatalkan.',
+      status: 0,
+    });
+  }
   const body: {
     mode: TranslationMode | 'subtitle';
     items: TranslateItem[];
@@ -41,7 +56,7 @@ export async function translateBatch(
   if (Object.keys(options).length > 0) {
     body.options = options;
   }
-  return workerRequest<TranslateBatchResponse>('translate', body);
+  return workerRequest<TranslateBatchResponse>('translate', body, signal ? { signal } : undefined);
 }
 
 /**

@@ -865,3 +865,28 @@ async def test_batch_translate_caches_completed_chunk_before_later_chunk_fails(m
         "Sentence one here", "translate", service.translation_profile()
     )
     assert cached == "Kalimat satu"
+
+
+@pytest.mark.asyncio
+async def test_individual_fallback_batches_cache_writes_in_single_set_batch(mock_ollama_client):
+    mock_ollama_client.generate.side_effect = [
+        "unstructured output",
+        "Satu",
+        "Dua",
+    ]
+    service = TranslatorService()
+    with (
+        patch.object(service.cache, "set_batch", wraps=service.cache.set_batch) as set_batch_spy,
+        patch.object(service.cache, "set", wraps=service.cache.set) as set_spy,
+    ):
+        results = await service.translate_batch(
+            [
+                TranslateItem(id="1", text="One"),
+                TranslateItem(id="2", text="Two"),
+            ],
+            "translate",
+        )
+
+    assert results == {"1": "Satu", "2": "Dua"}
+    set_batch_spy.assert_awaited_once()
+    set_spy.assert_not_awaited()

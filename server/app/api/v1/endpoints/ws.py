@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
+from starlette.websockets import WebSocketState
 
 from app.clients.ollama_client import (
     OllamaError,
@@ -135,26 +136,31 @@ async def _send_exception(
     request_id: str | None = None,
     send_fn: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> None:
+    if websocket.client_state == WebSocketState.DISCONNECTED:
+        return
     sender = send_fn or (lambda data: manager.send_json(websocket, data))
-    if isinstance(exc, ValidationError):
-        await sender(
-            _error("VALIDATION_ERROR", f"Payload tidak valid: {exc}", request_id=request_id)
-        )
-    elif isinstance(exc, MarsAPIError):
-        await sender(_error(exc.code, exc.detail, request_id=request_id))
-    elif isinstance(exc, OllamaTimeoutError):
-        await sender(_error("OLLAMA_TIMEOUT", str(exc), request_id=request_id))
-    elif isinstance(exc, OllamaModelError):
-        await sender(_error("OLLAMA_MODEL_ERROR", str(exc), request_id=request_id))
-    elif isinstance(exc, OllamaGPUError):
-        await sender(_error("GPU_REQUIRED", str(exc), request_id=request_id))
-    elif isinstance(exc, OllamaError):
-        await sender(_error("OLLAMA_UNAVAILABLE", str(exc), request_id=request_id))
-    elif isinstance(exc, (json.JSONDecodeError, ValueError, TypeError)):
-        await sender(_error("VALIDATION_ERROR", str(exc), request_id=request_id))
-    else:
-        logger.exception("Unhandled WebSocket error (request_id=%s)", request_id)
-        await sender(_error("INTERNAL_ERROR", str(exc), request_id=request_id))
+    try:
+        if isinstance(exc, ValidationError):
+            await sender(
+                _error("VALIDATION_ERROR", f"Payload tidak valid: {exc}", request_id=request_id)
+            )
+        elif isinstance(exc, MarsAPIError):
+            await sender(_error(exc.code, exc.detail, request_id=request_id))
+        elif isinstance(exc, OllamaTimeoutError):
+            await sender(_error("OLLAMA_TIMEOUT", str(exc), request_id=request_id))
+        elif isinstance(exc, OllamaModelError):
+            await sender(_error("OLLAMA_MODEL_ERROR", str(exc), request_id=request_id))
+        elif isinstance(exc, OllamaGPUError):
+            await sender(_error("GPU_REQUIRED", str(exc), request_id=request_id))
+        elif isinstance(exc, OllamaError):
+            await sender(_error("OLLAMA_UNAVAILABLE", str(exc), request_id=request_id))
+        elif isinstance(exc, (json.JSONDecodeError, ValueError, TypeError)):
+            await sender(_error("VALIDATION_ERROR", str(exc), request_id=request_id))
+        else:
+            logger.exception("Unhandled WebSocket error (request_id=%s)", request_id)
+            await sender(_error("INTERNAL_ERROR", str(exc), request_id=request_id))
+    except (WebSocketDisconnect, asyncio.TimeoutError, RuntimeError):
+        return
 
 
 @router.websocket("/translate")
@@ -312,7 +318,8 @@ async def websocket_translate(websocket: WebSocket):
                 if req_id:
                     existing_entry = active_tasks.pop(req_id, None)
                     if existing_entry is not None:
-                        existing, _existing_state = existing_entry
+                        existing, existing_state = existing_entry
+                        existing_state["terminal_sent"] = True
                         if not existing.done():
                             existing.cancel()
                             try:
@@ -345,6 +352,11 @@ async def websocket_translate(websocket: WebSocket):
             except asyncio.TimeoutError:
                 raise
             except Exception as exc:
+                if (
+                    isinstance(exc, RuntimeError)
+                    and websocket.client_state == WebSocketState.DISCONNECTED
+                ):
+                    break
                 await _send_exception(
                     websocket, exc, request_id=req_id, send_fn=_safe_send
                 )
@@ -384,6 +396,11 @@ async def websocket_cache(websocket: WebSocket):
             except (WebSocketDisconnect, asyncio.TimeoutError):
                 raise
             except Exception as exc:
+                if (
+                    isinstance(exc, RuntimeError)
+                    and websocket.client_state == WebSocketState.DISCONNECTED
+                ):
+                    break
                 await _send_exception(websocket, exc)
     except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
@@ -421,6 +438,11 @@ async def websocket_models(websocket: WebSocket):
             except (WebSocketDisconnect, asyncio.TimeoutError):
                 raise
             except Exception as exc:
+                if (
+                    isinstance(exc, RuntimeError)
+                    and websocket.client_state == WebSocketState.DISCONNECTED
+                ):
+                    break
                 await _send_exception(websocket, exc)
     except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
@@ -457,6 +479,11 @@ async def websocket_health(websocket: WebSocket):
             except (WebSocketDisconnect, asyncio.TimeoutError):
                 raise
             except Exception as exc:
+                if (
+                    isinstance(exc, RuntimeError)
+                    and websocket.client_state == WebSocketState.DISCONNECTED
+                ):
+                    break
                 await _send_exception(websocket, exc)
     except (WebSocketDisconnect, asyncio.TimeoutError):
         pass

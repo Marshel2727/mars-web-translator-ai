@@ -6,6 +6,7 @@ export interface DomScannerOptions {
   limit?: number;
   isElementFrozen?: (el: Element) => boolean;
   visibleElements?: WeakSet<Element> | Set<Element>;
+  skipPageLangCheck?: boolean;
 }
 
 export interface ParentScanState {
@@ -305,12 +306,21 @@ function isFrozenElementOrAncestor(
   return false;
 }
 
+function isNodeConnectedToBody(node: Node | null | undefined): boolean {
+  if (!node) return false;
+  if (typeof node.isConnected === 'boolean') {
+    return node.isConnected;
+  }
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  return Boolean(el && document.body?.contains(el));
+}
+
 function computeParentScanState(
   parent: Element,
   isElementFrozen?: (el: Element) => boolean,
   visibleElements?: WeakSet<Element> | Set<Element>,
 ): ParentScanState {
-  if (!document.body.contains(parent)) {
+  if (!isNodeConnectedToBody(parent)) {
     return { allowedParent: false, inViewport: false };
   }
   if (isFrozenElementOrAncestor(parent, isElementFrozen)) {
@@ -358,7 +368,7 @@ export function isTranslatableNode(
   const parent = node.parentElement;
   const text = node.nodeValue?.trim() ?? '';
 
-  if (isIndonesianPage()) return false;
+  if (!options.skipPageLangCheck && isIndonesianPage()) return false;
   if (!parent) return false;
   if (originalTextMap.has(node)) return false;
   if (!isGoodText(text, parent)) return false;
@@ -373,8 +383,6 @@ export function isTranslatableNode(
     if (scanCache) {
       scanCache.set(parent, parentState);
     }
-  } else if (isFrozenElementOrAncestor(parent, options.isElementFrozen)) {
-    return false;
   }
 
   if (!parentState.allowedParent) return false;
@@ -396,9 +404,10 @@ export function collectTextNodes(
   const nodes: Text[] = [];
   const limit = options.limit ?? Infinity;
   const scanCache = new WeakMap<Element, ParentScanState>();
+  const scanOptions: DomScannerOptions = { ...options, skipPageLangCheck: true };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
     acceptNode(node: Node): number {
-      if (!isTranslatableNode(node as Text, options, originalTextMap, scanCache)) {
+      if (!isTranslatableNode(node as Text, scanOptions, originalTextMap, scanCache)) {
         return NodeFilter.FILTER_REJECT;
       }
 
@@ -423,7 +432,7 @@ export function cleanupState(
   nodeSets: DomScannerNodeSets,
 ): void {
   originalTextMap.forEach((_originalText, node) => {
-    if (!node.parentElement || !document.body.contains(node.parentElement)) {
+    if (!node.parentElement || !isNodeConnectedToBody(node)) {
       originalTextMap.delete(node);
     }
   });
@@ -431,7 +440,7 @@ export function cleanupState(
   nodeSets.queuedNodeSet.forEach((node) => {
     if (
       !node.parentElement ||
-      !document.body.contains(node.parentElement) ||
+      !isNodeConnectedToBody(node) ||
       originalTextMap.has(node)
     ) {
       nodeSets.queuedNodeSet.delete(node);

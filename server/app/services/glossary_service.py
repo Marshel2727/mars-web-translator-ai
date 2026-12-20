@@ -1,9 +1,14 @@
 from dataclasses import dataclass
 import hashlib
+import heapq
 import json
 import logging
 from pathlib import Path
 import re
+try:
+    import re._parser as _sre_parse
+except ImportError:  # pragma: no cover
+    import sre_parse as _sre_parse  # type: ignore[no-redef]
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -11,6 +16,7 @@ logger = logging.getLogger(__name__)
 _GLOSSARY_PATH = Path(__file__).resolve().parent.parent / "data" / "glossary.json"
 
 _VALID_CASE_MODES = frozenset({"exact", "match_first", "preserve_allcaps"})
+_INDEX_WORD_RE = re.compile(r"[a-z0-9]+")
 
 _PROTECTED_SPAN_SPECS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("```", re.compile(r"```[\s\S]*?```")),
@@ -123,12 +129,148 @@ def _format_replacement(match: re.Match[str], replacement: str, case_mode: str) 
     return expanded
 
 
+def _is_regex_word_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _extract_sound_word_tokens(pattern_str: str) -> frozenset[str] | None:
+    """Extract a necessary set of word-bounded lowercase ASCII tokens for a regex pattern.
+
+    Any string matched by `pattern_str` is guaranteed to contain at least one
+    returned token in `_INDEX_WORD_RE.findall(text.lower())`. Returns `None` if
+    no word-bounded literal token can be proven safely (rule goes to fallback).
+    """
+    try:
+        parsed = _sre_parse.parse(pattern_str)
+    except Exception:
+        return None
+
+    def op_name(op: Any) -> str:
+        return str(op).split(".")[-1]
+
+    def is_non_word_node(op: Any, av: Any) -> bool:
+        name = op_name(op)
+        if name == "LITERAL":
+            return not _is_regex_word_char(chr(av))
+        if name == "IN":
+            for sub_op, sub_av in av:
+                sn = op_name(sub_op)
+                if sn == "LITERAL" and not _is_regex_word_char(chr(sub_av)):
+                    continue
+                if sn == "CATEGORY" and str(sub_av).split(".")[-1] in (
+                    "CATEGORY_SPACE",
+                    "CATEGORY_NOT_WORD",
+                ):
+                    continue
+                return False
+            return True
+        if name in ("MAX_REPEAT", "MIN_REPEAT"):
+            lo, _hi, sub = av
+            if lo >= 1 and len(sub) == 1:
+                return is_non_word_node(sub[0][0], sub[0][1])
+        return False
+
+    def is_left_boundary(items: list[tuple[Any, Any]], idx: int) -> bool:
+        if idx == 0:
+            return False
+        prev_op, prev_av = items[idx - 1]
+        if op_name(prev_op) == "AT":
+            return str(prev_av).split(".")[-1] in (
+                "AT_BOUNDARY",
+                "AT_BEGINNING",
+                "AT_BEGINNING_STRING",
+            )
+        return is_non_word_node(prev_op, prev_av)
+
+    def is_right_boundary(items: list[tuple[Any, Any]], idx: int) -> bool:
+        if idx >= len(items):
+            return False
+        next_op, next_av = items[idx]
+        if op_name(next_op) == "AT":
+            return str(next_av).split(".")[-1] in (
+                "AT_BOUNDARY",
+                "AT_END",
+                "AT_END_STRING",
+            )
+        return is_non_word_node(next_op, next_av)
+
+    def collect(
+        seq: Any, outer_left_bound: bool = False, outer_right_bound: bool = False
+    ) -> list[frozenset[str]]:
+        items = list(seq)
+        necessary_sets: list[frozenset[str]] = []
+        i = 0
+        n = len(items)
+        while i < n:
+            name = op_name(items[i][0])
+            if name == "LITERAL" and _is_regex_word_char(chr(items[i][1])):
+                j = i
+                chars: list[str] = []
+                while (
+                    j < n
+                    and op_name(items[j][0]) == "LITERAL"
+                    and _is_regex_word_char(chr(items[j][1]))
+                ):
+                    chars.append(chr(items[j][1]))
+                    j += 1
+                left_ok = (outer_left_bound if i == 0 else False) or is_left_boundary(items, i)
+                right_ok = (outer_right_bound if j == n else False) or is_right_boundary(items, j)
+                word = "".join(chars).lower()
+                if left_ok and right_ok and word.isascii() and word.isalnum() and len(word) >= 3:
+                    necessary_sets.append(frozenset((word,)))
+                i = j
+                continue
+            if name == "SUBPATTERN":
+                lb = (outer_left_bound if i == 0 else False) or is_left_boundary(items, i)
+                rb = (outer_right_bound if i + 1 == n else False) or is_right_boundary(items, i + 1)
+                necessary_sets.extend(collect(items[i][1][3], lb, rb))
+            elif name == "BRANCH":
+                lb = (outer_left_bound if i == 0 else False) or is_left_boundary(items, i)
+                rb = (outer_right_bound if i + 1 == n else False) or is_right_boundary(items, i + 1)
+                branch_union: set[str] = set()
+                ok = True
+                for branch in items[i][1][1]:
+                    b_sets = collect(branch, lb, rb)
+                    if not b_sets:
+                        ok = False
+                        break
+                    branch_union.update(
+                        min(b_sets, key=lambda s: (len(s), -max(len(x) for x in s)))
+                    )
+                if ok and branch_union:
+                    necessary_sets.append(frozenset(branch_union))
+            i += 1
+        return necessary_sets
+
+    sets = collect(parsed)
+    if not sets:
+        return None
+    return min(sets, key=lambda s: (len(s), -max(len(x) for x in s)))
+
+
+def _build_rule_index(
+    rules: list[CompiledRule],
+) -> tuple[dict[str, tuple[int, ...]], tuple[int, ...]]:
+    token_lists: dict[str, list[int]] = {}
+    fallback: list[int] = []
+    for idx, rule in enumerate(rules):
+        tokens = _extract_sound_word_tokens(rule.pattern.pattern)
+        if tokens:
+            for tok in tokens:
+                token_lists.setdefault(tok, []).append(idx)
+        else:
+            fallback.append(idx)
+    return {k: tuple(v) for k, v in token_lists.items()}, tuple(fallback)
+
+
 class GlossaryService:
     _version: str | None = None
     _corrections: list[dict] | None = None
     _compiled_corrections: list[CompiledRule] | None = None
+    _token_index: dict[str, tuple[int, ...]] | None = None
+    _fallback_indices: tuple[int, ...] = ()
     _loaded_digest: str | None = None
-    _cached_stat: tuple[int, int] | None = None
+    _cached_stat: tuple[str, int, int] | None = None
     _cached_digest: str | None = None
 
     @classmethod
@@ -209,6 +351,7 @@ class GlossaryService:
             cls._version = version
             cls._corrections = corrections
             cls._compiled_corrections = compiled
+            cls._token_index, cls._fallback_indices = _build_rule_index(compiled)
             cls._loaded_digest = current_digest
             logger.info(
                 "Loaded %d/%d glossary rules (v%s)",
@@ -221,6 +364,8 @@ class GlossaryService:
             cls._version = "unknown"
             cls._corrections = []
             cls._compiled_corrections = []
+            cls._token_index = {}
+            cls._fallback_indices = ()
             cls._loaded_digest = current_digest
         return cls._corrections
 
@@ -235,10 +380,33 @@ class GlossaryService:
         if not text:
             return text, []
         cls._load()
+        compiled = cls._compiled_corrections
+        if not compiled:
+            return text, []
+
         masked, spans = _mask_protected_spans(text)
         matched_ids: list[str] = []
 
-        for rule in cls._compiled_corrections or ():
+        token_index = cls._token_index
+        if token_index is None:
+            candidate_heap = list(range(len(compiled)))
+            seen_candidates = set(candidate_heap)
+            seen_words: set[str] = set()
+        else:
+            seen_words = set(_INDEX_WORD_RE.findall(masked.lower()))
+            seen_candidates = set(cls._fallback_indices)
+            for word in seen_words:
+                rule_indices = token_index.get(word)
+                if rule_indices:
+                    seen_candidates.update(rule_indices)
+            if not seen_candidates:
+                return text, []
+            candidate_heap = list(seen_candidates)
+            heapq.heapify(candidate_heap)
+
+        while candidate_heap:
+            idx = heapq.heappop(candidate_heap)
+            rule = compiled[idx]
             if rule.modes is not None and mode is not None and mode not in rule.modes:
                 continue
             if not rule.pattern.search(masked):
@@ -265,6 +433,20 @@ class GlossaryService:
             if new_masked != masked:
                 matched_ids.append(rule.id)
                 masked = new_masked
+                if token_index is not None:
+                    new_words = set(_INDEX_WORD_RE.findall(masked.lower())) - seen_words
+                    if new_words:
+                        seen_words.update(new_words)
+                        for word in new_words:
+                            rule_indices = token_index.get(word)
+                            if rule_indices:
+                                for r_idx in rule_indices:
+                                    if r_idx > idx and r_idx not in seen_candidates:
+                                        seen_candidates.add(r_idx)
+                                        heapq.heappush(candidate_heap, r_idx)
+
+        if not matched_ids:
+            return text, []
 
         result = _unmask_protected_spans(masked, spans)
         if result != text:
@@ -311,6 +493,8 @@ class GlossaryService:
         cls._version = None
         cls._corrections = None
         cls._compiled_corrections = None
+        cls._token_index = None
+        cls._fallback_indices = ()
         cls._loaded_digest = None
         cls._cached_stat = None
         cls._cached_digest = None
@@ -320,7 +504,7 @@ class GlossaryService:
     def digest(cls) -> str:
         try:
             st = _GLOSSARY_PATH.stat()
-            stat_key = (st.st_mtime_ns, st.st_size)
+            stat_key = (str(_GLOSSARY_PATH), st.st_mtime_ns, st.st_size)
             if stat_key == cls._cached_stat and cls._cached_digest is not None:
                 return cls._cached_digest
             content = _GLOSSARY_PATH.read_bytes()

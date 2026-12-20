@@ -444,4 +444,77 @@ describe('shared API', () => {
       results: [{ id: '2', translated_text: 'Kedua' }],
     });
   });
+
+  it('translateBatch sends requestId and dispatches CANCEL_REQUEST when AbortSignal aborts', async () => {
+    const sentMessages: Array<{ type?: string; requestId?: string; operation?: string }> = [];
+    vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockImplementation((msg: unknown) => {
+      const m = msg as { type?: string; requestId?: string; operation?: string };
+      sentMessages.push(m);
+      if (m.type === MESSAGE_TYPES.CANCEL_REQUEST) {
+        return Promise.resolve({ ok: true, data: { cancelled: true } });
+      }
+      return new Promise(() => {
+        // Keep pending until aborted
+      });
+    });
+
+    const controller = new AbortController();
+    const pending = api.translateBatch(
+      [{ id: 'sub_1', text: 'Hello subtitle' }],
+      'subtitle',
+      controller.signal,
+    );
+
+    await vi.waitFor(() => expect(sentMessages).toHaveLength(1));
+    const reqId = sentMessages[0]?.requestId;
+    expect(typeof reqId).toBe('string');
+    expect(reqId?.length).toBeGreaterThan(0);
+
+    controller.abort();
+
+    await expect(pending).rejects.toSatisfy(
+      (err: unknown) => err instanceof MarsExtensionApiError && err.code === 'ABORTED',
+    );
+    expect(sentMessages).toContainEqual({
+      type: MESSAGE_TYPES.CANCEL_REQUEST,
+      requestId: reqId,
+    });
+  });
+
+  it('translateBatchStream HTTP fallback forwards AbortSignal and dispatches CANCEL_REQUEST on abort', async () => {
+    runtimeMutable.connect = undefined;
+    const sentMessages: Array<{ type?: string; requestId?: string; operation?: string }> = [];
+
+    vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockImplementation((msg: unknown) => {
+      const m = msg as { type?: string; requestId?: string; operation?: string };
+      sentMessages.push(m);
+      if (m.type === MESSAGE_TYPES.CANCEL_REQUEST) {
+        return Promise.resolve({ ok: true, data: { cancelled: true } });
+      }
+      return new Promise(() => {
+        // Keep pending until aborted
+      });
+    });
+
+    const controller = new AbortController();
+    const pending = api.translateBatchStream([{ id: 'fb_1', text: 'Fallback cue' }], {
+      mode: 'subtitle',
+      signal: controller.signal,
+    });
+
+    await vi.waitFor(() => expect(sentMessages).toHaveLength(1));
+    const reqId = sentMessages[0]?.requestId;
+    expect(typeof reqId).toBe('string');
+    expect(reqId?.length).toBeGreaterThan(0);
+
+    controller.abort();
+
+    await expect(pending).rejects.toSatisfy(
+      (err: unknown) => err instanceof MarsExtensionApiError && err.code === 'ABORTED',
+    );
+    expect(sentMessages).toContainEqual({
+      type: MESSAGE_TYPES.CANCEL_REQUEST,
+      requestId: reqId,
+    });
+  });
 });

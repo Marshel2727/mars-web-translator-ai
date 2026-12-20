@@ -178,4 +178,166 @@ def build_tabel5_glossary_sheet(ctx: Any) -> None:
             list(zip(row_vals, g_widths)), min_h=24.0, max_h=60.0
         )
 
+    s2_stats = getattr(ctx, "sinta2_stats", None)
+    if isinstance(s2_stats, dict):
+        # BLOK C — Negative Guards (N = 200, 11 kategori)
+        ng = s2_stats.get("glossary_negative_guards") or {}
+        if ng:
+            r_g = r_b_off + 4
+            n_ng = int(ng.get("total_items", 0))
+            per_cat = ng.get("per_category") or {}
+            pt = ng.get("processing_time_ms") or {}
+            ws_glos.cell(
+                row=r_g,
+                column=1,
+                value=f"BLOK C — Evaluasi Negative Guards (N = {n_ng}, {len(per_cat)} Kategori)",
+            ).font = th.section_font
+            ws_glos.row_dimensions[r_g].height = 22
+            r_g += 1
+            ng_headers = [
+                "Kategori / Ringkasan",
+                "Jumlah Item",
+                "True Negative",
+                "False Positive",
+                "FPR (%)",
+                "Specificity (%)",
+                "Waktu Proses",
+                "Sumber / Keterangan",
+            ]
+            _style_table_header_row(
+                ws_glos, r_g, ng_headers, th.header_font, th.navy_fill, th.thin_border,
+                center_cols={2, 3, 4, 5, 6, 7},
+            )
+            r_g += 1
+
+            fp_cnt = int(ng.get("false_positive_count", 0))
+            tn_cnt = int(ng.get("true_negative_count", 0))
+            fpr_pct = float(ng.get("false_positive_rate_pct", 0.0))
+            spec_pct = float(ng.get("specificity_pct", 100.0))
+            summary_ng_row = [
+                f"TOTAL Negative Guards ({len(per_cat)} kategori)",
+                n_ng,
+                tn_cnt,
+                fp_cnt,
+                round(fpr_pct, 2),
+                round(spec_pct, 2),
+                f"mean {float(pt.get('mean_ms', 0.0)):.4f} ms",
+                (
+                    f"p50={float(pt.get('p50_ms', 0.0)):.4f} ms | "
+                    f"p95={float(pt.get('p95_ms', 0.0)):.4f} ms | "
+                    f"total={float(pt.get('total_ms', 0.0)):.2f} ms ({ng.get('dataset', 'glossary_negative_guards.jsonl')})"
+                ),
+            ]
+            ng_fmts = {2: "0", 3: "0", 4: "0", 5: "0.00", 6: "0.00"}
+            for c_idx, val in enumerate(summary_ng_row, start=1):
+                cell = ws_glos.cell(row=r_g, column=c_idx, value=val)
+                cell.font = th.bold_font
+                cell.fill = th.green_soft_fill if fp_cnt == 0 and c_idx in (4, 5, 6) else th.blue_soft_fill
+                cell.border = th.thin_border
+                cell.alignment = Alignment(
+                    horizontal="left" if c_idx in (1, 8) else "center",
+                    vertical="center",
+                    wrap_text=True,
+                )
+                if c_idx in ng_fmts and isinstance(val, (int, float)):
+                    cell.number_format = ng_fmts[c_idx]
+            ws_glos.row_dimensions[r_g].height = _estimate_row_height(
+                list(zip(summary_ng_row, g_widths)), min_h=26.0, max_h=60.0
+            )
+            r_g += 1
+
+            for idx_cat, (cat_name, cat_info) in enumerate(sorted(per_cat.items())):
+                if not isinstance(cat_info, dict):
+                    continue
+                c_tot = int(cat_info.get("total", 0))
+                c_tn = int(cat_info.get("true_negatives", 0))
+                c_fp = int(cat_info.get("false_positives", 0))
+                c_fpr = round(float(cat_info.get("fpr_pct", 0.0)), 2)
+                c_spec = round(float(cat_info.get("specificity_pct", 100.0)), 2)
+                row_vals = [cat_name, c_tot, c_tn, c_fp, c_fpr, c_spec, "—", "0 FP (guard aktif)" if c_fp == 0 else f"{c_fp} FP"]
+                row_fill = th.alt_fill if idx_cat % 2 == 0 else th.white_fill
+                for c_idx, val in enumerate(row_vals, start=1):
+                    cell = ws_glos.cell(row=r_g, column=c_idx, value=val)
+                    cell.font = th.body_font
+                    cell.fill = row_fill
+                    cell.border = th.thin_border
+                    cell.alignment = Alignment(
+                        horizontal="left" if c_idx in (1, 8) else "center",
+                        vertical="center",
+                        wrap_text=True,
+                    )
+                    if c_idx in ng_fmts and isinstance(val, (int, float)):
+                        cell.number_format = ng_fmts[c_idx]
+                ws_glos.row_dimensions[r_g].height = 22
+                r_g += 1
+
+        # BLOK D — Audit 14 Item Tersisa Uji Live (G-On 201/215)
+        gla = s2_stats.get("glossary_live_missed_analysis") or {}
+        if gla:
+            r_g += 1
+            exact_on = int(gla.get("exact_match_on", 0))
+            total_gl = int(gla.get("total_items", ctx.n_live_glossary_rules))
+            ci_on = int(gla.get("case_insensitive_match_on", 0))
+            ci_pct = float(gla.get("case_insensitive_match_on_pct", 0.0))
+            missed_cnt = int(gla.get("missed_count", 0))
+            ws_glos.cell(
+                row=r_g,
+                column=1,
+                value=f"BLOK D — Audit {missed_cnt} Item Tersisa Uji Live (G-On {exact_on}/{total_gl}; Case-Insensitive {ci_on}/{total_gl} = {ci_pct:.2f}%)",
+            ).font = th.section_font
+            ws_glos.row_dimensions[r_g].height = 22
+            r_g += 1
+            d_headers = [
+                "Kategori / Metrik Audit",
+                "Jumlah",
+                "Cakupan Kumulatif",
+                "Ref Mean (char)",
+                "Hyp Mean (char)",
+                "Selisih (char)",
+                "Dampak Mutu",
+                "Penjelasan",
+            ]
+            _style_table_header_row(
+                ws_glos, r_g, d_headers, th.header_font, th.navy_fill, th.thin_border,
+                center_cols={2, 3, 4, 5, 6, 7},
+            )
+            r_g += 1
+
+            mcc = gla.get("missed_category_counts") or {}
+            c_case = int(mcc.get("case_only_mismatch", 0))
+            c_inv = int(mcc.get("word_order_inversion", 0))
+            c_kbbi = int(mcc.get("kbbi_orthographic_variant", 0))
+            c_para = int(mcc.get("valid_indonesian_paraphrase_or_affixation", 0))
+            c_gap = gla.get("chrf_gap_explanation") or {}
+            ref_len = float(c_gap.get("glossary_stress_mean_ref_chars", 0.0))
+            hyp_len = float(c_gap.get("glossary_stress_mean_hyp_chars", 0.0))
+            diff_len = round(ref_len - hyp_len, 2)
+
+            d_rows = [
+                ("Case-only mismatch (beda kapitalisasi)", c_case, f"{exact_on + c_case}/{total_gl} ({(exact_on + c_case)/total_gl*100:.2f}%)" if total_gl else "—", "—", "—", "—", "Kosmetik", "Istilah benar secara makna/token; hanya beda huruf kapital (mis. lowercase vs Title Case)."),
+                ("Inversi urutan kata", c_inv, f"{c_inv} item", "—", "—", "—", "Setara makna", "Struktur frasa Bahasa Indonesia membalik urutan kata target."),
+                ("Varian ortografis KBBI", c_kbbi, f"{c_kbbi} item", "—", "—", "—", "Setara KBBI", "Bentuk ejaan alternatif yang diakui KBBI."),
+                ("Parafrasa / afiksasi Indonesia valid", c_para, f"{c_para} item", "—", "—", "—", "Valid", "Terjemahan berimbuhan atau parafrasa idiomatis Bahasa Indonesia yang benar."),
+                ("Selisih panjang referensi template vs hipotesis", f"{missed_cnt} missed total", f"Exact {exact_on}/{total_gl} | CI {ci_on}/{total_gl}", round(ref_len, 2), round(hyp_len, 2), diff_len, "Menjelaskan chrF", "Referensi glossary_stress.jsonl adalah template sintetik, bukan terjemahan manusia langsung; memicu selisih panjang & menurunkan chrF."),
+            ]
+            for idx_d, r_vals in enumerate(d_rows):
+                is_len_row = idx_d == 4
+                row_fill = th.blue_soft_fill if is_len_row else (th.alt_fill if idx_d % 2 == 0 else th.white_fill)
+                for c_idx, val in enumerate(r_vals, start=1):
+                    cell = ws_glos.cell(row=r_g, column=c_idx, value=val)
+                    cell.font = th.bold_font if (is_len_row or c_idx == 1) else th.body_font
+                    cell.fill = row_fill
+                    cell.border = th.thin_border
+                    cell.alignment = Alignment(
+                        horizontal="left" if c_idx in (1, 8) else "center",
+                        vertical="center",
+                        wrap_text=True,
+                    )
+                    if is_len_row and c_idx in (4, 5, 6) and isinstance(val, (int, float)):
+                        cell.number_format = "0.00"
+                ws_glos.row_dimensions[r_g].height = _estimate_row_height(
+                    list(zip(r_vals, g_widths)), min_h=26.0, max_h=70.0
+                )
+                r_g += 1
+
     _apply_sheet_chrome(ws_glos, "A6", "2563EB")

@@ -48,6 +48,16 @@ _LEAK_PATTERNS = (
     r"\\end\{text_to_translate\}",
     r"\\end\{text_to_explain\}",
 )
+_LEAK_PATTERN_RES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in _LEAK_PATTERNS)
+_ITEM_TAG_LEAK_RE = re.compile(
+    r"</?item(?:\s+[^>]*)?>|&lt;/?item(?:\s+[^&]*)?&gt;|</item\b",
+    re.IGNORECASE,
+)
+_HSPACE_RE = re.compile(r"[ \t]+")
+_LINE_PAD_RE = re.compile(r" *\n *")
+_MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
+_ALL_WS_RE = re.compile(r"\s+")
+_PROMPT_LEAK_MARKERS_LOWER = tuple(marker.lower() for marker in PROMPT_LEAK_MARKERS)
 
 
 def _resolve_ts_attr(name: str, default: object) -> object:
@@ -65,8 +75,8 @@ def sanitize_model_output(
 ) -> str | None:
     """Clean prompt artifacts, entities, leaked tags, and inline code spacing."""
     cleaned_text = translated_text.strip()
-    for pattern in _LEAK_PATTERNS:
-        cleaned_text = re.sub(pattern, " ", cleaned_text, flags=re.IGNORECASE)
+    for pattern in _LEAK_PATTERN_RES:
+        cleaned_text = pattern.sub(" ", cleaned_text)
 
     if "<" in original_text:
         cleaned_text = cleaned_text.replace("&lt;", "<")
@@ -77,24 +87,20 @@ def sanitize_model_output(
 
     orig_lower = original_text.lower()
     if "<item" not in orig_lower and "</item" not in orig_lower:
-        cleaned_text = re.sub(
-            r"</?item(?:\s+[^>]*)?>|&lt;/?item(?:\s+[^&]*)?&gt;|</item\b",
-            "",
-            cleaned_text,
-            flags=re.IGNORECASE,
-        )
+        cleaned_text = _ITEM_TAG_LEAK_RE.sub("", cleaned_text)
 
     cleaned_text = cleaned_text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned_text = re.sub(r"[ \t]+", " ", cleaned_text)
-    cleaned_text = re.sub(r" *\n *", "\n", cleaned_text)
-    cleaned_text = re.sub(r"\n{3,}", "\n\n", cleaned_text).strip()
+    cleaned_text = _HSPACE_RE.sub(" ", cleaned_text)
+    cleaned_text = _LINE_PAD_RE.sub("\n", cleaned_text)
+    cleaned_text = _MULTI_NEWLINE_RE.sub("\n\n", cleaned_text).strip()
 
     restorer = restore_fn or _resolve_ts_attr(
         "_restore_inline_code_spans", _restore_inline_code_spans
     )
     cleaned_text = restorer(original_text, cleaned_text)
 
-    if any(marker.lower() in cleaned_text.lower() for marker in PROMPT_LEAK_MARKERS):
+    cleaned_lower = cleaned_text.lower()
+    if any(marker in cleaned_lower for marker in _PROMPT_LEAK_MARKERS_LOWER):
         logger.warning("Model output contains prompt leak marker. Returning None.")
         return None
 
@@ -103,8 +109,10 @@ def sanitize_model_output(
 
 def check_equality(original_text: str, translated_text: str) -> bool:
     """Return True when the model output is effectively unchanged."""
-    normalize = lambda value: re.sub(r"\s+", " ", value).strip().casefold()
-    return normalize(original_text) == normalize(translated_text)
+    return (
+        _ALL_WS_RE.sub(" ", original_text).strip().casefold()
+        == _ALL_WS_RE.sub(" ", translated_text).strip().casefold()
+    )
 
 
 def check_untranslated(translated_text: str) -> str | None:
@@ -170,6 +178,7 @@ def run_qa_pipeline(
     translated_text: str | None,
     mode: str | None = None,
     *,
+    skip_leak_check: bool = False,
     check_equality_fn: Callable[[str, str], bool] | None = None,
     check_chinese_chars_fn: Callable[[str], str | None] | None = None,
     check_technical_tokens_fn: Callable[[str, str], str | None] | None = None,
@@ -181,8 +190,10 @@ def run_qa_pipeline(
 
     candidate = translated_text.strip()
 
-    if any(marker.lower() in candidate.lower() for marker in PROMPT_LEAK_MARKERS):
-        return None, "Hasil mengandung bagian prompt internal."
+    if not skip_leak_check:
+        candidate_lower = candidate.lower()
+        if any(marker in candidate_lower for marker in _PROMPT_LEAK_MARKERS_LOWER):
+            return None, "Hasil mengandung bagian prompt internal."
 
     if (check_equality_fn or check_equality)(original_text, candidate):
         return None, UNCHANGED_RESULT_FEEDBACK

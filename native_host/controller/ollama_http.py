@@ -9,6 +9,8 @@ import urllib.request
 
 from controller.config_state import (
     BACKEND_HEALTH_URL,
+    DEFAULT_OLLAMA_KEEP_ALIVE,
+    DEFAULT_OLLAMA_NUM_CTX,
     ControllerError,
     canonicalize_model_name,
     resolve_facade_attr,
@@ -133,15 +135,28 @@ def load_ollama_model(
     model: str,
     timeout: float = 120.0,
     *,
+    num_ctx: int | None = None,
+    keep_alive: str | int | None = None,
     facade: Any = None,
 ) -> None:
     http_fn = resolve_facade_attr(facade, "http_request_json", http_request_json)
+    resolved_num_ctx = (
+        num_ctx
+        if isinstance(num_ctx, int) and not isinstance(num_ctx, bool) and num_ctx > 0
+        else DEFAULT_OLLAMA_NUM_CTX
+    )
+    resolved_keep_alive = (
+        keep_alive if keep_alive is not None else DEFAULT_OLLAMA_KEEP_ALIVE
+    )
     payload = {
         "model": model,
         "prompt": "",
         "stream": False,
-        "keep_alive": "30m",
-        "options": {"num_predict": 1},
+        "keep_alive": resolved_keep_alive,
+        "options": {
+            "num_predict": 1,
+            "num_ctx": resolved_num_ctx,
+        },
     }
     try:
         http_fn(

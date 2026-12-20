@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
+from excel_report.sheet_sinta2_stats import build_sinta2_stats_sheet
 from excel_report.sheets_charts import build_charts_dashboard_sheet
 from excel_report.sheets_eval import (
     build_audit_sheet,
@@ -29,6 +30,7 @@ DESIRED_SHEET_ORDER: tuple[str, ...] = (
     "Uji_Langsung_E2E_Web",
     "Analisis_Database_Live",
     "Grafik_Evaluasi_Bab3",
+    "Statistik_SINTA2",
     "Ringkasan_Uji_Unit_3_1",
     "Audit_Kerusakan_QA",
 )
@@ -78,6 +80,7 @@ class WorkbookContext:
     format_fallback_failsafe_cell: Callable[[dict[str, Any] | None], str]
     build_table5_note: Callable[..., tuple[str, str]]
     status_badge: Callable[[dict[str, Any] | None], str]
+    sinta2_stats: dict[str, Any] | None = None
 
 
 def _rpt_val(rpt: dict[str, Any], key: str, default: float = 0.0) -> float:
@@ -105,7 +108,7 @@ def update_excel_workbook(
     glossary_live_off: dict[str, Any] | None = None,
     glossary_live_on: dict[str, Any] | None = None,
 ) -> None:
-    """Populate existing Bab 3 sheets and create/refresh all 10 evaluation sheets."""
+    """Populate existing Bab 3 sheets and create/refresh all 11 evaluation sheets."""
     import openpyxl
 
     import compare_qa_defects as _cqd
@@ -195,8 +198,10 @@ def update_excel_workbook(
     live_sub_rpt = _load_json_opt("Artikel/eval_results/live_subtitle_e2e.json")
     live_web_rpt = _load_json_opt("Artikel/eval_results/live_browser_e2e.json")
     live_db_audit = _load_json_opt("Artikel/eval_results/live_browser_db_audit.json")
+    sinta2_stats = _load_json_opt("Artikel/eval_results/sinta2_statistical_analysis.json")
 
     s2_specs = [
+        ("S2-A0", "gemma4:e4b-it-qat (4B QAT, stock tanpa Modelfile)", "Artikel/eval_results/s2_e4b_stock.json"),
         ("S2-B", "gemma4:e2b-it-qat (2B, QAT)", "Artikel/eval_results/s2_e2b.json"),
         ("S2-C", "qwen3.5:4b (4B)", "Artikel/eval_results/s2_qwen35_4b.json"),
         ("S2-D", "qwen3:8b (8B)", "Artikel/eval_results/s2_qwen3_8b.json"),
@@ -208,13 +213,13 @@ def update_excel_workbook(
     s3_bs1_rpt = _load_matching_report("Artikel/eval_results/s3_bs1.json", total_items)
     s3_bs5_rpt = _load_matching_report("Artikel/eval_results/s3_bs5.json", total_items)
     s3_bs20_rpt = _load_matching_report("Artikel/eval_results/s3_bs20.json", total_items)
-    s4_cold_rpt = _load_matching_report("Artikel/eval_results/s4_cold.json", total_items)
-    s4_cold_src = (
-        "Artikel/eval_results/s4_cold.json"
-        if s4_cold_rpt is not None
-        else "Artikel/eval_results/s1_mask_t0.json"
-    )
+    s4_cold_src = "Artikel/eval_results/s4_cold_matched.json"
+    s4_cold_rpt = _load_matching_report(s4_cold_src, total_items)
     if s4_cold_rpt is None:
+        s4_cold_src = "Artikel/eval_results/s4_cold.json"
+        s4_cold_rpt = _load_matching_report(s4_cold_src, total_items)
+    if s4_cold_rpt is None:
+        s4_cold_src = "Artikel/eval_results/s1_mask_t0.json"
         s4_cold_rpt = on_report
     s4_warm_src = "Artikel/eval_results/s4_warm_bs10.json"
     s4_warm_rpt = _load_matching_report(s4_warm_src, total_items)
@@ -264,6 +269,7 @@ def update_excel_workbook(
         format_fallback_failsafe_cell=_cqd._format_fallback_failsafe_cell,
         build_table5_note=_cqd._build_table5_note,
         status_badge=_cqd._status_badge,
+        sinta2_stats=sinta2_stats,
     )
 
     build_checklist_sheet(ctx)
@@ -276,6 +282,7 @@ def update_excel_workbook(
     build_audit_sheet(ctx)
     build_charts_dashboard_sheet(ctx)
     build_live_db_analysis_sheet(ctx)
+    build_sinta2_stats_sheet(ctx)
 
     ordered_sheets = [wb[name] for name in DESIRED_SHEET_ORDER if name in wb.sheetnames]
     extra_sheets = [wb[name] for name in wb.sheetnames if name not in DESIRED_SHEET_ORDER]

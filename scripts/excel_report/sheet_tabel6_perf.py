@@ -101,7 +101,9 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
     def _apply_t6_num_format(cell: Any, c_idx: int, val: Any) -> None:
         if val == "N/A" or val is None:
             return
-        if c_idx in (3, 4, 5, 6) and isinstance(val, (int, float)) and abs(float(val)) < 10.0:
+        if c_idx == 2 and isinstance(val, (int, float)) and abs(float(val)) < 1.0:
+            cell.number_format = "0.000"
+        elif c_idx in (3, 4, 5, 6) and isinstance(val, (int, float)) and abs(float(val)) < 10.0:
             cell.number_format = "0.00"
         elif c_idx in t6_num_fmts:
             cell.number_format = t6_num_fmts[c_idx]
@@ -111,8 +113,10 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
             return [None, None, None, None, None, None, None, None]
         tok_s = ctx.rpt_val(rpt, "tokens_per_sec", 0.0)
         tok_cell: Any = "N/A" if (rpt.get("use_cache") and tok_s == 0.0) else round(tok_s, 1)
+        elapsed_val = ctx.rpt_val(rpt, "total_elapsed_s", 0.0)
+        elapsed_rounded = round(elapsed_val, 3) if elapsed_val < 1.0 else round(elapsed_val, 2)
         return [
-            round(ctx.rpt_val(rpt, "total_elapsed_s", 0.0), 2),
+            elapsed_rounded,
             _round_ms(ctx.rpt_val(rpt, "latency_p50_ms", 0.0)),
             _round_ms(ctx.rpt_val(rpt, "latency_p95_ms", 0.0)),
             _round_ms(ctx.rpt_val(rpt, "per_item_latency_p50_ms", 0.0)),
@@ -189,10 +193,13 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
     r6 += 1
     _style_table_header_row(ws6, r6, t6_headers, th.header_font, th.navy_fill, th.thin_border, center_cols=set(range(2, 12)))
     r6 += 1
+    cold_calls = ctx.s4_cold_rpt.get("ollama_generate_calls")
+    if cold_calls is None:
+        cold_calls = int(ctx.s4_cold_rpt.get("batch_count", bs10_batches)) + int(ctx.s4_cold_rpt.get("fallback_calls", 0))
     cold_row = r6
     s4_rows = [
         (
-            f"Cold Cache (DB kosong, {bs10_batches} panggilan Ollama)ᵃ",
+            f"Cold Cache (DB kosong, {int(cold_calls)} panggilan Ollama)ᵃ",
             *_t6_perf_metrics(ctx.s4_cold_rpt),
             f'=IF(AND(ISNUMBER(B{cold_row}),B{cold_row}>0),1,"")',
             f"rata-rata n={ctx.s4_cold_rpt.get('repeats', 1)} (T=0.0, warmup={ctx.s4_cold_rpt.get('warmup_batches', 0)})",
@@ -224,14 +231,17 @@ def build_tabel6_perf_sheet(ctx: Any) -> None:
 
     note_r6 = r6 + 1
     t6_note = (
-        f"Catatan: ᵃ S2-A dan BS-10 merujuk konfigurasi default mars-translator-gemma4:latest (BS=10, N={ctx.total_items}, n=3{seed_note}). "
+        f"Catatan: ᵃ S2-A dan BS-10 merujuk konfigurasi default mars-translator-gemma4:latest (Modelfile, BS=10, N={ctx.total_items}, n=3{seed_note}). "
+        "S2-A0 (s2_e4b_stock.json) adalah backbone gemma4:e4b-it-qat stock tanpa Modelfile untuk memisahkan efek Modelfile dari ukuran model. "
         "ᵇ S2-E (gemma4:12b-it-qat) berjalan dengan partial GPU offload (70% GPU / 30% CPU RAM) pada RTX 4060 8 GB. "
-        "Nilai N/A pada kolom Kecepatan (tok/s) untuk Warm Cache menandakan 0 panggilan inferensi Ollama karena seluruh segmen dilayani dari cache SQLite lokal."
+        "S4-Cold-Matched (s4_cold_matched.json: 432.96 s, 52 panggilan Ollama, batch size 10) vs S4-Warm (s4_warm_bs10.json: rata-rata n=3 = 0.018 s / 18.0 ms, 0.36 ms/batch, 0 panggilan Ollama, Δ=0.0000 antar ulangan hangat). "
+        "Pada pass hangat pertama, eval-395 ('Squash and merge pull request', qa_status='unchanged' saat cold sehingga tidak di-cache) memicu 1 retry (10 token, 0.919 s) lalu ter-cache sehingga seluruh 3 ulangan s4_warm_bs10.json mencapai 500/500 hit. "
+        "Nilai N/A pada kolom Kecepatan (tok/s) untuk Warm Cache menandakan 0 panggilan inferensi Ollama."
     )
     ws6.cell(row=note_r6, column=1, value=t6_note).font = th.subtitle_font
     ws6.cell(row=note_r6, column=1).alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
     ws6.merge_cells(start_row=note_r6, start_column=1, end_row=note_r6, end_column=12)
     ws6.row_dimensions[note_r6].height = _estimate_row_height(
-        [(t6_note, sum(t6_widths))], min_h=28.0, max_h=80.0
+        [(t6_note, sum(t6_widths))], min_h=28.0, max_h=96.0
     )
     _apply_sheet_chrome(ws6, "A6", "2563EB")

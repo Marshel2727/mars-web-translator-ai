@@ -24,6 +24,8 @@ from controller.config_state import (
     resolve_active_model,
     resolve_facade_attr,
     resolve_ollama_base_url,
+    resolve_ollama_keep_alive,
+    resolve_ollama_num_ctx,
     write_state,
 )
 from controller.ollama_http import (
@@ -39,6 +41,8 @@ from controller.process_win import (
     DETACHED_FLAGS,
     _hidden_startupinfo,
     find_listening_pid,
+    get_process_cmdline,
+    is_mars_backend_cmdline,
     is_pid_running,
     kill_ollama_processes,
     kill_pid_tree,
@@ -217,6 +221,7 @@ def start_server(
         )
         return resp_from_state_fn(err_state, ok=False)
 
+    starter_pid = os.getpid()
     write_state_fn(
         paths,
         {
@@ -224,7 +229,7 @@ def start_server(
             "phase": "starting_ollama",
             "backend_pid": None,
             "ollama_pid": None,
-            "worker_pid": None,
+            "worker_pid": starter_pid,
             "started_ollama": False,
             "model": model,
             "message": "Menyalakan Ollama...",
@@ -250,7 +255,10 @@ def start_server(
         return resp_from_state_fn(err_state, ok=False)
 
     latest = read_state_fn(paths)
-    if latest.get("status") == "starting" and latest.get("worker_pid") is None:
+    if latest.get("status") == "starting" and latest.get("worker_pid") in (
+        None,
+        starter_pid,
+    ):
         write_state_fn(paths, {**latest, "worker_pid": worker.pid})
 
     return build_resp_fn(
@@ -272,6 +280,10 @@ def _spawn_ollama_serve(
     env = os.environ.copy()
     env["OLLAMA_FLASH_ATTENTION"] = "1"
     env["OLLAMA_KV_CACHE_TYPE"] = "q8_0"
+    if not env.get("OLLAMA_MAX_LOADED_MODELS"):
+        env["OLLAMA_MAX_LOADED_MODELS"] = "1"
+    if not env.get("OLLAMA_NUM_PARALLEL"):
+        env["OLLAMA_NUM_PARALLEL"] = "1"
 
     startupinfo_fn = resolve_facade_attr(
         facade, "_hidden_startupinfo", _hidden_startupinfo
@@ -347,6 +359,8 @@ def run_start_worker(
     ollama_wait_interval: float = 1.0,
     backend_wait_attempts: int = 60,
     backend_wait_interval: float = 0.5,
+    port_release_attempts: int = 15,
+    port_release_interval: float = 0.2,
     facade: Any = None,
 ) -> dict[str, Any]:
     paths = paths or resolve_facade_attr(facade, "default_paths", default_paths)()
@@ -356,6 +370,12 @@ def run_start_worker(
     read_env_fn = resolve_facade_attr(facade, "read_env_vars", read_env_vars)
     resolve_url_fn = resolve_facade_attr(
         facade, "resolve_ollama_base_url", resolve_ollama_base_url
+    )
+    resolve_num_ctx_fn = resolve_facade_attr(
+        facade, "resolve_ollama_num_ctx", resolve_ollama_num_ctx
+    )
+    resolve_keep_alive_fn = resolve_facade_attr(
+        facade, "resolve_ollama_keep_alive", resolve_ollama_keep_alive
     )
     resolve_model_fn = resolve_facade_attr(
         facade, "resolve_active_model", resolve_active_model
@@ -370,12 +390,15 @@ def run_start_worker(
     env_vars = read_env_fn(paths.env_file)
     token = env_vars.get("MARS_API_TOKEN", "")
     ollama_base_url = resolve_url_fn(env_vars)
+    ollama_num_ctx = resolve_num_ctx_fn(env_vars)
+    ollama_keep_alive = resolve_keep_alive_fn(env_vars)
 
     ollama_proc: subprocess.Popen[Any] | None = None
     ollama_pid: int | None = None
     started_ollama = False
     backend_proc: subprocess.Popen[Any] | None = None
     backend_pid: int | None = None
+    adopted_backend = False
     model: str | None = None
     model_loaded = False
 
@@ -457,7 +480,15 @@ def run_start_worker(
                 f"Model '{model}' tidak terpasang. Jalankan scripts\\create_model.ps1 terlebih dahulu."
             )
 
-        _call(facade, "load_ollama_model", load_ollama_model, ollama_base_url, model)
+        _call(
+            facade,
+            "load_ollama_model",
+            load_ollama_model,
+            ollama_base_url,
+            model,
+            num_ctx=ollama_num_ctx,
+            keep_alive=ollama_keep_alive,
+        )
         model_loaded = True
         _call(facade, "verify_model_uses_gpu", verify_model_uses_gpu, ollama_base_url, model)
         append_log_fn(paths, f"GPU verification passed for model {model}")
@@ -476,42 +507,96 @@ def run_start_worker(
             },
         )
 
-        backend_proc = _call(
-            facade, "_spawn_uvicorn_backend", _spawn_uvicorn_backend, paths
+        existing_pid = _call(
+            facade, "find_listening_pid", find_listening_pid, BACKEND_PORT
         )
-        backend_pid = backend_proc.pid
-        write_state_fn(
-            paths,
-            {
-                "status": "starting",
-                "phase": "starting_backend",
-                "backend_pid": backend_pid,
-                "ollama_pid": ollama_pid,
-                "worker_pid": worker_pid,
-                "started_ollama": started_ollama,
-                "model": model,
-                "message": "Menunggu server backend siap...",
-            },
-        )
-
-        backend_ready = False
-        for _ in range(backend_wait_attempts):
-            healthy, _code, _body = _call(
+        if existing_pid is not None:
+            healthy, status_code, _body = _call(
                 facade, "check_backend_health", check_backend_health, token
             )
             if healthy:
-                backend_ready = True
-                break
-            if backend_proc.poll() is not None:
-                raise ControllerError(
-                    f"Server backend berhenti lebih awal (exit code {backend_proc.returncode}). Periksa .runtime/server.log."
+                backend_pid = existing_pid
+                adopted_backend = True
+                append_log_fn(
+                    paths,
+                    f"Adopted existing healthy backend on port {BACKEND_PORT} (backend_pid={backend_pid})",
                 )
-            time.sleep(backend_wait_interval)
+            else:
+                cmdline = _call(
+                    facade, "get_process_cmdline", get_process_cmdline, existing_pid
+                )
+                is_mars_fn = resolve_facade_attr(
+                    facade, "is_mars_backend_cmdline", is_mars_backend_cmdline
+                )
+                if status_code in (401, 403, 503) or is_mars_fn(cmdline):
+                    append_log_fn(
+                        paths,
+                        f"Terminating stale Mars backend on port {BACKEND_PORT} "
+                        f"(pid={existing_pid}, status_code={status_code})",
+                    )
+                    _call(facade, "kill_pid_tree", kill_pid_tree, existing_pid)
+                    port_freed = False
+                    for _ in range(port_release_attempts):
+                        if (
+                            _call(
+                                facade,
+                                "find_listening_pid",
+                                find_listening_pid,
+                                BACKEND_PORT,
+                            )
+                            is None
+                        ):
+                            port_freed = True
+                            break
+                        time.sleep(port_release_interval)
+                    if not port_freed:
+                        raise ControllerError(
+                            f"Port {BACKEND_PORT} masih digunakan setelah mencoba menghentikan "
+                            f"backend lama (PID {existing_pid})."
+                        )
+                else:
+                    raise ControllerError(
+                        f"Port {BACKEND_PORT} sedang digunakan oleh proses lain (PID {existing_pid}). "
+                        "Hentikan proses tersebut terlebih dahulu sebelum menyalakan server."
+                    )
 
-        if not backend_ready:
-            raise ControllerError(
-                "Server backend tidak merespons health 200 OK tepat waktu. Periksa .runtime/server.log."
+        if not adopted_backend:
+            backend_proc = _call(
+                facade, "_spawn_uvicorn_backend", _spawn_uvicorn_backend, paths
             )
+            backend_pid = backend_proc.pid
+            write_state_fn(
+                paths,
+                {
+                    "status": "starting",
+                    "phase": "starting_backend",
+                    "backend_pid": backend_pid,
+                    "ollama_pid": ollama_pid,
+                    "worker_pid": worker_pid,
+                    "started_ollama": started_ollama,
+                    "model": model,
+                    "message": "Menunggu server backend siap...",
+                },
+            )
+
+            backend_ready = False
+            for _ in range(backend_wait_attempts):
+                healthy, _code, _body = _call(
+                    facade, "check_backend_health", check_backend_health, token
+                )
+                if healthy:
+                    backend_ready = True
+                    break
+                if backend_proc.poll() is not None:
+                    raise ControllerError(
+                        f"Server backend berhenti lebih awal (exit code {backend_proc.returncode}). Periksa .runtime/server.log."
+                    )
+                time.sleep(backend_wait_interval)
+
+            if not backend_ready:
+                raise ControllerError(
+                    "Server backend tidak merespons health 200 OK tepat waktu. Periksa .runtime/server.log."
+                )
 
         append_log_fn(paths, f"Backend ready (backend_pid={backend_pid}, ollama_pid={ollama_pid})")
         final_state = write_state_fn(
@@ -532,7 +617,7 @@ def run_start_worker(
         err_msg = str(exc) or "Gagal menjalankan server lokal."
         append_log_fn(paths, f"Startup failed: {err_msg}")
 
-        if backend_pid is not None:
+        if backend_pid is not None and not adopted_backend:
             _call(facade, "kill_pid_tree", kill_pid_tree, backend_pid)
         if model_loaded and model:
             try:

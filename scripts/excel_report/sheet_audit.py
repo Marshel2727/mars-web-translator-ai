@@ -38,7 +38,7 @@ def build_audit_sheet(ctx: Any) -> None:
         n_cols,
         "Audit Perbandingan Kerusakan & Perlindungan QA (Data Riil Bab 3)",
         (
-            f"Dihasilkan otomatis oleh scripts/compare_qa_defects.py (run representatif #1, N={ctx.total_items}, "
+            f"Dihasilkan otomatis oleh scripts/compare_qa_defects.py (run #3 (vektor per-item N={ctx.total_items}), "
             "memisahkan segmen bersih, cacat nyata, dan pengaman fail-safe; Tabel 3 melaporkan rata-rata n=3 ulangan)."
         ),
         sum(audit_widths),
@@ -115,11 +115,61 @@ def build_audit_sheet(ctx: Any) -> None:
         if s["pure_llm_generative_defect_ids"]
     ]
 
+    def _exact_mcnemar_two_sided(b: int, c: int) -> float:
+        import math
+
+        n = b + c
+        if n == 0:
+            return 1.0
+        k = min(b, c)
+        tail = sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n)
+        return min(1.0, 2.0 * tail)
+
+    s2_stats = getattr(ctx, "sinta2_stats", None)
+    mc_def = None
+    qa_audit_s2 = None
+    if isinstance(s2_stats, dict):
+        s1_pair = (s2_stats.get("paired_significance_tests") or {}).get("s1_b_vs_s1_a") or {}
+        mc_def = s1_pair.get("mcnemar_defect_free_run1")
+        qa_audit_s2 = s1_pair.get("qa_defect_audit_run1")
+
+    if isinstance(mc_def, dict) and isinstance(mc_def.get("contingency"), dict):
+        b_disc = int(mc_def["contingency"].get("a_true_b_false", 0))
+        c_disc = int(mc_def["contingency"].get("a_false_b_true", 0))
+        mc_p = float(mc_def.get("p_value_exact_two_sided", _exact_mcnemar_two_sided(b_disc, c_disc)))
+    else:
+        off_items = off_s.get("items_by_id") or {}
+        on_items = on_s.get("items_by_id") or {}
+        shared_ids = set(off_items) & set(on_items)
+        b_disc = sum(
+            1 for i in shared_ids
+            if not on_items[i].get("is_defective", False) and off_items[i].get("is_defective", False)
+        )
+        c_disc = sum(
+            1 for i in shared_ids
+            if on_items[i].get("is_defective", False) and not off_items[i].get("is_defective", False)
+        )
+        mc_p = _exact_mcnemar_two_sided(b_disc, c_disc)
+
+    off_def_cnt = int(off_s.get("defective_items_count", 0))
+    elim_cnt = (
+        int(qa_audit_s2.get("defects_eliminated_count", b_disc))
+        if isinstance(qa_audit_s2, dict)
+        else b_disc
+    )
+    elim_pct = (
+        float(qa_audit_s2.get("defects_eliminated_pct", (elim_cnt / off_def_cnt * 100.0) if off_def_cnt > 0 else 0.0))
+        if isinstance(qa_audit_s2, dict)
+        else ((elim_cnt / off_def_cnt * 100.0) if off_def_cnt > 0 else 0.0)
+    )
+    mc_p_str = f"{mc_p:.2e}" if mc_p < 1e-4 else f"{mc_p:.4f}"
+
     r = 6
     direct_rows: list[tuple[str, Any, Any, Any, str, str | None, str | None]] = [
         ("Total Segmen Evaluasi", off_s["total_items"], on_s["total_items"], "__DIFF_FORMULA__", "Jumlah segmen dokumentasi resmi (eval.jsonl)", "0", "total"),
         ("Segmen Bersih & Utuh (Terterjemah, 0 Cacat)", f"{off_s['clean_translated_intact_count']} ({off_s['clean_translated_intact_pct']:.2f}%)", f"{on_s['clean_translated_intact_count']} ({on_s['clean_translated_intact_pct']:.2f}%)", f"{clean_diff:+d} ({clean_pct_diff:+.2f}%)", "Berhasil diterjemahkan ke ID dengan 0 cacat dan 0 fail-safe", None, "clean"),
         ("Segmen Rusak (>= 1 Cacat Nyata)", f"{off_s['defective_items_count']} ({off_s['defective_items_pct']:.2f}%)", f"{on_s['defective_items_count']} ({on_s['defective_items_pct']:.2f}%)", f"{defect_diff:+d} ({defect_pct_diff:+.2f}%)", "Gabungan unik segmen cacat protokol XML maupun generatif murni LLM", None, "defect"),
+        ("Uji Exact McNemar (Bebas Cacat, 2-sisi)", f"b = {b_disc}, c = {c_disc}", f"p = {mc_p_str}", f"{elim_cnt}/{off_def_cnt} ({elim_pct:.1f}%)" if off_def_cnt > 0 else "0/0", f"Eliminasi {elim_cnt}/{off_def_cnt} ({elim_pct:.1f}%) cacat; exact binomial McNemar berpasangan", None, "mcnemar"),
         ("Asal Cacat: Protokol Isolasi XML", f"{off_s['xml_protocol_only_defect_count']} ({off_s['xml_protocol_only_defect_pct']:.2f}%)", f"{on_s['xml_protocol_only_defect_count']} ({on_s['xml_protocol_only_defect_pct']:.2f}%)", f"{xml_orig_diff:+d} ({xml_orig_pct_diff:+.2f}%)", "; ".join(xml_orig_note_parts) if xml_orig_note_parts else "0 kasus", None, "cat_xml"),
         ("Asal Cacat: Generatif Murni LLM", f"{off_s['pure_llm_generative_defect_count']} ({off_s['pure_llm_generative_defect_pct']:.2f}%)", f"{on_s['pure_llm_generative_defect_count']} ({on_s['pure_llm_generative_defect_pct']:.2f}%)", f"{llm_orig_diff:+d} ({llm_orig_pct_diff:+.2f}%)", "; ".join(llm_orig_note_parts) if llm_orig_note_parts else "0 kasus", None, "cat_tok"),
         ("Segmen Fail-Safe Akhir (Ditolak QA -> Teks Asli)", f"{off_s['failsafe_reverted_count']} ({off_s['failsafe_reverted_pct']:.2f}%)", f"{on_s['failsafe_reverted_count']} ({on_s['failsafe_reverted_pct']:.2f}%)", f"{failsafe_diff:+d} ({failsafe_pct_diff:+.2f}%)", "Ditahan oleh QA dan dikembalikan ke teks sumber agar sintaks kode tetap aman", None, "failsafe"),
@@ -153,13 +203,15 @@ def build_audit_sheet(ctx: Any) -> None:
             cell = ws_audit.cell(row=r, column=col_i, value=val)
             cell.font = th.bold_font if (kind in ("clean", "defect", "failsafe", "broken_tok") or col_i == 4) else th.body_font
             cell.fill = th.blue_soft_fill if col_i == 4 else row_fill
-            if kind == "clean" and col_i == 3 and on_s["clean_translated_intact_count"] == ctx.total_items:
+            if kind == "clean" and col_i == 3 and on_s["clean_translated_intact_count"] > off_s["clean_translated_intact_count"] and on_s["xml_protocol_only_defect_count"] == 0:
                 cell.fill = th.green_soft_fill
             elif kind == "defect":
                 if col_i == 2 and off_s["defective_items_count"] > 0:
                     cell.fill = th.red_soft_fill
-                elif col_i == 3 and on_s["defective_items_count"] == 0:
-                    cell.fill = th.green_soft_fill
+                elif col_i == 3:
+                    cell.fill = th.green_soft_fill if on_s["defective_items_count"] == 0 else th.amber_soft_fill
+            elif kind == "mcnemar" and col_i == 3 and mc_p < 0.001:
+                cell.fill = th.green_soft_fill
             elif kind in ("broken_tok", "cat_xml", "cat_tok"):
                 if col_i == 2 and isinstance(val, int) and val > 0:
                     cell.fill = th.red_soft_fill
@@ -260,8 +312,15 @@ def build_audit_sheet(ctx: Any) -> None:
             cell.font = th.bold_font if idx_row in (1, 2, 5, 7) else th.body_font
             cell.fill = row_fill
             if idx_row == 2 and isinstance(val, str) and not val.startswith("0 "):
-                cell.fill = th.red_soft_fill
-            elif idx_row == 1 and isinstance(val, str) and val.startswith(f"{ctx.total_items} "):
+                cell.fill = th.red_soft_fill if s_idx == 0 else th.amber_soft_fill
+            elif idx_row == 1 and isinstance(val, str) and (
+                val.startswith(f"{ctx.total_items} ")
+                or (
+                    s_idx == 1
+                    and on_s["clean_translated_intact_count"] > off_s["clean_translated_intact_count"]
+                    and on_s["xml_protocol_only_defect_count"] == 0
+                )
+            ):
                 cell.fill = th.green_soft_fill
             elif idx_row == 5 and isinstance(val, str) and not val.startswith("0 "):
                 cell.fill = th.amber_soft_fill

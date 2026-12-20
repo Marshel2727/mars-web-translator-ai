@@ -3,6 +3,7 @@ import { domScanner } from '~/lib/content/dom_scanner';
 import { createObserverAndSpa } from '~/lib/content/observer_and_spa';
 import {
   createInitialContentState,
+  createLazyCacheHydrator,
   isPageBlocked,
   loadRuntimeSettings,
   registerRuntimeListeners,
@@ -76,6 +77,15 @@ export default defineContentScript({
       },
     });
 
+    const cacheHydrator = createLazyCacheHydrator({
+      state,
+      textReplacer,
+      getSessionCacheSnapshot: () =>
+        api.getSessionCacheSnapshot?.() ?? Promise.resolve(null),
+      updateTranslationProfile,
+      isInvalidated: () => ctx.isInvalid,
+    });
+
     const viewportTranslator = createViewportTranslator({
       state,
       domScanner,
@@ -87,6 +97,8 @@ export default defineContentScript({
     const disposeSubtitleTranslator = initSubtitleTranslator({
       apiClient: api,
       onTranslationProfile: updateTranslationProfile,
+      isAutoTranslateAllowed: () =>
+        !isPageBlocked(state.disabledHosts ?? []) && state.autoTranslateEnabled,
       onPrefillCache: (originalText, translatedText) => {
         textReplacer.setCachedTranslation(
           originalText,
@@ -94,6 +106,9 @@ export default defineContentScript({
           state.cacheContext,
         );
       },
+      lookupLocalCache: (text) =>
+        textReplacer.getCachedTranslation(text, state.cacheContext) ?? null,
+      ensureCacheHydrated: cacheHydrator.ensureCacheHydrated,
     });
 
     const observerAndSpa = createObserverAndSpa({
@@ -103,12 +118,16 @@ export default defineContentScript({
       isInvalidated: () => ctx.isInvalid,
       isCurrentPageBlocked: () => isPageBlocked(state.disabledHosts ?? []),
       sendBadgeUpdate: (explicitState) => sendBadgeUpdate(state, explicitState),
+      ensureCacheHydrated: cacheHydrator.ensureCacheHydrated,
+      releaseCache: cacheHydrator.releaseCache,
     });
 
     const disposeRuntimeListeners = registerRuntimeListeners({
       state,
       viewportTranslator,
       clearNavigationRetries: observerAndSpa.clearNavigationRetries,
+      ensureCacheHydrated: cacheHydrator.ensureCacheHydrated,
+      releaseCache: cacheHydrator.releaseCache,
     });
 
     ctx.onInvalidated(() => {
@@ -120,29 +139,11 @@ export default defineContentScript({
       removeTooltip();
     });
 
-    void Promise.all([
-      textReplacer.initializePersistentCache().catch((error) => {
-        console.warn('Mars Translator gagal memuat cache:', error);
-      }),
-      loadRuntimeSettings(state),
-      api.getSessionCacheSnapshot?.().catch(() => null) ?? Promise.resolve(null),
-    ])
-      .then(([, , sessionSnapshot]) => {
+    void loadRuntimeSettings(state)
+      .then(async () => {
         if (ctx.isInvalid) return;
-        if (sessionSnapshot && textReplacer.hydrateFromSessionSnapshot) {
-          const hydratedContext = textReplacer.hydrateFromSessionSnapshot(
-            sessionSnapshot,
-            state.optionsFingerprint,
-          );
-          if (
-            hydratedContext &&
-            (!state.activeModel || hydratedContext.model === state.activeModel)
-          ) {
-            updateTranslationProfile(
-              hydratedContext.translationProfile ?? '',
-              hydratedContext.model ?? '',
-            );
-          }
+        if (!isPageBlocked(state.disabledHosts ?? []) && state.autoTranslateEnabled) {
+          await cacheHydrator.ensureCacheHydrated();
         }
       })
       .finally(() => {

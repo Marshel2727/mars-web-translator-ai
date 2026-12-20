@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "mars-translator-gemma4:latest"
+    OLLAMA_MODEL: str = "mars-translator-gemma4-text:latest"
     OLLAMA_CONNECT_TIMEOUT: float = 5.0
     
     REQUEST_TIMEOUT: int = 120  # seconds

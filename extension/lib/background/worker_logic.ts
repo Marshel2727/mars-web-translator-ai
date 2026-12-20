@@ -10,7 +10,14 @@ import {
   WS_PORT_NAME,
 } from '../../utils/constants';
 import type { BadgeState, SessionCacheContext } from '../../utils/types';
-import { requestBackend, resetHttpRequestsForTests, WorkerApiError } from './backend_http';
+import {
+  clearRequestCancelled,
+  requestBackend,
+  resetHttpRequestsForTests,
+  trackActiveHttpRequest,
+  untrackActiveHttpRequest,
+  WorkerApiError,
+} from './backend_http';
 import {
   ensureStorageListener,
   invalidateLocalToken,
@@ -141,9 +148,23 @@ export function registerBackgroundListeners(): void {
     }
     if (message?.type !== REQUEST_MESSAGE) return;
 
-    requestBackend(message.operation ?? '', message.payload)
+    const reqId = typeof message.requestId === 'string' && message.requestId ? message.requestId : '';
+    let controller: AbortController | undefined;
+    if (reqId) {
+      controller = new AbortController();
+      clearRequestCancelled(reqId);
+      trackActiveHttpRequest(reqId, controller);
+    }
+
+    requestBackend(message.operation ?? '', message.payload, controller?.signal)
       .then((data) => sendResponse({ ok: true, data }))
-      .catch((error) => sendResponse({ ok: false, error: serializeError(error) }));
+      .catch((error) => sendResponse({ ok: false, error: serializeError(error) }))
+      .finally(() => {
+        if (reqId) {
+          untrackActiveHttpRequest(reqId);
+          clearRequestCancelled(reqId);
+        }
+      });
     return true;
   });
 
