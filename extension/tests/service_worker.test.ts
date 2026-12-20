@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
+  cacheTranslatedItemInSession,
+  clearSessionCacheState,
+  getSessionCacheSnapshotData,
+} from '~/lib/background/session_cache';
+import {
   callNativeHost,
   NATIVE_HOST_NAME,
   NATIVE_HOST_REQUEST_MESSAGE,
@@ -12,6 +17,8 @@ import {
   WorkerApiError,
 } from '~/lib/background/worker_logic';
 import {
+  CANCEL_REQUEST_MESSAGE,
+  REQUEST_MESSAGE,
   SETTINGS_STORAGE_KEY,
   SESSION_CACHE_GET_MESSAGE,
   SESSION_CACHE_PUT_MESSAGE,
@@ -927,5 +934,116 @@ describe('service worker logic', () => {
     );
     expect(capturedTexts).toHaveLength(1);
     expect(capturedTexts[0]?.length).toBe(4000);
+  });
+
+  it('aborts in-flight HTTP REQUEST_MESSAGE when CANCEL_REQUEST_MESSAGE arrives for its requestId', async () => {
+    await seedConnectionConfig();
+    let fetchAborted = false;
+    let fetchEntered = false;
+
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        fetchEntered = true;
+        init?.signal?.addEventListener('abort', () => {
+          fetchAborted = true;
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      })) as typeof fetch;
+
+    vi.spyOn(fakeBrowser.contextMenus.onClicked, 'addListener').mockImplementation(() => {});
+    registerBackgroundListeners();
+
+    const sendResp = vi.fn();
+    void fakeBrowser.runtime.onMessage.trigger(
+      {
+        type: REQUEST_MESSAGE,
+        operation: 'translate',
+        payload: { mode: 'subtitle', items: [{ id: '1', text: 'Cancel me' }] },
+        requestId: 'req-http-rpc-cancel',
+      },
+      {},
+      sendResp,
+    );
+
+    await vi.waitFor(() => expect(fetchEntered).toBe(true));
+
+    const cancelResp = vi.fn();
+    await fakeBrowser.runtime.onMessage.trigger(
+      { type: CANCEL_REQUEST_MESSAGE, requestId: 'req-http-rpc-cancel' },
+      {},
+      cancelResp,
+    );
+
+    await vi.waitFor(() => {
+      expect(fetchAborted).toBe(true);
+      expect(sendResp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ok: false,
+          error: expect.objectContaining({ code: 'ABORTED' }),
+        }),
+      );
+    });
+  });
+
+  it('preserves sessionCacheDirty when cacheTranslatedItemInSession writes during cold hydration', async () => {
+    vi.useFakeTimers();
+    const storageMutable = fakeBrowser.storage as unknown as {
+      session?: {
+        get: (keys?: unknown) => Promise<Record<string, unknown>>;
+        set: (items: Record<string, unknown>) => Promise<void>;
+        remove: (keys: string | string[]) => Promise<void>;
+      };
+    };
+
+    let resolveGet!: (val: Record<string, unknown>) => void;
+    const setSpy = vi.fn(async (_items: Record<string, unknown>) => {});
+    storageMutable.session = {
+      get: () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }),
+      set: setSpy,
+      remove: async () => {},
+    };
+
+    try {
+      clearSessionCacheState(false);
+      const hydratePromise = getSessionCacheSnapshotData();
+
+      cacheTranslatedItemInSession(
+        { translationProfile: 'prof-race', model: 'model-race', optionsFingerprint: '{}' },
+        'Fresh text',
+        'Teks segar',
+      );
+
+      resolveGet({
+        [SESSION_PROFILE_STORAGE_KEY]: {
+          translationProfile: 'prof-race',
+          model: 'model-race',
+          optionsFingerprint: '{}',
+        },
+        [SESSION_CACHE_STORAGE_KEY]: {
+          '["translate","prof-race","model-race","{}","Old text"]': 'Teks lama',
+        },
+      });
+      await hydratePromise;
+
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      const savedMap = setSpy.mock.calls[0]?.[0]?.[SESSION_CACHE_STORAGE_KEY] as Record<
+        string,
+        string
+      >;
+      expect(savedMap['["translate","prof-race","model-race","{}","Fresh text"]']).toBe(
+        'Teks segar',
+      );
+      expect(savedMap['["translate","prof-race","model-race","{}","Old text"]']).toBe(
+        'Teks lama',
+      );
+    } finally {
+      delete storageMutable.session;
+    }
   });
 });

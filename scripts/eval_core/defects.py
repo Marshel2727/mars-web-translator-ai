@@ -110,8 +110,15 @@ def classify_item_defects(item: dict[str, Any]) -> dict[str, Any]:
     )
 
     untranslated_silent = False
-    if not failsafe_reverted and qa_status != "unchanged" and not empty_output:
-        if _normalize_text(hypothesis) == _normalize_text(source):
+    if not failsafe_reverted and not empty_output:
+        if qa_status == "unchanged":
+            if (
+                reference.strip()
+                and _normalize_text(reference) != _normalize_text(source)
+                and _normalize_text(hypothesis) == _normalize_text(source)
+            ):
+                untranslated_silent = True
+        elif _normalize_text(hypothesis) == _normalize_text(source):
             untranslated_silent = True
         else:
             src_lang, _ = detect_language(source)

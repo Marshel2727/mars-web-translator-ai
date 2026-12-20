@@ -73,7 +73,9 @@ class TranslatorService:
 
         result = await self._generate(build_prompt(text=text, mode=mode), options)
         sanitized = self._sanitize_model_output(original_text=text, translated_text=result)
-        validated, feedback = self._run_qa_pipeline(text, sanitized, mode=mode)
+        validated, feedback = self._run_qa_pipeline(
+            text, sanitized, mode=mode, skip_leak_check=True
+        )
 
         if (
             validated is None
@@ -88,7 +90,9 @@ class TranslatorService:
                 retry_sanitized = self._sanitize_model_output(
                     original_text=text, translated_text=unmasked
                 )
-                validated, feedback = self._run_qa_pipeline(text, retry_sanitized, mode=mode)
+                validated, feedback = self._run_qa_pipeline(
+                    text, retry_sanitized, mode=mode, skip_leak_check=True
+                )
 
         if feedback == UNCHANGED_RESULT_FEEDBACK:
             logger.info("Translation unchanged; keeping the original text.")
@@ -120,7 +124,9 @@ class TranslatorService:
         for idx, text in parsed_results.items():
             item = chunk[idx]
             sanitized = self._sanitize_model_output(original_text=item.text, translated_text=text)
-            validated, feedback = self._run_qa_pipeline(item.text, sanitized, mode=mode)
+            validated, feedback = self._run_qa_pipeline(
+                item.text, sanitized, mode=mode, skip_leak_check=True
+            )
             if validated is not None:
                 chunk_results[item.id] = validated
                 cache_entries.append((item.text, mode, validated, profile))
@@ -297,10 +303,18 @@ class TranslatorService:
         return check_technical_tokens(original_text, translated_text, normalize_fn=_normalize_code_spacing)
 
     def _run_qa_pipeline(
-        self, original_text: str, translated_text: str | None, mode: str | None = None
+        self,
+        original_text: str,
+        translated_text: str | None,
+        mode: str | None = None,
+        *,
+        skip_leak_check: bool = False,
     ) -> tuple[str | None, str | None]:
         return run_qa_pipeline(
-            original_text, translated_text, mode=mode,
+            original_text,
+            translated_text,
+            mode=mode,
+            skip_leak_check=skip_leak_check,
             check_equality_fn=self._check_equality,
             check_chinese_chars_fn=self._check_chinese_chars,
             check_technical_tokens_fn=self._check_technical_tokens,
@@ -308,32 +322,39 @@ class TranslatorService:
         )
 
     async def _translate_items_individually(
-        self, items: list[TranslateItem], mode: str, options: OllamaOptionsPayload | None = None
+        self,
+        items: list[TranslateItem],
+        mode: str,
+        options: OllamaOptionsPayload | None = None,
     ) -> dict[str, str]:
         """Translate items one by one as fallback after cache/skip filtering."""
+        resolved_profile = self.translation_profile(options)
         results: dict[str, str] = {}
-        for item in items:
-            try:
-                prompt_text, code_map = (
-                    _mask_inline_code(item.text) if mode in ("translate", "subtitle") else (item.text, {})
-                )
-                result = await self._generate(build_prompt(text=prompt_text, mode=mode), options)
-                unmasked = _unmask_inline_code(result, code_map) or ""
-                sanitized = self._sanitize_model_output(original_text=item.text, translated_text=unmasked)
-                validated, feedback = self._run_qa_pipeline(item.text, sanitized, mode=mode)
-                results[item.id] = validated or item.text
-                if validated is not None:
-                    try:
-                        await self.cache.set(item.text, mode, validated, self.translation_profile(options))
-                    except Exception as exc:
-                        logger.warning("Failed to cache single item id=%s: %s", item.id, exc)
-                elif feedback == UNCHANGED_RESULT_FEEDBACK:
-                    logger.info("Single item unchanged id=%s; keeping the original text.", item.id)
-                elif feedback:
-                    logger.warning("Single item QA rejected id=%s: %s", item.id, feedback)
-            except OllamaError:
-                raise
-            except Exception as exc:
-                logger.warning("Single item translation failed for id=%s: %s", item.id, exc)
-                results[item.id] = item.text
+        cache_entries: list[tuple[str, str, str, str]] = []
+        try:
+            for item in items:
+                try:
+                    prompt_text, code_map = (
+                        _mask_inline_code(item.text) if mode in ("translate", "subtitle") else (item.text, {})
+                    )
+                    result = await self._generate(build_prompt(text=prompt_text, mode=mode), options)
+                    unmasked = _unmask_inline_code(result, code_map) or ""
+                    sanitized = self._sanitize_model_output(original_text=item.text, translated_text=unmasked)
+                    validated, feedback = self._run_qa_pipeline(
+                        item.text, sanitized, mode=mode, skip_leak_check=True
+                    )
+                    results[item.id] = validated or item.text
+                    if validated is not None:
+                        cache_entries.append((item.text, mode, validated, resolved_profile))
+                    elif feedback == UNCHANGED_RESULT_FEEDBACK:
+                        logger.info("Single item unchanged id=%s; keeping the original text.", item.id)
+                    elif feedback:
+                        logger.warning("Single item QA rejected id=%s: %s", item.id, feedback)
+                except OllamaError:
+                    raise
+                except Exception as exc:
+                    logger.warning("Single item translation failed for id=%s: %s", item.id, exc)
+                    results[item.id] = item.text
+        finally:
+            await self._cache_batch_entries(cache_entries)
         return results

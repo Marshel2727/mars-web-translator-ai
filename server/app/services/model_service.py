@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 _ACTIVE_MODEL_FILE = Path(__file__).resolve().parent.parent / "data" / "active_model.json"
 _ACTIVATE_LOCK = asyncio.Lock()
+_ACTIVE_MODEL_CACHE: tuple[str, int, int, str] | None = None
 
 
 def canonicalize_model_name(model: str) -> str:
@@ -21,18 +22,27 @@ def canonicalize_model_name(model: str) -> str:
 
 
 def get_active_model() -> str:
+    global _ACTIVE_MODEL_CACHE
     try:
+        st = _ACTIVE_MODEL_FILE.stat()
+        cache_key = (str(_ACTIVE_MODEL_FILE), st.st_mtime_ns, st.st_size)
+        if _ACTIVE_MODEL_CACHE is not None and _ACTIVE_MODEL_CACHE[:3] == cache_key:
+            return _ACTIVE_MODEL_CACHE[3]
         data = json.loads(_ACTIVE_MODEL_FILE.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             model = data.get("model")
             if isinstance(model, str) and model.strip():
-                return canonicalize_model_name(model)
+                canonical = canonicalize_model_name(model)
+                _ACTIVE_MODEL_CACHE = (*cache_key, canonical)
+                return canonical
     except (OSError, ValueError, TypeError):
         pass
+    _ACTIVE_MODEL_CACHE = None
     return canonicalize_model_name(settings.OLLAMA_MODEL)
 
 
 def persist_active_model(model: str) -> None:
+    global _ACTIVE_MODEL_CACHE
     canonical = canonicalize_model_name(model)
     _ACTIVE_MODEL_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
@@ -49,6 +59,7 @@ def persist_active_model(model: str) -> None:
             handle.write(json.dumps({"model": canonical}, ensure_ascii=False) + "\n")
         os.replace(tmp_path, _ACTIVE_MODEL_FILE)
         tmp_path = None
+        _ACTIVE_MODEL_CACHE = None
     finally:
         if tmp_path is not None:
             try:

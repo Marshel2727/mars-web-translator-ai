@@ -43,8 +43,15 @@ def build_tabel7_qualitative_sheet(ctx: Any) -> None:
     ws7["F4"] = f"Keluaran S1-B (MarsTranslator {ctx.on_label})"
 
     sample_ids = list(ctx.table5_default_ids)
+    for extra_id in ("eval-54", "eval-395"):
+        if (
+            extra_id not in sample_ids
+            and extra_id in ctx.off_summary.get("items_by_id", {})
+            and extra_id in ctx.on_summary.get("items_by_id", {})
+        ):
+            sample_ids.append(extra_id)
     for item in ctx.affected:
-        if item["id"] not in sample_ids and len(sample_ids) < 8:
+        if item["id"] not in sample_ids and len(sample_ids) < 9:
             sample_ids.append(item["id"])
 
     template_styles = [ws7.cell(row=5, column=c) for c in range(1, 9)]

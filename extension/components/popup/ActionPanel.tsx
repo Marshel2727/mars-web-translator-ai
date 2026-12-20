@@ -1,9 +1,10 @@
-import { Captions, Languages, Pause, Play, RotateCcw, Undo2 } from 'lucide-react';
+import { Captions, CaptionsOff, Languages, Pause, Play, RotateCcw, Undo2 } from 'lucide-react';
 
 export type BusyAction =
   | 'translate'
   | 'restore'
   | 'checkSubtitle'
+  | 'toggleSubtitle'
   | 'restoreSubtitle'
   | 'toggleSite'
   | null;
@@ -12,10 +13,13 @@ interface ActionPanelProps {
   busyAction: BusyAction;
   activeTabHost: string | null;
   isSitePaused: boolean;
+  showSubtitleToggle?: boolean;
+  subtitleEnabled?: boolean;
   showRestoreSubtitle: boolean;
   onTranslateVisible: () => void;
   onRestoreOriginal: () => void;
   onCheckSubtitle: () => void;
+  onToggleSubtitleTab?: () => void;
   onToggleSite: () => void;
   onRestoreSubtitle: () => void;
 }
@@ -27,10 +31,13 @@ export function ActionPanel({
   busyAction,
   activeTabHost,
   isSitePaused,
+  showSubtitleToggle = false,
+  subtitleEnabled = false,
   showRestoreSubtitle,
   onTranslateVisible,
   onRestoreOriginal,
   onCheckSubtitle,
+  onToggleSubtitleTab,
   onToggleSite,
   onRestoreSubtitle,
 }: ActionPanelProps) {
@@ -53,6 +60,37 @@ export function ActionPanel({
           {busyAction === 'translate' ? 'Terjemahkan Halaman...' : 'Terjemahkan Halaman'}
         </span>
       </button>
+
+      {showSubtitleToggle && onToggleSubtitleTab && (
+        <button
+          id="toggleSubtitleTabBtn"
+          type="button"
+          disabled={busyAction === 'toggleSubtitle'}
+          onClick={onToggleSubtitleTab}
+          className={`flex w-full cursor-pointer items-center justify-center gap-[8px] rounded-[10px] border px-[14px] py-[10px] text-[12.5px] font-semibold transition-all active:enabled:scale-[0.985] disabled:pointer-events-none disabled:opacity-70 ${
+            subtitleEnabled
+              ? 'border-emerald-400/45 bg-emerald-500/18 text-emerald-100 shadow-[0_4px_14px_rgba(16,185,129,0.2)] hover:enabled:border-emerald-300/60 hover:enabled:bg-emerald-500/24'
+              : 'border-violet-400/30 bg-violet-500/14 text-violet-100 hover:enabled:border-violet-400/50 hover:enabled:bg-violet-500/22'
+          }`}
+        >
+          <span className="inline-flex shrink-0 items-center justify-center" aria-hidden="true">
+            {subtitleEnabled ? (
+              <CaptionsOff className="h-[16px] w-[16px] text-emerald-300" />
+            ) : (
+              <Captions className="h-[16px] w-[16px] text-violet-300" />
+            )}
+          </span>
+          <span>
+            {busyAction === 'toggleSubtitle'
+              ? subtitleEnabled
+                ? 'Mematikan Subtitle...'
+                : 'Mengaktifkan Subtitle...'
+              : subtitleEnabled
+                ? 'Matikan Subtitle Tab Ini'
+                : 'Aktifkan Subtitle Tab Ini'}
+          </span>
+        </button>
+      )}
 
       <div className="grid grid-cols-2 gap-[8px]">
         <button

@@ -96,13 +96,14 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
         {2: "0.00", 3: "0.00", 4: "0.00", 5: "0.00"},
     )
 
-    # DATA 2 — Skenario 2 (rows 10..16)
+    # DATA 2 — Skenario 2: 6 model lokal (rows 10..17)
     s2_chart_labels = [
-        ("S2-A (Gemma4 4B)", 8, 6),
-        ("S2-B (Gemma4 2B)", 9, 7),
-        ("S2-C (Qwen3.5 4B)", 10, 8),
-        ("S2-D (Qwen3 8B)", 11, 9),
-        ("S2-E (Gemma4 12B)", 12, 10),
+        ("S2-A (Gemma4 4B Tuned)", 8, 6),
+        ("S2-A0 (Gemma4 4B Stock)", 9, 7),
+        ("S2-B (Gemma4 2B)", 10, 8),
+        ("S2-C (Qwen3.5 4B)", 11, 9),
+        ("S2-D (Qwen3 8B)", 12, 10),
+        ("S2-E (Gemma4 12B)", 13, 11),
     ]
     s2_chart_rows = []
     for idx_m, (m_lbl, t3r, t6r) in enumerate(s2_chart_labels):
@@ -123,14 +124,14 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
         )
     _style_chart_block(
         10,
-        "DATA 2 — Skenario 2: Perbandingan 5 Model Lokal (RTX 4060 8 GB)",
+        "DATA 2 — Skenario 2: Perbandingan 6 Model Lokal (RTX 4060 8 GB)",
         ["Model", "Total Waktu (s)", "chrF (0–100)", "Token F1 (0–100)", "Ollama size_vram (MiB)", "Peak nv-smi (MiB)", "Speedup vs S2-A"],
         s2_chart_rows,
         {2: "0.00", 3: "0.00", 4: "0.00", 5: "#,##0.0", 6: "#,##0.0", 7: '0.00"x"'},
     )
 
-    # DATA 3 — Skenario 3 (rows 18..23)
-    s3_chart_labels = [("BS-1", 14), ("BS-5", 15), ("BS-10", 16), ("BS-20", 17)]
+    # DATA 3 — Skenario 3 (rows 19..24)
+    s3_chart_labels = [("BS-1", 15), ("BS-5", 16), ("BS-10", 17), ("BS-20", 18)]
     s3_chart_rows = [
         (
             [
@@ -145,39 +146,39 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
         for b_lbl, t6r in s3_chart_labels
     ]
     _style_chart_block(
-        18,
+        19,
         "DATA 3 — Skenario 3: Variasi Ukuran Batch (Cold Cache)",
         ["Ukuran Batch", "Total Waktu (s)", "Throughput (seg/s)", "Fallback Rate (%)", "Percepatan (Speedup)"],
         s3_chart_rows,
         {2: "0.00", 3: "0.00", 4: "0.00", 5: '0.00"x"'},
     )
 
-    # DATA 4 — Skenario 4 & Subtitel WebVTT (rows 25..28)
+    # DATA 4 — Skenario 4 & Subtitel WebVTT (rows 26..29)
     _style_chart_block(
-        25,
+        26,
         "DATA 4 — Skenario 4 & Subtitel WebVTT: Cold Cache vs Warm Cache",
         ["Beban Kerja", "Cold Cache (s)", "Warm Cache (s)", "Speedup (x)"],
         [
-            ([f"Korpus {ctx.total_items} Segmen (S4 BS-10)", "=Tabel6_Model_Batch_Cache!B21", "=Tabel6_Model_Batch_Cache!B22", '=IF(AND(ISNUMBER(B27),ISNUMBER(C27),C27>0),B27/C27,"")'], False),
-            (["Subtitel WebVTT (45 Cue / 180 s)", "=Uji_Langsung_E2E_Web!E17", "=Uji_Langsung_E2E_Web!E18", '=IF(AND(ISNUMBER(B28),ISNUMBER(C28),C28>0),B28/C28,"")'], False),
+            ([f"Korpus {ctx.total_items} Segmen (S4 BS-10)", "=Tabel6_Model_Batch_Cache!B22", "=Tabel6_Model_Batch_Cache!B23", '=IF(AND(ISNUMBER(B28),ISNUMBER(C28),C28>0),B28/C28,"")'], False),
+            (["Subtitel WebVTT (45 Cue / 180 s)", "=Uji_Langsung_E2E_Web!E17", "=Uji_Langsung_E2E_Web!E18", '=IF(AND(ISNUMBER(B29),ISNUMBER(C29),C29>0),B29/C29,"")'], False),
         ],
-        {2: "0.00", 3: "0.00", 4: '0.00"x"'},
+        {2: "0.00", 3: "0.000", 4: '#,##0.0"x"'},
     )
 
-    # DATA 5 — Uji Langsung Blok A: REST vs WebSocket (rows 30..34)
+    # DATA 5 — Uji Langsung Blok A: REST vs WebSocket (rows 31..35)
     ws_total_ms_val = (
         round(float(ctx.live_api_rpt["ws_total_ms"]), 1)
         if isinstance(ctx.live_api_rpt, dict) and ctx.live_api_rpt.get("ws_total_ms") is not None
         else None
     )
     _style_chart_block(
-        30,
+        31,
         "DATA 5 — Uji Langsung 20 Segmen: REST Batch vs WebSocket Streaming",
         ["Mode Pengiriman (20 Segmen)", "Latensi (ms)", "Waktu (detik)", "Speedup vs REST (x)"],
         [
-            (["REST Batch Total", "=Uji_Langsung_E2E_Web!G10", '=IF(ISNUMBER(B32),B32/1000,"")', '=IF(AND(ISNUMBER(C32),C32>0),$C$32/C32,"")'], False),
-            (["WebSocket Total (4 Wave)", ws_total_ms_val, '=IF(ISNUMBER(B33),B33/1000,"")', '=IF(AND(ISNUMBER(C33),ISNUMBER($C$32),C33>0),$C$32/C33,"")'], False),
-            (["WebSocket TTFW (Wave #1)", "=Uji_Langsung_E2E_Web!G11", '=IF(ISNUMBER(B34),B34/1000,"")', '=IF(AND(ISNUMBER(C34),ISNUMBER($C$32),C34>0),$C$32/C34,"")'], False),
+            (["REST Batch Total (BS=20)", "=Uji_Langsung_E2E_Web!G10", '=IF(ISNUMBER(B33),B33/1000,"")', '=IF(AND(ISNUMBER(C33),C33>0),$C$33/C33,"")'], False),
+            (["WebSocket Total (4 Wave)", ws_total_ms_val, '=IF(ISNUMBER(B34),B34/1000,"")', '=IF(AND(ISNUMBER(C34),ISNUMBER($C$33),C34>0),$C$33/C34,"")'], False),
+            (["WebSocket TTFW (Wave #1)", "=Uji_Langsung_E2E_Web!G11", '=IF(ISNUMBER(B35),B35/1000,"")', '=IF(AND(ISNUMBER(C35),ISNUMBER($C$33),C35>0),$C$33/C35,"")'], False),
         ],
         {2: "0.0", 3: "0.00", 4: '0.00"x"'},
     )
@@ -191,8 +192,8 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c1.overlap = -10
     c1.title = "Skenario 1: Mutu Terjemahan & TTPR (QA-Off vs QA-On)"
     c1.y_axis.title = "Skor / Persentase (%)"
-    c1.y_axis.scaling.min = 75
-    c1.y_axis.scaling.max = 104
+    c1.y_axis.scaling.min = 0
+    c1.y_axis.scaling.max = 105
     c1.y_axis.number_format = "0"
     c1.y_axis.majorGridlines = _soft_gridlines()
     c1.x_axis.tickLblPos = "low"
@@ -212,7 +213,7 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c2.x_axis.title = f"Total Waktu {ctx.total_items} Segmen (s)"
     c2.y_axis.title = "Mean chrF (0–100)"
     c2.x_axis.scaling.min = 0
-    c2.x_axis.scaling.max = 1800
+    c2.x_axis.scaling.max = 2600
     c2.x_axis.number_format = "#,##0"
     c2.x_axis.tickLblPos = "low"
     c2.y_axis.scaling.min = 75
@@ -220,15 +221,16 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c2.y_axis.number_format = "0"
     c2.x_axis.majorGridlines = _soft_gridlines()
     c2.y_axis.majorGridlines = _soft_gridlines()
-    pareto_colors = ["0D9488", "3B82F6", "D97706", "7C3AED", "E11D48"]
-    pareto_lbl_positions = ["t", "t", "b", "t", "t"]
-    for idx_m, r_m in enumerate(range(12, 17)):
+    pareto_colors = ["0D9488", "EA580C", "3B82F6", "D97706", "7C3AED", "E11D48"]
+    pareto_symbols = ["circle", "diamond", "circle", "circle", "circle", "circle"]
+    pareto_lbl_positions = ["t", "r", "t", "b", "t", "t"]
+    for idx_m, r_m in enumerate(range(12, 18)):
         x_ref = Reference(ws_chart, min_col=2, min_row=r_m, max_row=r_m)
         y_ref = Reference(ws_chart, min_col=3, min_row=r_m, max_row=r_m)
         ser = Series(y_ref, x_ref, title=str(ws_chart.cell(row=r_m, column=1).value))
         ser.graphicalProperties.line.noFill = True
-        ser.marker.symbol = "circle"
-        ser.marker.size = 10
+        ser.marker.symbol = pareto_symbols[idx_m % len(pareto_symbols)]
+        ser.marker.size = 11 if pareto_symbols[idx_m] == "diamond" else 10
         ser.marker.graphicalProperties.solidFill = pareto_colors[idx_m % len(pareto_colors)]
         ser.marker.graphicalProperties.line.solidFill = "FFFFFF"
         ser.dLbls = _make_data_labels(True, pos=pareto_lbl_positions[idx_m], num_fmt="0.00")
@@ -250,8 +252,8 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c3.y_axis.number_format = "#,##0"
     c3.y_axis.majorGridlines = _soft_gridlines()
     c3.x_axis.tickLblPos = "low"
-    c3.add_data(Reference(ws_chart, min_col=5, max_col=6, min_row=11, max_row=16), titles_from_data=True)
-    c3.set_categories(Reference(ws_chart, min_col=1, min_row=12, max_row=16))
+    c3.add_data(Reference(ws_chart, min_col=5, max_col=6, min_row=11, max_row=17), titles_from_data=True)
+    c3.set_categories(Reference(ws_chart, min_col=1, min_row=12, max_row=17))
     for s_idx, col_hex in enumerate(["1B365D", "D97706"]):
         if s_idx < len(c3.series):
             c3.series[s_idx].graphicalProperties.solidFill = col_hex
@@ -269,23 +271,23 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c4_bar.y_axis.title = "Total Waktu (s)"
     c4_bar.y_axis.axId = 100
     c4_bar.y_axis.scaling.min = 0
-    c4_bar.y_axis.scaling.max = 1050
+    c4_bar.y_axis.scaling.max = 1650
     c4_bar.y_axis.number_format = "0"
     c4_bar.y_axis.majorGridlines = _soft_gridlines()
     c4_bar.x_axis.tickLblPos = "low"
-    c4_bar.add_data(Reference(ws_chart, min_col=2, min_row=19, max_row=23), titles_from_data=True)
-    c4_bar.set_categories(Reference(ws_chart, min_col=1, min_row=20, max_row=23))
+    c4_bar.add_data(Reference(ws_chart, min_col=2, min_row=20, max_row=24), titles_from_data=True)
+    c4_bar.set_categories(Reference(ws_chart, min_col=1, min_row=21, max_row=24))
     c4_bar.series[0].graphicalProperties.solidFill = "1B365D"
     c4_bar.dataLabels = _make_data_labels(True, pos="outEnd", num_fmt="0.00")
 
     c4_line = LineChart()
-    c4_line.add_data(Reference(ws_chart, min_col=4, min_row=19, max_row=23), titles_from_data=True)
+    c4_line.add_data(Reference(ws_chart, min_col=4, min_row=20, max_row=24), titles_from_data=True)
     c4_line.y_axis.axId = 200
     c4_line.y_axis.title = "Batch Fallback Rate (%)"
     if c4_line.y_axis.title is not None:
         c4_line.y_axis.title.overlay = False
     c4_line.y_axis.scaling.min = 0
-    c4_line.y_axis.scaling.max = 16
+    c4_line.y_axis.scaling.max = 10
     c4_line.y_axis.number_format = "0"
     c4_line.y_axis.crosses = "max"
     c4_line.y_axis.tickLblPos = "high"
@@ -315,15 +317,15 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c5.y_axis.scaling.logBase = 10
     c5.y_axis.scaling.min = 0.005
     c5.y_axis.scaling.max = 1000
-    c5.y_axis.number_format = "0.##"
+    c5.y_axis.number_format = "0.###"
     c5.y_axis.majorGridlines = _soft_gridlines()
     c5.x_axis.tickLblPos = "low"
-    c5.add_data(Reference(ws_chart, min_col=2, max_col=3, min_row=26, max_row=28), titles_from_data=True)
-    c5.set_categories(Reference(ws_chart, min_col=1, min_row=27, max_row=28))
+    c5.add_data(Reference(ws_chart, min_col=2, max_col=3, min_row=27, max_row=29), titles_from_data=True)
+    c5.set_categories(Reference(ws_chart, min_col=1, min_row=28, max_row=29))
     for s_idx, col_hex in enumerate(["64748B", "0D9488"]):
         if s_idx < len(c5.series):
             c5.series[s_idx].graphicalProperties.solidFill = col_hex
-    c5.dataLabels = _make_data_labels(True, pos="outEnd", num_fmt="0.00")
+    c5.dataLabels = _make_data_labels(True, pos="outEnd", num_fmt="0.000")
     _finalize_chart_layout(c5)
     ws_chart.add_chart(c5, "I52")
 
@@ -340,8 +342,8 @@ def build_charts_dashboard_sheet(ctx: Any) -> None:
     c6.y_axis.number_format = "0"
     c6.y_axis.majorGridlines = _soft_gridlines()
     c6.x_axis.tickLblPos = "low"
-    c6.add_data(Reference(ws_chart, min_col=3, min_row=31, max_row=34), titles_from_data=True)
-    c6.set_categories(Reference(ws_chart, min_col=1, min_row=32, max_row=34))
+    c6.add_data(Reference(ws_chart, min_col=3, min_row=32, max_row=35), titles_from_data=True)
+    c6.set_categories(Reference(ws_chart, min_col=1, min_row=33, max_row=35))
     c6.series[0].graphicalProperties.solidFill = "0D9488"
     c6.dataLabels = _make_data_labels(True, pos="outEnd", num_fmt="0.00")
     _finalize_chart_layout(c6, legend_pos=None)

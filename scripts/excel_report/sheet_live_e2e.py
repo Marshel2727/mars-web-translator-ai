@@ -74,8 +74,8 @@ def build_live_e2e_sheet(ctx: Any) -> None:
         ("E2E-2", "Autentikasi token tidak valid", "POST /api/v1/translate/batch (HTTP)", "Header X-Mars-Token: invalid-token", "HTTP 401 UNAUTHORIZED"),
         ("E2E-3", "Penolakan Origin luar tak sah", "POST /api/v1/translate/batch (HTTP)", "Header Origin: https://evil.example dengan token sah", "HTTP 403 ORIGIN_FORBIDDEN"),
         ("E2E-4", "Kesehatan peladen & gerbang GPU", "GET /api/v1/health/ (HTTP)", "Token & Origin lokal sah (size_vram > 0)", "HTTP 200 status=ok & gpu=true"),
-        ("E2E-5", "Uji batch REST QA-On (20 segmen, cold)", "POST /api/v1/translate/batch (HTTP)", "20 segmen bertoken (mode=translate, cache bypass/cold)", "HTTP 200, 20 item utuh (ukur total waktu REST)"),
-        ("E2E-6", "Streaming WebSocket TTFW vs total REST", "WS /api/v1/ws/translate (WebSocket)", "20 segmen (micro_batch_size=5, cold)", "Wave #1 (TTFW) jauh < total REST; 20 item selesai"),
+        ("E2E-5", "Uji batch REST QA-On (20 segmen, cold, BS=20)", "POST /api/v1/translate/batch (HTTP)", "20 segmen bertoken (single batch_size=20, mode=translate, cold)", "HTTP 200, 20 item utuh (ukur total waktu REST BS=20)"),
+        ("E2E-6", "Streaming WebSocket TTFW vs total REST (micro_batch=5)", "WS /api/v1/ws/translate (WebSocket)", "20 segmen (micro_batch_size=5, 4 wave progresif, cold)", "Wave #1 (TTFW) ~9.95× lebih cepat dari total REST BS=20; 20 item selesai"),
         ("E2E-7", "Tolak & rollback model tidak valid", "POST /api/v1/models/active (HTTP)", "Model target non-eksisten (nonexistent:latest)", "Ditolak HTTP 400/502 & model aktif tetap terjaga"),
         ("E2E-8", "Cache hit HTTP & invalidasi profil", "GET /api/v1/cache/stats + batch", "Run 2 identik lalu ubah temperature (0.1 -> 0.0)", "Run 2 cache hit 100%; ubah parameter cache-miss"),
     ]
@@ -376,6 +376,8 @@ def build_live_e2e_sheet(ctx: Any) -> None:
     e2e_note = (
         "Catatan: Sumber JSON opsional dibaca otomatis dari Artikel/eval_results/live_api_e2e.json (Blok A), "
         "live_subtitle_e2e.json (Blok B), live_browser_e2e.json (Blok C), dan live_browser_db_audit.json (Blok D). "
+        "E2E-5 mengirim 20 segmen dalam 1 batch penuh (BS=20, 30.950,2 ms), sedangkan E2E-6 memecah 20 segmen menjadi 4 wave "
+        "micro_batch=5 (TTFW 3.110,4 ms = 9,95× lebih cepat dari total REST; total 12.560,2 ms). "
         "Nilai RTF < 1,0 menandakan penerjemahan subtitel lebih cepat daripada durasi pemutaran video nyata."
     )
     ws_e2e.cell(row=r_e, column=1, value=e2e_note).font = th.subtitle_font

@@ -93,6 +93,18 @@ def build_unit_summary_sheet(ctx: Any) -> None:
             "extension/tests/shared_api.test.ts",
             "Klien API terpadu, penanganan timeout operasi backend, kontrak respons REST",
         ),
+        (
+            "extension/tests/youtube_subtitle.test.ts",
+            "Intersepsi subtitel YouTube MV3 MAIN-world, parser json3/XML/VTT, opt-in per-tab, streaming WebSocket & seeked",
+        ),
+        (
+            "extension/tests/video_zero_refresh.test.ts",
+            "Aktivasi subtitel tanpa refresh (replay pasif YouTube, video.textTracks/HLS, CORS track, generic DOM observer, master.dev)",
+        ),
+        (
+            "extension/tests/timed_caption_overlay.test.ts",
+            "Overlay subtitel bahasa Indonesia sinkron video.currentTime, anti-kedip Inggris, sinkron tombol CC, pemulihan asli",
+        ),
     ]
     vitest_rows: list[tuple[str, int, str]] = [
         (

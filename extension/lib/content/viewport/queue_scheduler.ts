@@ -35,7 +35,7 @@ export interface QueueSchedulerDeps {
 
 export interface QueueScheduler {
   isParentCurrentlyInViewport: (parent: Element | null) => boolean;
-  enqueueNodes: (nodes: Text[], queueType: QueueType) => number;
+  enqueueNodes: (nodes: Text[], queueType: QueueType, skipValidation?: boolean) => number;
   dequeueBatch: (queueType: QueueType) => Text[];
   enqueueViewportText: () => number;
   enqueueBackgroundText: () => number;
@@ -103,34 +103,42 @@ export function createQueueScheduler({
       : undefined;
   }
 
-  function enqueueNodes(nodes: Text[], queueType: QueueType): number {
+  function enqueueNodes(
+    nodes: Text[],
+    queueType: QueueType,
+    skipValidation = false,
+  ): number {
     const queue = queueType === 'priority' ? state.priorityQueue : state.backgroundQueue;
     const queueSet =
       queueType === 'priority' ? state.priorityNodeSet : state.backgroundNodeSet;
-    const scanCache = new WeakMap<Element, { allowedParent: boolean; inViewport: boolean }>();
+    const scanCache = skipValidation
+      ? null
+      : new WeakMap<Element, { allowedParent: boolean; inViewport: boolean }>();
     const isElementFrozen = getFrozenChecker();
     let queuedCount = 0;
 
     for (const node of nodes) {
-      if (
-        !domScanner.isTranslatableNode(
-          node,
-          { isElementFrozen },
-          state.originalTextMap,
-          scanCache,
-        )
-      ) {
-        continue;
-      }
-
-      const cachedTranslation = textReplacer.getCachedTranslation(
-        node.nodeValue,
-        state.cacheContext,
-      );
-      if (cachedTranslation) continue;
-
+      if (state.originalTextMap.has(node)) continue;
       if (queueSet.has(node) || isNodeInActiveBatch(node)) continue;
       if (queueType === 'background' && state.queuedNodeSet.has(node)) continue;
+
+      if (!skipValidation) {
+        if (
+          !domScanner.isTranslatableNode(
+            node,
+            { isElementFrozen },
+            state.originalTextMap,
+            scanCache,
+          )
+        ) {
+          continue;
+        }
+        const cachedTranslation = textReplacer.getCachedTranslation(
+          node.nodeValue,
+          state.cacheContext,
+        );
+        if (cachedTranslation) continue;
+      }
 
       queue.push(node);
       queueSet.add(node);
@@ -167,7 +175,10 @@ export function createQueueScheduler({
       if (
         !domScanner.isTranslatableNode(
           node,
-          { isElementFrozen },
+          {
+            isElementFrozen,
+            visibleElements: intersectionObserver ? visibleElements : undefined,
+          },
           state.originalTextMap,
           scanCache,
         )
@@ -176,13 +187,22 @@ export function createQueueScheduler({
         continue;
       }
 
-      if (queueType === 'priority' && !isParentCurrentlyInViewport(node.parentElement)) {
-        if (!state.backgroundNodeSet.has(node)) {
-          state.backgroundQueue.push(node);
-          state.backgroundNodeSet.add(node);
+      if (queueType === 'priority') {
+        const parentEl = node.parentElement;
+        const inViewport =
+          parentEl && intersectionObserver && ioKnownVisibility.has(parentEl)
+            ? Boolean(ioKnownVisibility.get(parentEl))
+            : parentEl && scanCache.has(parentEl)
+              ? Boolean(scanCache.get(parentEl)?.inViewport)
+              : isParentCurrentlyInViewport(parentEl);
+        if (!inViewport) {
+          if (!state.backgroundNodeSet.has(node)) {
+            state.backgroundQueue.push(node);
+            state.backgroundNodeSet.add(node);
+          }
+          state.queuedNodeSet.add(node);
+          continue;
         }
-        state.queuedNodeSet.add(node);
-        continue;
       }
 
       const nodeCharLen = (node.nodeValue ?? '').trim().length;
@@ -207,7 +227,9 @@ export function createQueueScheduler({
     });
     if (visibleElements.size > 0 && typeof document !== 'undefined' && document.body) {
       for (const el of visibleElements) {
-        if (!document.body.contains(el)) {
+        const connected =
+          typeof el.isConnected === 'boolean' ? el.isConnected : document.body.contains(el);
+        if (!connected) {
           visibleElements.delete(el);
           intersectionObserver?.unobserve?.(el);
         }
@@ -229,8 +251,10 @@ export function createQueueScheduler({
       state.originalTextMap,
     );
     observeCandidateElements(nodes);
-    const cachedCount = textReplacer.applyCachedTranslations(nodes, state.cacheContext);
-    const queuedCount = enqueueNodes(nodes, 'priority');
+    const cachedCount = textReplacer.applyCachedTranslations(nodes, state.cacheContext, {
+      skipValidation: true,
+    });
+    const queuedCount = enqueueNodes(nodes, 'priority', true);
 
     if (queuedCount > 0) {
       onViewportNodesQueued(isParentCurrentlyInViewport);
@@ -252,8 +276,10 @@ export function createQueueScheduler({
       state.originalTextMap,
     );
     observeCandidateElements(nodes);
-    const cachedCount = textReplacer.applyCachedTranslations(nodes, state.cacheContext);
-    const queuedCount = enqueueNodes(nodes, 'background');
+    const cachedCount = textReplacer.applyCachedTranslations(nodes, state.cacheContext, {
+      skipValidation: true,
+    });
+    const queuedCount = enqueueNodes(nodes, 'background', true);
 
     return cachedCount + queuedCount;
   }

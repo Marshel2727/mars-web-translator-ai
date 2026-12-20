@@ -36,6 +36,7 @@ export interface ViewportTranslatorApi {
   translateBatch: (
     items: TranslateItem[],
     mode?: TranslationMode,
+    signal?: AbortSignal,
   ) => Promise<TranslateBatchResponse>;
   translateBatchStream?: (
     items: TranslateItem[],

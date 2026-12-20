@@ -10,6 +10,8 @@ export interface CreateObserverAndSpaDeps {
   isInvalidated: () => boolean;
   isCurrentPageBlocked: () => boolean;
   sendBadgeUpdate: (explicitState?: BadgeState | null) => void;
+  ensureCacheHydrated?: () => Promise<void>;
+  releaseCache?: () => void;
 }
 
 export interface ObserverAndSpaController {
@@ -30,11 +32,30 @@ export function createObserverAndSpa({
   isInvalidated,
   isCurrentPageBlocked,
   sendBadgeUpdate,
+  ensureCacheHydrated,
+  releaseCache,
 }: CreateObserverAndSpaDeps): ObserverAndSpaController {
   let lastKnownHref = location.href;
   let lastKnownPathname = location.pathname;
   let bodyObserver: MutationObserver | null = null;
   let teardownSpaHooks: (() => void) | null = null;
+  let scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastScrollScheduleAt = 0;
+
+  const SCROLL_THROTTLE_MS = 150;
+  const MAX_IMMEDIATE_MUTATION_NODES = 200;
+  const SKIP_IMMEDIATE_TAGS = new Set([
+    'SCRIPT',
+    'STYLE',
+    'NOSCRIPT',
+    'SVG',
+    'CODE',
+    'PRE',
+    'TEXTAREA',
+    'INPUT',
+    'SELECT',
+    'OPTION',
+  ]);
 
   function clearNavigationRetries(): void {
     for (const timerId of state.navigationRetryTimers ?? []) {
@@ -46,7 +67,7 @@ export function createObserverAndSpa({
   function scheduleNavigationRetries(): void {
     clearNavigationRetries();
     const pageToken = state.activePageToken;
-    for (const delay of [0, 250, 800, 1500, 3000]) {
+    for (const delay of [0, 600, 2000]) {
       const timerId = setTimeout(() => {
         if (
           isInvalidated() ||
@@ -58,7 +79,9 @@ export function createObserverAndSpa({
           return;
         }
         viewportTranslator.scheduleViewportTranslate(0);
-        viewportTranslator.scheduleBackgroundTranslate(250);
+        if (delay >= 600) {
+          viewportTranslator.scheduleBackgroundTranslate();
+        }
       }, delay);
       state.navigationRetryTimers?.push(timerId);
     }
@@ -72,6 +95,7 @@ export function createObserverAndSpa({
     if (isCurrentPageBlocked()) {
       state.autoTranslateEnabled = false;
       viewportTranslator.clearTimers();
+      releaseCache?.();
       sendBadgeUpdate('paused');
       return;
     }
@@ -79,7 +103,14 @@ export function createObserverAndSpa({
     viewportTranslator.handlePageChange();
     sendBadgeUpdate();
     if (state.autoTranslateEnabled) {
-      scheduleNavigationRetries();
+      if (ensureCacheHydrated) {
+        void ensureCacheHydrated().then(() => {
+          if (isInvalidated() || isCurrentPageBlocked() || !state.autoTranslateEnabled) return;
+          scheduleNavigationRetries();
+        });
+      } else {
+        scheduleNavigationRetries();
+      }
     }
   }
 
@@ -137,16 +168,25 @@ export function createObserverAndSpa({
             if (textReplacer.isElementFrozen(addedElement)) continue;
             hasRelevantMutation = true;
 
-            if (state.cacheContext?.translationProfile) {
+            if (
+              state.cacheContext?.translationProfile &&
+              state.translationCache.size > 0 &&
+              immediateNodes.length < MAX_IMMEDIATE_MUTATION_NODES
+            ) {
               if (added.nodeType === 3) {
                 immediateNodes.push(added as Text);
-              } else if (added.nodeType === 1) {
+              } else if (
+                added.nodeType === 1 &&
+                !SKIP_IMMEDIATE_TAGS.has((added as Element).tagName)
+              ) {
                 const walker = document.createTreeWalker(added, NodeFilter.SHOW_TEXT);
                 let currentNode = walker.nextNode();
-                while (currentNode) {
+                while (currentNode && immediateNodes.length < MAX_IMMEDIATE_MUTATION_NODES) {
+                  const parentEl = currentNode.parentElement;
                   if (
-                    !isMarsUiNode(currentNode) &&
-                    !textReplacer.isElementFrozen(currentNode.parentElement)
+                    parentEl &&
+                    !SKIP_IMMEDIATE_TAGS.has(parentEl.tagName) &&
+                    !textReplacer.isElementFrozen(parentEl)
                   ) {
                     immediateNodes.push(currentNode as Text);
                   }
@@ -207,8 +247,24 @@ export function createObserverAndSpa({
     };
 
     const onScroll = (): void => {
-      if (!isCurrentPageBlocked()) {
+      if (isCurrentPageBlocked()) return;
+      const now = Date.now();
+      const elapsed = now - lastScrollScheduleAt;
+      if (elapsed >= SCROLL_THROTTLE_MS) {
+        lastScrollScheduleAt = now;
+        if (scrollThrottleTimer) {
+          clearTimeout(scrollThrottleTimer);
+          scrollThrottleTimer = null;
+        }
         viewportTranslator.scheduleViewportTranslate();
+      } else if (!scrollThrottleTimer) {
+        scrollThrottleTimer = setTimeout(() => {
+          scrollThrottleTimer = null;
+          lastScrollScheduleAt = Date.now();
+          if (!isCurrentPageBlocked()) {
+            viewportTranslator.scheduleViewportTranslate();
+          }
+        }, SCROLL_THROTTLE_MS - elapsed);
       }
     };
 
@@ -225,6 +281,10 @@ export function createObserverAndSpa({
     window.addEventListener('load', onLoad, { once: true });
 
     teardownSpaHooks = () => {
+      if (scrollThrottleTimer) {
+        clearTimeout(scrollThrottleTimer);
+        scrollThrottleTimer = null;
+      }
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener('hashchange', handleNavigationChange);
       window.removeEventListener('scroll', onScroll);
@@ -234,7 +294,6 @@ export function createObserverAndSpa({
     };
 
     if (!isCurrentPageBlocked() && state.autoTranslateEnabled) {
-      viewportTranslator.scheduleViewportTranslate(0);
       viewportTranslator.scheduleBackgroundTranslate();
       scheduleNavigationRetries();
     }

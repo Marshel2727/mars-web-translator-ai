@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EVAL_DIR = REPO_ROOT / "Artikel" / "eval_results"
 SVGS_DIR = REPO_ROOT / "Artikel" / "assets" / "figcraft"
 ASSETS_DIR = REPO_ROOT / "Artikel" / "assets"
+SINTA2_ASSETS_DIR = REPO_ROOT / "Artikel" / "sinta2(Khazanah)" / "assets"
 
 FONT_FAMILY = "Segoe UI, Arial, Helvetica, sans-serif"
 
@@ -23,6 +24,16 @@ def fmt_id(val: float, decimals: int = 2) -> str:
     """Format number using Indonesian thousands dot and decimal comma."""
     s = f"{val:,.{decimals}f}"
     return s.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def fmt_en(val: float, decimals: int = 2) -> str:
+    """Format number using international thousands comma and decimal point."""
+    return f"{val:,.{decimals}f}"
+
+
+def fmt_num(val: float, decimals: int = 2, lang: str = "id") -> str:
+    """Format number according to manuscript language ('id' or 'en')."""
+    return fmt_en(val, decimals) if lang == "en" else fmt_id(val, decimals)
 
 
 def load_json(name: str) -> dict[str, Any]:

@@ -1345,4 +1345,88 @@ describe('DOM, language detection, perf caching, and settings', () => {
       expect(issues[0]?.canFix).toBe(true);
     });
   });
+
+  it('viewportTranslator avoids forced layout reflows during cached apply and enqueue', async () => {
+    const textNodes: Text[] = [];
+    const counters: MockCounters = { closest: 0, getBoundingClientRect: 0 };
+    let styleCalls = 0;
+
+    await withDomEnvironment(
+      {
+        textNodes,
+        getComputedStyleSpy: () => {
+          styleCalls += 1;
+        },
+      },
+      async ({ body }) => {
+        const container = createMockElement({
+          tagName: 'P',
+          parentElement: body,
+          counters,
+        });
+        const cachedNode = createTextNode('Cached English sentence', container);
+        const freshNode = createTextNode('Fresh English sentence', container);
+        textNodes.push(cachedNode, freshNode);
+
+        const state: ContentTranslationState = {
+          originalTextMap: new Map(),
+          translationCache: new Map(),
+          priorityQueue: [],
+          backgroundQueue: [],
+          queuedNodeSet: new Set(),
+          priorityNodeSet: new Set(),
+          backgroundNodeSet: new Set(),
+          autoTranslatePreference: true,
+          autoTranslateEnabled: true,
+          maxBatchSize: MAX_BATCH_SIZE,
+          activeModel: 'm1',
+          translationProfile: 'p1',
+          optionsFingerprint: '',
+          cacheContext: { translationProfile: 'p1', model: 'm1', optionsFingerprint: '' },
+          priorityTimer: null,
+          backgroundTimer: null,
+          isProcessingQueue: false,
+          isApplyingTranslations: false,
+          activePageToken: 1,
+        };
+
+        const replacer = createTextReplacer({
+          originalTextMap: state.originalTextMap,
+          translationCache: state.translationCache,
+          isTranslatableNode: (node, options = {}) =>
+            domScanner.isTranslatableNode(node, options, state.originalTextMap),
+          getApplyingState: () => state.isApplyingTranslations,
+          setApplyingState: (val) => {
+            state.isApplyingTranslations = val;
+          },
+          getCacheContext: () => state.cacheContext,
+        });
+        replacer.setCachedTranslation('Cached English sentence', 'Kalimat Inggris dari cache');
+
+        const translator = createViewportTranslator({
+          state,
+          domScanner,
+          textReplacer: replacer,
+          api: {
+            async translateBatch(items) {
+              return {
+                model: 'm1',
+                translation_profile: 'p1',
+                results: items.map((i) => ({ id: i.id, translated_text: `ID:${i.text}` })),
+              };
+            },
+          },
+        });
+
+        await translator.translateViewportNow();
+        expect(cachedNode.nodeValue).toBe('Kalimat Inggris dari cache');
+        expect(freshNode.nodeValue).toBe('ID:Fresh English sentence');
+        // 1 pass in collectTextNodes + 1 pass in dequeueBatch (0 extra layout reads in applyCachedTranslations/enqueueNodes)
+        expect(counters.getBoundingClientRect).toBeLessThanOrEqual(2);
+        expect(styleCalls).toBeLessThanOrEqual(2);
+        translator.dispose();
+        replacer.dispose?.();
+      },
+    );
+  });
 });

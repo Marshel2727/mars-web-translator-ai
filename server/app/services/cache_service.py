@@ -54,6 +54,9 @@ class TranslationCacheService:
             conn = await aiosqlite.connect(str(_DB_PATH))
             try:
                 await conn.execute("PRAGMA journal_mode=WAL")
+                await conn.execute("PRAGMA synchronous=NORMAL")
+                await conn.execute("PRAGMA temp_store=MEMORY")
+                await conn.execute("PRAGMA cache_size=-16000")
                 await conn.execute("PRAGMA busy_timeout=5000")
 
                 async with conn.execute("PRAGMA user_version") as cursor:

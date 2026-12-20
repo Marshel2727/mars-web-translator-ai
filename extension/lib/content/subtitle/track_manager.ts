@@ -4,20 +4,178 @@ import {
   MAX_BATCH_TOTAL_CHARS,
   MAX_TRANSLATE_ITEM_CHARS,
 } from '~/utils/constants';
+import { shouldSkipTranslation } from '~/utils/language_detector';
 import type {
   TranslateItem,
   VideoSubtitleInfo,
   VideoSubtitleTrackInfo,
 } from '~/utils/types';
+import { detectGenericDomCaptions } from './generic_caption_observer';
+import { orderItemsByPlaybackTime } from './playback_priority';
 import {
   abortedTranslationMaps,
   clearSubtitleCache,
   getMarsWindow,
   getSessionToken,
+  isFrontendMastersHost,
   type SubtitleTranslatorCallbacks,
+  type TimedSubtitleItem,
 } from './shared';
 import { showSubtitleStatus } from './toast_ui';
 import { parseVTT, reconstructVTT } from './vtt_parser';
+import { detectYouTubeDomCaptions, extractYouTubeVideoId } from './youtube_caption_observer';
+
+export interface TranslateSubtitleChunksOptions {
+  onItemTranslated?: (item: TranslateItem, translatedText: string) => void;
+  microBatchSize?: number;
+  progressOffset?: number;
+  progressTotal?: number;
+  statusLabel?: string;
+}
+
+type MutableTextTrackCue = TextTrackCue & {
+  text?: string;
+  startTime?: number;
+};
+
+const DEFAULT_SUBTITLE_MICRO_BATCH_SIZE = 5;
+const originalCueTextMap = new WeakMap<TextTrackCue, string>();
+let translatedCueSet = new WeakSet<TextTrackCue>();
+let inFlightCueSet = new WeakSet<TextTrackCue>();
+let textTrackCueSeq = 0;
+
+function normalizeCueMatchText(text: string): string {
+  return String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function lookupLocalSubtitleCache(
+  text: string,
+  callbacks: SubtitleTranslatorCallbacks,
+): string | null {
+  if (!callbacks.lookupLocalCache) return null;
+  const direct = callbacks.lookupLocalCache(text);
+  if (direct) return direct;
+  const collapsed = normalizeCueMatchText(text);
+  if (collapsed && collapsed !== text) {
+    return callbacks.lookupLocalCache(collapsed) ?? null;
+  }
+  return null;
+}
+
+function applyLiveCueTranslation(
+  cue: MutableTextTrackCue,
+  translatedText: string,
+  callbacks: SubtitleTranslatorCallbacks,
+): void {
+  if (!originalCueTextMap.has(cue) && typeof cue.text === 'string') {
+    originalCueTextMap.set(cue, cue.text);
+  }
+  const origText = originalCueTextMap.get(cue) ?? cue.text ?? '';
+  cue.text = translatedText;
+  translatedCueSet.add(cue);
+  inFlightCueSet.delete(cue);
+  if (origText && translatedText) {
+    callbacks.onPrefillCache?.(origText, translatedText);
+  }
+}
+
+function isSubtitleOrCaptionTrack(track: TextTrack | null | undefined): track is TextTrack {
+  if (!track) return false;
+  const kind = String(track.kind ?? '').toLowerCase();
+  return kind === '' || kind === 'subtitles' || kind === 'captions';
+}
+
+function resetTranslatedCueTracking(): void {
+  translatedCueSet = new WeakSet<TextTrackCue>();
+  inFlightCueSet = new WeakSet<TextTrackCue>();
+}
+
+function matchVttItemsToLiveCues(
+  items: TimedSubtitleItem[],
+  cueList: MutableTextTrackCue[],
+): Map<string, MutableTextTrackCue> {
+  const matched = new Map<string, MutableTextTrackCue>();
+  const usedCueIndices = new Set<number>();
+  const normalizedCueTexts = cueList.map((cue) =>
+    typeof cue?.text === 'string' ? normalizeCueMatchText(cue.text) : '',
+  );
+
+  items.forEach((item, idx) => {
+    const targetNorm = normalizeCueMatchText(item.text);
+    if (!targetNorm) return;
+
+    let matchIdx = -1;
+
+    // Pass 1: exact normalized text + matching start time (within 250ms).
+    if (typeof item.startMs === 'number') {
+      for (let i = 0; i < cueList.length; i += 1) {
+        if (usedCueIndices.has(i)) continue;
+        const cue = cueList[i];
+        if (
+          normalizedCueTexts[i] === targetNorm &&
+          typeof cue?.startTime === 'number' &&
+          Math.abs(cue.startTime * 1000 - item.startMs) <= 250
+        ) {
+          matchIdx = i;
+          break;
+        }
+      }
+    }
+
+    // Pass 2: exact normalized text in cue order.
+    if (matchIdx === -1) {
+      for (let i = 0; i < cueList.length; i += 1) {
+        if (usedCueIndices.has(i)) continue;
+        if (normalizedCueTexts[i] === targetNorm) {
+          matchIdx = i;
+          break;
+        }
+      }
+    }
+
+    // Pass 3: index + start time match (e.g. HTML/formatting tags stripped by browser VTT parser).
+    if (
+      matchIdx === -1 &&
+      idx < cueList.length &&
+      !usedCueIndices.has(idx) &&
+      typeof item.startMs === 'number' &&
+      typeof cueList[idx]?.startTime === 'number' &&
+      Math.abs(cueList[idx]!.startTime! * 1000 - item.startMs) <= 250
+    ) {
+      matchIdx = idx;
+    }
+
+    if (matchIdx !== -1 && cueList[matchIdx]) {
+      usedCueIndices.add(matchIdx);
+      matched.set(item.id, cueList[matchIdx]!);
+    }
+  });
+
+  return matched;
+}
+
+function restoreTextTrackCues(cues: TextTrackCueList | null | undefined): void {
+  if (!cues) return;
+  for (let i = 0; i < cues.length; i += 1) {
+    const cue = cues[i] as MutableTextTrackCue | undefined;
+    if (cue) {
+      if (originalCueTextMap.has(cue)) {
+        cue.text = originalCueTextMap.get(cue)!;
+        originalCueTextMap.delete(cue);
+      }
+      translatedCueSet.delete(cue);
+      inFlightCueSet.delete(cue);
+    }
+  }
+}
+
+function isAbortLikeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: unknown; code?: unknown };
+  return e.name === 'AbortError' || e.code === 'ABORTED';
+}
 
 let fmScrapedHref: string | null = null;
 let lastTranslateAborted = false;
@@ -30,21 +188,29 @@ export function didLastTranslateAbort(): boolean {
 }
 
 /**
- * Translates parsed subtitle cue items in chunks of `MAX_BATCH_SIZE`.
+ * Translates parsed subtitle cue items in chunks of `MAX_BATCH_SIZE`, streaming progressively
+ * over WebSocket (`translateBatchStream`) when supported by the API client.
  */
 export async function translateSubtitleChunks(
-  items: TranslateItem[],
+  items: TimedSubtitleItem[],
   _url: string,
   callbacks: SubtitleTranslatorCallbacks = {},
+  onChunkProgress?: () => void,
+  signal?: AbortSignal,
+  options: TranslateSubtitleChunksOptions = {},
 ): Promise<Record<string, string>> {
   lastTranslateAborted = false;
   const apiClient = callbacks.apiClient ?? defaultApi;
+  const useStream = typeof apiClient.translateBatchStream === 'function';
+  const microBatchSize = options.microBatchSize ?? DEFAULT_SUBTITLE_MICRO_BATCH_SIZE;
+  const statusLabel =
+    options.statusLabel ?? (useStream ? 'Streaming Subtitle...' : 'Menerjemahkan Subtitle...');
   const chunkSize = MAX_BATCH_SIZE;
   const translatedMap: Record<string, string> = {};
 
   let completed = 0;
   let consecutiveErrors = 0;
-  const translatableItems: TranslateItem[] = [];
+  const translatableItems: TimedSubtitleItem[] = [];
   for (const item of items) {
     if (!item.text || item.text.length > MAX_TRANSLATE_ITEM_CHARS) {
       translatedMap[item.id] = item.text;
@@ -53,9 +219,36 @@ export async function translateSubtitleChunks(
     }
   }
 
+  const progressOffset = Math.max(0, options.progressOffset ?? 0);
+  const progressTotal = Math.max(
+    progressOffset + translatableItems.length,
+    options.progressTotal ?? translatableItems.length,
+  );
+
+  const computeProgressPct = (): number => {
+    if (progressTotal <= 0) return 0;
+    return Math.min(100, Math.round(((progressOffset + completed) / progressTotal) * 100));
+  };
+
+  const fillRemainingOriginal = (fromIndex: number): void => {
+    translatableItems.slice(fromIndex).forEach((item) => {
+      if (!(item.id in translatedMap)) {
+        translatedMap[item.id] = item.text;
+      }
+    });
+  };
+
   let cursor = 0;
   while (cursor < translatableItems.length) {
-    const chunk: TranslateItem[] = [];
+    if (signal?.aborted) {
+      lastTranslateAborted = true;
+      abortedTranslationMaps.add(translatedMap);
+      fillRemainingOriginal(cursor);
+      break;
+    }
+
+    const chunkStart = cursor;
+    const chunk: TimedSubtitleItem[] = [];
     let chunkChars = 0;
     while (cursor < translatableItems.length && chunk.length < chunkSize) {
       const nextItem = translatableItems[cursor]!;
@@ -67,37 +260,156 @@ export async function translateSubtitleChunks(
       cursor += 1;
     }
 
-    const progress = Math.round((completed / translatableItems.length) * 100);
-    showSubtitleStatus('Menerjemahkan Subtitle...', progress);
+    // Strip extra fields (such as `startMs`) before sending payload to backend.
+    const payloadChunk: TranslateItem[] = chunk.map((item) => ({
+      id: item.id,
+      text: item.text,
+    }));
+    const chunkById = new Map<string, TimedSubtitleItem>(chunk.map((item) => [item.id, item]));
+    const seenChunkIds = new Set<string>();
+
+    showSubtitleStatus(statusLabel, computeProgressPct());
+    onChunkProgress?.();
 
     try {
-      const response = await apiClient.translateBatch(chunk, 'subtitle');
-      if (response && response.results) {
-        if (response.translation_profile && response.model) {
-          callbacks.onTranslationProfile?.(response.translation_profile, response.model);
-        }
-        response.results.forEach((res) => {
-          translatedMap[res.id] = res.translated_text;
+      if (useStream) {
+        let profileNotified = false;
+        const response = await apiClient.translateBatchStream!(payloadChunk, {
+          mode: 'subtitle',
+          microBatchSize,
+          signal,
+          onProfile: (profile, model) => {
+            if (signal?.aborted || profileNotified) return;
+            profileNotified = true;
+            callbacks.onTranslationProfile?.(profile, model);
+          },
+          onItem: (ev) => {
+            if (signal?.aborted) return;
+            const originalItem = chunkById.get(ev.id);
+            if (!originalItem) return;
+            const translatedText = ev.translated_text ?? '';
+            translatedMap[ev.id] = translatedText;
+            if (!seenChunkIds.has(ev.id)) {
+              seenChunkIds.add(ev.id);
+              completed += 1;
+              showSubtitleStatus(statusLabel, computeProgressPct());
+              onChunkProgress?.();
+              if (translatedText) {
+                options.onItemTranslated?.(originalItem, translatedText);
+              }
+            }
+          },
         });
 
-        // Respons parsial tidak boleh menghapus cue yang tidak dikembalikan backend.
-        chunk.forEach((item) => {
-          if (!(item.id in translatedMap)) {
-            translatedMap[item.id] = item.text;
+        if (signal?.aborted) {
+          lastTranslateAborted = true;
+          abortedTranslationMaps.add(translatedMap);
+          fillRemainingOriginal(chunkStart);
+          break;
+        }
+
+        if (response?.translation_profile && response?.model && !profileNotified) {
+          profileNotified = true;
+          callbacks.onTranslationProfile?.(response.translation_profile, response.model);
+        }
+
+        if (response && Array.isArray(response.results)) {
+          for (const res of response.results) {
+            if (seenChunkIds.has(res.id)) continue;
+            const originalItem = chunkById.get(res.id);
+            if (!originalItem) continue;
+            seenChunkIds.add(res.id);
+            completed += 1;
+            translatedMap[res.id] = res.translated_text;
+            if (res.translated_text) {
+              options.onItemTranslated?.(originalItem, res.translated_text);
+            }
           }
-        });
-        consecutiveErrors = 0;
+
+          // Respons parsial tidak boleh menghapus cue yang tidak dikembalikan backend.
+          for (const item of chunk) {
+            if (!seenChunkIds.has(item.id)) {
+              seenChunkIds.add(item.id);
+              completed += 1;
+              if (!(item.id in translatedMap)) {
+                translatedMap[item.id] = item.text;
+              }
+            }
+          }
+          consecutiveErrors = 0;
+        } else if (seenChunkIds.size > 0) {
+          for (const item of chunk) {
+            if (!seenChunkIds.has(item.id)) {
+              seenChunkIds.add(item.id);
+              completed += 1;
+              if (!(item.id in translatedMap)) {
+                translatedMap[item.id] = item.text;
+              }
+            }
+          }
+          consecutiveErrors = 0;
+        } else {
+          for (const item of chunk) {
+            if (!(item.id in translatedMap)) {
+              translatedMap[item.id] = item.text;
+            }
+          }
+          completed += chunk.length - seenChunkIds.size;
+          consecutiveErrors += 1;
+        }
       } else {
-        chunk.forEach((item) => {
-          translatedMap[item.id] = item.text;
-        });
-        consecutiveErrors += 1;
+        const response = signal
+          ? await apiClient.translateBatch(payloadChunk, 'subtitle', signal)
+          : await apiClient.translateBatch(payloadChunk, 'subtitle');
+
+        if (signal?.aborted) {
+          lastTranslateAborted = true;
+          abortedTranslationMaps.add(translatedMap);
+          fillRemainingOriginal(chunkStart);
+          break;
+        }
+
+        if (response && response.results) {
+          if (response.translation_profile && response.model) {
+            callbacks.onTranslationProfile?.(response.translation_profile, response.model);
+          }
+          response.results.forEach((res) => {
+            translatedMap[res.id] = res.translated_text;
+            const originalItem = chunkById.get(res.id);
+            if (originalItem && res.translated_text) {
+              options.onItemTranslated?.(originalItem, res.translated_text);
+            }
+          });
+
+          // Respons parsial tidak boleh menghapus cue yang tidak dikembalikan backend.
+          chunk.forEach((item) => {
+            if (!(item.id in translatedMap)) {
+              translatedMap[item.id] = item.text;
+            }
+          });
+          consecutiveErrors = 0;
+        } else {
+          chunk.forEach((item) => {
+            translatedMap[item.id] = item.text;
+          });
+          consecutiveErrors += 1;
+        }
+        completed += chunk.length;
       }
     } catch (err) {
+      if (signal?.aborted || isAbortLikeError(err)) {
+        lastTranslateAborted = true;
+        abortedTranslationMaps.add(translatedMap);
+        fillRemainingOriginal(chunkStart);
+        break;
+      }
       console.error('[Mars Translator] Gagal translate chunk', err);
       chunk.forEach((c) => {
-        translatedMap[c.id] = c.text;
+        if (!(c.id in translatedMap)) {
+          translatedMap[c.id] = c.text;
+        }
       });
+      completed += chunk.length - seenChunkIds.size;
       consecutiveErrors += 1;
     }
 
@@ -109,13 +421,11 @@ export async function translateSubtitleChunks(
       abortedTranslationMaps.add(translatedMap);
       showSubtitleStatus('Server Backend Mati / Offline', null, false, true);
 
-      translatableItems.slice(cursor).forEach((item) => {
-        translatedMap[item.id] = item.text;
-      });
+      fillRemainingOriginal(cursor);
       break;
     }
 
-    completed += chunk.length;
+    onChunkProgress?.();
   }
 
   return translatedMap;
@@ -125,12 +435,13 @@ export async function translateSubtitleChunks(
  * Detects the current video platform from hostname.
  */
 export function detectPlatformFromHost(hostname: string = location.hostname): string {
-  if (hostname.includes('youtube.com') || hostname.includes('youtu.be')) return 'youtube';
-  if (hostname.includes('vimeo.com')) return 'vimeo';
-  if (hostname.includes('frontendmasters.com')) return 'frontendmasters';
-  if (hostname.includes('udemy.com')) return 'udemy';
-  if (hostname.includes('coursera.org')) return 'coursera';
-  if (hostname.includes('netflix.com')) return 'netflix';
+  const lower = String(hostname || '').toLowerCase();
+  if (lower.includes('youtube.com') || lower.includes('youtu.be')) return 'youtube';
+  if (lower.includes('vimeo.com')) return 'vimeo';
+  if (isFrontendMastersHost(lower)) return 'frontendmasters';
+  if (lower.includes('udemy.com')) return 'udemy';
+  if (lower.includes('coursera.org')) return 'coursera';
+  if (lower.includes('netflix.com')) return 'netflix';
   return 'generic';
 }
 
@@ -140,10 +451,12 @@ export function detectPlatformFromHost(hostname: string = location.hostname): st
 export function scanVideoInfo(): VideoSubtitleInfo {
   const win = getMarsWindow();
   const tracks: VideoSubtitleTrackInfo[] = [];
+  const hasDoc =
+    typeof document !== 'undefined' && typeof document.querySelectorAll === 'function';
 
   const info: VideoSubtitleInfo = {
     platform: win.marsVideoInfo?.platform || detectPlatformFromHost(),
-    videoCount: document.querySelectorAll('video').length,
+    videoCount: hasDoc ? document.querySelectorAll('video').length : 0,
     subtitleDetected: false,
     subtitleFormat: win.marsVideoInfo?.subtitleFormat || null,
     subtitleLoadMethod: win.marsVideoInfo?.subtitleLoadMethod || null,
@@ -151,22 +464,77 @@ export function scanVideoInfo(): VideoSubtitleInfo {
       win.marsVideoInfo?.subtitleStatus || (win.marsSubtitleDetected ? 'done' : 'idle'),
     tracks,
     interceptorPresent: Boolean(win._marsSubtitleInterceptorInjected),
+    subtitleEnabled: Boolean(win.marsSubtitleEnabled),
+    isVideoPage: false,
   };
 
-  document.querySelectorAll('track').forEach((t) => {
-    const src = t.getAttribute('src') || '';
-    tracks.push({
-      lang: t.getAttribute('srclang') || '',
-      kind: t.getAttribute('kind') || '',
-      label: t.getAttribute('label') || '',
-      src,
-      isTranslated: t.getAttribute('data-mars-translated') === 'true',
-      format: src.match(/\.(\w+)(\?|#|$)/)?.[1] || 'unknown',
+  if (hasDoc) {
+    document.querySelectorAll('track').forEach((t) => {
+      const src = t.getAttribute('src') || '';
+      tracks.push({
+        lang: t.getAttribute('srclang') || '',
+        kind: t.getAttribute('kind') || '',
+        label: t.getAttribute('label') || '',
+        src,
+        isTranslated: t.getAttribute('data-mars-translated') === 'true',
+        format: src.match(/\.(\w+)(\?|#|$)/)?.[1] || 'unknown',
+      });
     });
-  });
+  }
 
   if (info.tracks.length > 0) info.subtitleDetected = true;
   if (win.marsVideoInfo?.subtitleDetected) info.subtitleDetected = true;
+  if (info.platform === 'youtube') {
+    const isYtVideoPage = extractYouTubeVideoId() !== null;
+    info.isVideoPage = isYtVideoPage;
+    if (isYtVideoPage) {
+      const domCaptions = detectYouTubeDomCaptions();
+      if (domCaptions.active) {
+        info.subtitleDetected = true;
+        if (!info.subtitleFormat) {
+          info.subtitleFormat = 'youtube';
+        }
+        if (!info.subtitleLoadMethod) {
+          info.subtitleLoadMethod = 'dom';
+        }
+      }
+    }
+  } else {
+    if (hasDoc) {
+      let foundTextTrack = false;
+      document.querySelectorAll('video').forEach((videoNode) => {
+        const textTracks = (videoNode as HTMLVideoElement).textTracks;
+        if (!textTracks) return;
+        for (let i = 0; i < textTracks.length; i += 1) {
+          const tt = textTracks[i];
+          if (!isSubtitleOrCaptionTrack(tt)) continue;
+          const hasCues = Boolean(tt?.cues && tt.cues.length > 0);
+          if (tt?.mode === 'showing' || hasCues) {
+            foundTextTrack = true;
+            break;
+          }
+        }
+      });
+      if (foundTextTrack) {
+        info.subtitleDetected = true;
+        if (!info.subtitleFormat) info.subtitleFormat = 'vtt';
+        if (!info.subtitleLoadMethod) info.subtitleLoadMethod = 'track';
+      }
+
+      const genericDom = detectGenericDomCaptions();
+      if (genericDom.active) {
+        info.subtitleDetected = true;
+        if (!info.subtitleFormat) info.subtitleFormat = 'dom';
+        if (!info.subtitleLoadMethod) info.subtitleLoadMethod = 'dom';
+      }
+    }
+
+    info.isVideoPage =
+      info.videoCount > 0 ||
+      info.tracks.length > 0 ||
+      info.subtitleDetected ||
+      Boolean(win.marsSubtitleDetected);
+  }
   if (info.subtitleFormat && !info.subtitleLoadMethod) {
     info.subtitleLoadMethod = 'track';
   }
@@ -175,12 +543,164 @@ export function scanVideoInfo(): VideoSubtitleInfo {
 }
 
 /**
- * Translates an HTML5 `<track>` element's VTT source and replaces `src` with a Blob URL.
+ * Translates live cues across all `<video>` `video.textTracks` (including programmatic
+ * `addTextTrack()` / HLS.js / Video.js / Shaka / Udemy / master.dev cues without `<track>` DOM nodes).
+ * Uses `lookupLocalCache` for 0ms hits, streams untranslated cues over WebSocket, and mutates `cue.text` in-place.
+ */
+export async function processVideoTextTracks(
+  callbacks: SubtitleTranslatorCallbacks = {},
+  signal?: AbortSignal,
+): Promise<void> {
+  if (
+    signal?.aborted ||
+    typeof document === 'undefined' ||
+    typeof document.querySelectorAll !== 'function'
+  ) {
+    return;
+  }
+
+  const videos = Array.from(document.querySelectorAll('video')) as HTMLVideoElement[];
+  if (videos.length === 0) return;
+
+  const itemsToTranslate: TimedSubtitleItem[] = [];
+  const cueById = new Map<string, MutableTextTrackCue>();
+  const queuedCues: MutableTextTrackCue[] = [];
+  let appliedLocalCount = 0;
+  let primaryCurrentTimeMs = 0;
+
+  for (const video of videos) {
+    const textTracks = video.textTracks;
+    if (!textTracks || textTracks.length === 0) continue;
+
+    const videoCurrentTimeMs =
+      typeof video.currentTime === 'number' && Number.isFinite(video.currentTime)
+        ? Math.max(0, Math.round(video.currentTime * 1000))
+        : 0;
+
+    for (let i = 0; i < textTracks.length; i += 1) {
+      const tt = textTracks[i];
+      if (!isSubtitleOrCaptionTrack(tt)) continue;
+      if (tt.mode === 'disabled') continue;
+
+      const cues = tt.cues;
+      if (!cues || cues.length === 0) continue;
+
+      for (let j = 0; j < cues.length; j += 1) {
+        const cue = cues[j] as MutableTextTrackCue | undefined;
+        if (!cue) continue;
+        if (translatedCueSet.has(cue) || inFlightCueSet.has(cue)) continue;
+
+        const rawText = typeof cue.text === 'string' ? cue.text : '';
+        const trimmed = rawText.trim();
+        if (!trimmed || trimmed.length > MAX_TRANSLATE_ITEM_CHARS) continue;
+
+        if (shouldSkipTranslation(trimmed)) {
+          translatedCueSet.add(cue);
+          continue;
+        }
+
+        const localHit = lookupLocalSubtitleCache(rawText, callbacks);
+        if (localHit) {
+          applyLiveCueTranslation(cue, localHit, callbacks);
+          appliedLocalCount += 1;
+          continue;
+        }
+
+        const id = `tt_${++textTrackCueSeq}`;
+        const startMs =
+          typeof cue.startTime === 'number' &&
+          Number.isFinite(cue.startTime) &&
+          cue.startTime >= 0
+            ? Math.round(cue.startTime * 1000)
+            : undefined;
+        const item: TimedSubtitleItem =
+          startMs !== undefined ? { id, text: rawText, startMs } : { id, text: rawText };
+
+        inFlightCueSet.add(cue);
+        queuedCues.push(cue);
+        cueById.set(id, cue);
+        itemsToTranslate.push(item);
+        if (primaryCurrentTimeMs === 0 && videoCurrentTimeMs > 0) {
+          primaryCurrentTimeMs = videoCurrentTimeMs;
+        }
+      }
+    }
+  }
+
+  const win = getMarsWindow();
+  if (appliedLocalCount > 0 && itemsToTranslate.length === 0) {
+    win.marsSubtitleDetected = true;
+    win.marsSubtitleDetectedType = win.marsSubtitleDetectedType || 'vtt (textTrack)';
+    win.marsVideoInfo = win.marsVideoInfo || {};
+    win.marsVideoInfo.subtitleDetected = true;
+    win.marsVideoInfo.subtitleFormat = win.marsVideoInfo.subtitleFormat || 'vtt';
+    win.marsVideoInfo.subtitleLoadMethod = win.marsVideoInfo.subtitleLoadMethod || 'track';
+    win.marsVideoInfo.subtitleStatus = 'done';
+    return;
+  }
+
+  if (itemsToTranslate.length === 0) return;
+
+  win.marsSubtitleDetected = true;
+  win.marsSubtitleDetectedType = 'vtt (textTrack)';
+  win.marsVideoInfo = win.marsVideoInfo || {};
+  win.marsVideoInfo.subtitleDetected = true;
+  win.marsVideoInfo.subtitleFormat = 'vtt';
+  win.marsVideoInfo.subtitleLoadMethod = 'track';
+  win.marsVideoInfo.subtitleStatus = 'translating';
+
+  const orderedItems = orderItemsByPlaybackTime(itemsToTranslate, primaryCurrentTimeMs);
+
+  try {
+    const translatedMap = await translateSubtitleChunks(
+      orderedItems,
+      'video_text_tracks',
+      callbacks,
+      undefined,
+      signal,
+      {
+        microBatchSize: DEFAULT_SUBTITLE_MICRO_BATCH_SIZE,
+        statusLabel: 'Streaming Subtitle...',
+        onItemTranslated: (item, translatedText) => {
+          if (signal?.aborted) return;
+          const liveCue = cueById.get(item.id);
+          if (liveCue) {
+            applyLiveCueTranslation(liveCue, translatedText, callbacks);
+          }
+        },
+      },
+    );
+
+    const aborted = abortedTranslationMaps.has(translatedMap) || Boolean(signal?.aborted);
+    if (aborted) {
+      if (signal?.aborted) {
+        if (win.marsVideoInfo?.subtitleStatus === 'translating') {
+          win.marsVideoInfo.subtitleStatus = 'idle';
+        }
+      } else {
+        win.marsVideoInfo.subtitleStatus = 'error';
+      }
+    } else {
+      win.marsVideoInfo.subtitleStatus = 'done';
+      showSubtitleStatus('Subtitle Diterjemahkan', 100, true);
+    }
+  } finally {
+    for (const cue of queuedCues) {
+      inFlightCueSet.delete(cue);
+    }
+  }
+}
+
+/**
+ * Translates an HTML5 `<track>` element's cues directly when already loaded (CORS-safe, no refetch),
+ * or fetches and parses its VTT source with live `VTTCue.text` mutation / Blob URL fallback.
  */
 export async function processTrackElement(
   track: HTMLTrackElement,
   callbacks: SubtitleTranslatorCallbacks = {},
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) return;
   const currentStatus = track.getAttribute('data-mars-translated');
   if (
     currentStatus === 'processing' ||
@@ -191,22 +711,25 @@ export async function processTrackElement(
   }
 
   const src = track.getAttribute('src');
-  if (!src) return;
+  const initialLiveCues = track.track?.cues;
+  const hasLiveCues = Boolean(initialLiveCues && initialLiveCues.length > 0);
+  if (!src && !hasLiveCues) return;
 
-  if (!src.toLowerCase().includes('.vtt')) {
+  if (src && !src.toLowerCase().includes('.vtt')) {
     if (track.kind !== 'subtitles' && track.kind !== 'captions') return;
   }
 
   track.setAttribute('data-mars-translated', 'processing');
 
-  if (!track.hasAttribute('data-mars-original-src')) {
+  if (src && !track.hasAttribute('data-mars-original-src')) {
     track.setAttribute('data-mars-original-src', src);
   }
 
-  const video = track.closest('video') || document.querySelector('video');
+  const video = track.closest?.('video') || document.querySelector?.('video') || null;
   let wasPlaying = false;
 
-  if (video && !video.paused) {
+  // Only pause playback when live VTTCue mutation isn't available and we must swap Blob src.
+  if (!hasLiveCues && video && !video.paused) {
     wasPlaying = true;
     video.pause();
   }
@@ -220,6 +743,132 @@ export async function processTrackElement(
   win.marsVideoInfo.subtitleLoadMethod = 'track';
   win.marsVideoInfo.subtitleStatus = 'translating';
 
+  const currentTimeMs =
+    video && typeof video.currentTime === 'number' && Number.isFinite(video.currentTime)
+      ? Math.max(0, Math.round(video.currentTime * 1000))
+      : 0;
+
+  // Fast CORS-safe path: if live cues are already loaded by the browser, translate directly without refetching `src`.
+  if (hasLiveCues && initialLiveCues) {
+    const cueList = Array.from(
+      initialLiveCues as unknown as ArrayLike<MutableTextTrackCue>,
+    );
+    const itemsToTranslate: TimedSubtitleItem[] = [];
+    const cueById = new Map<string, MutableTextTrackCue>();
+    const queuedCues: MutableTextTrackCue[] = [];
+    let appliedCount = 0;
+    let alreadyTranslatedCount = 0;
+    let inFlightCount = 0;
+
+    for (let i = 0; i < cueList.length; i += 1) {
+      const cue = cueList[i];
+      if (!cue) continue;
+      if (translatedCueSet.has(cue)) {
+        alreadyTranslatedCount += 1;
+        continue;
+      }
+      if (inFlightCueSet.has(cue)) {
+        inFlightCount += 1;
+        continue;
+      }
+
+      const rawText = typeof cue.text === 'string' ? cue.text : '';
+      const trimmed = rawText.trim();
+      if (!trimmed || trimmed.length > MAX_TRANSLATE_ITEM_CHARS) continue;
+
+      if (shouldSkipTranslation(trimmed)) {
+        translatedCueSet.add(cue);
+        continue;
+      }
+
+      const localHit = lookupLocalSubtitleCache(rawText, callbacks);
+      if (localHit) {
+        applyLiveCueTranslation(cue, localHit, callbacks);
+        appliedCount += 1;
+        continue;
+      }
+
+      const id = `track_cue_${i}`;
+      const startMs =
+        typeof cue.startTime === 'number' &&
+        Number.isFinite(cue.startTime) &&
+        cue.startTime >= 0
+          ? Math.round(cue.startTime * 1000)
+          : undefined;
+      itemsToTranslate.push(
+        startMs !== undefined ? { id, text: rawText, startMs } : { id, text: rawText },
+      );
+      cueById.set(id, cue);
+      inFlightCueSet.add(cue);
+      queuedCues.push(cue);
+    }
+
+    try {
+      if (itemsToTranslate.length === 0) {
+        if (appliedCount > 0 || (alreadyTranslatedCount > 0 && inFlightCount === 0)) {
+          track.setAttribute('data-mars-translated', 'true');
+          win.marsVideoInfo.subtitleStatus = 'done';
+          if (appliedCount > 0) {
+            showSubtitleStatus('Subtitle Diterjemahkan', 100, true);
+          }
+        } else if (inFlightCount > 0) {
+          track.removeAttribute('data-mars-translated');
+        } else {
+          track.setAttribute('data-mars-translated', 'empty');
+          win.marsVideoInfo.subtitleStatus = 'idle';
+        }
+        return;
+      }
+
+      const orderedItems = orderItemsByPlaybackTime(itemsToTranslate, currentTimeMs);
+      const translatedMap = await translateSubtitleChunks(
+        orderedItems,
+        src || 'track_live_cues',
+        callbacks,
+        undefined,
+        signal,
+        {
+          microBatchSize: DEFAULT_SUBTITLE_MICRO_BATCH_SIZE,
+          statusLabel: 'Streaming Subtitle...',
+          onItemTranslated: (item, translatedText) => {
+            if (signal?.aborted) return;
+            const liveCue = cueById.get(item.id);
+            if (liveCue) {
+              applyLiveCueTranslation(liveCue, translatedText, callbacks);
+            }
+          },
+        },
+      );
+
+      const aborted = abortedTranslationMaps.has(translatedMap) || Boolean(signal?.aborted);
+      if (aborted) {
+        if (signal?.aborted) {
+          restoreTextTrackCues(track.track?.cues);
+          track.setAttribute('data-mars-translated', 'restored');
+          win.marsVideoInfo.subtitleStatus = 'idle';
+        } else {
+          track.setAttribute('data-mars-translated', 'error');
+          win.marsVideoInfo.subtitleStatus = 'error';
+        }
+      } else {
+        track.setAttribute('data-mars-translated', 'true');
+        win.marsVideoInfo.subtitleStatus = 'done';
+        showSubtitleStatus('Subtitle Diterjemahkan', 100, true);
+      }
+    } catch (err) {
+      console.error('[Mars Translator] Gagal memproses live <track> cues:', err);
+      track.setAttribute('data-mars-translated', 'error');
+      win.marsVideoInfo.subtitleStatus = 'error';
+      showSubtitleStatus('Gagal menerjemahkan subtitle', null, false, true);
+    } finally {
+      for (const cue of queuedCues) {
+        inFlightCueSet.delete(cue);
+      }
+    }
+    return;
+  }
+
+  if (!src) return;
   showSubtitleStatus('Pre-Fetch Subtitle HTML5...', 0);
 
   try {
@@ -228,6 +877,12 @@ export async function processTrackElement(
     if (!response.ok) throw new Error('Gagal fetch file subtitle');
 
     const content = await response.text();
+    if (signal?.aborted) {
+      track.setAttribute('data-mars-translated', 'restored');
+      win.marsVideoInfo.subtitleStatus = 'idle';
+      if (wasPlaying && video) video.play().catch(() => {});
+      return;
+    }
 
     const parsed = parseVTT(content);
     if (parsed.items.length === 0) {
@@ -237,15 +892,53 @@ export async function processTrackElement(
       return;
     }
 
+    const liveCues = track.track?.cues;
+    const cueList: MutableTextTrackCue[] =
+      liveCues && liveCues.length > 0
+        ? Array.from(liveCues as unknown as ArrayLike<MutableTextTrackCue>)
+        : [];
+    const matchedCueByItemId =
+      cueList.length > 0
+        ? matchVttItemsToLiveCues(parsed.items, cueList)
+        : new Map<string, MutableTextTrackCue>();
+
+    const orderedItems = orderItemsByPlaybackTime(parsed.items, currentTimeMs);
+
+    let mutatedLiveCues = 0;
     const translatedMap = await translateSubtitleChunks(
-      parsed.items,
+      orderedItems,
       absoluteSrc,
       callbacks,
+      undefined,
+      signal,
+      {
+        microBatchSize: DEFAULT_SUBTITLE_MICRO_BATCH_SIZE,
+        onItemTranslated: (item, translatedText) => {
+          const liveCue = matchedCueByItemId.get(item.id);
+          if (liveCue) {
+            applyLiveCueTranslation(liveCue, translatedText, callbacks);
+            mutatedLiveCues += 1;
+          } else {
+            callbacks.onPrefillCache?.(item.text, translatedText);
+          }
+        },
+      },
     );
-    const aborted = abortedTranslationMaps.has(translatedMap);
+
+    const aborted = abortedTranslationMaps.has(translatedMap) || Boolean(signal?.aborted);
     if (aborted) {
-      track.setAttribute('data-mars-translated', 'error');
-      win.marsVideoInfo.subtitleStatus = 'error';
+      if (signal?.aborted) {
+        restoreTextTrackCues(track.track?.cues);
+        track.setAttribute('data-mars-translated', 'restored');
+        win.marsVideoInfo.subtitleStatus = 'idle';
+      } else {
+        track.setAttribute('data-mars-translated', 'error');
+        win.marsVideoInfo.subtitleStatus = 'error';
+      }
+    } else if (matchedCueByItemId.size > 0 && mutatedLiveCues > 0) {
+      track.setAttribute('data-mars-translated', 'true');
+      win.marsVideoInfo.subtitleStatus = 'done';
+      showSubtitleStatus('Subtitle Diterjemahkan', 100, true);
     } else {
       const translatedContent = reconstructVTT(parsed.structure, translatedMap);
 
@@ -280,6 +973,8 @@ export async function processTrackElement(
  */
 export function setupTrackInterceptor(
   callbacks: SubtitleTranslatorCallbacks = {},
+  isSubtitleEnabled: () => boolean = () => true,
+  getSignal?: () => AbortSignal | undefined,
 ): Pick<MutationObserver, 'disconnect'> | null {
   if (typeof document === 'undefined') return null;
 
@@ -288,7 +983,7 @@ export function setupTrackInterceptor(
     let disposed = false;
     const onDomReady = (): void => {
       if (disposed) return;
-      deferredObserver = setupTrackInterceptor(callbacks);
+      deferredObserver = setupTrackInterceptor(callbacks, isSubtitleEnabled, getSignal);
     };
     window.addEventListener('DOMContentLoaded', onDomReady, { once: true });
     return {
@@ -301,33 +996,49 @@ export function setupTrackInterceptor(
     };
   }
 
-  document.querySelectorAll('track').forEach((track) => {
-    void processTrackElement(track as HTMLTrackElement, callbacks);
-  });
+  if (isSubtitleEnabled()) {
+    document.querySelectorAll('track').forEach((track) => {
+      void processTrackElement(track as HTMLTrackElement, callbacks, getSignal?.());
+    });
+  }
+
+  // Live HTMLCollection length check is O(1) in browsers; skips 100% of DOM walks on non-<track> pages.
+  const liveTracks =
+    typeof document.getElementsByTagName === 'function'
+      ? document.getElementsByTagName('track')
+      : null;
 
   const observer = new MutationObserver((mutations) => {
+    if (!isSubtitleEnabled()) return;
+    if (liveTracks && liveTracks.length === 0) return;
+
     for (const mutation of mutations) {
       if (mutation.type === 'childList') {
-        mutation.addedNodes.forEach((node) => {
+        const addedNodes = mutation.addedNodes;
+        for (let i = 0; i < addedNodes.length; i += 1) {
+          const node = addedNodes[i];
+          if (!node || node.nodeType !== 1) continue;
           const el = node as Element;
-          if (el.tagName && el.tagName.toLowerCase() === 'track') {
-            void processTrackElement(el as HTMLTrackElement, callbacks);
+          if (el.tagName === 'TRACK' || el.tagName?.toLowerCase() === 'track') {
+            void processTrackElement(el as HTMLTrackElement, callbacks, getSignal?.());
+          } else if (typeof el.getElementsByTagName === 'function') {
+            const nested = el.getElementsByTagName('track');
+            for (let j = 0; j < nested.length; j += 1) {
+              void processTrackElement(nested[j] as HTMLTrackElement, callbacks, getSignal?.());
+            }
           } else if (el.querySelectorAll) {
             el.querySelectorAll('track').forEach((track) => {
-              void processTrackElement(track as HTMLTrackElement, callbacks);
+              void processTrackElement(track as HTMLTrackElement, callbacks, getSignal?.());
             });
           }
-        });
-      } else if (
-        mutation.type === 'attributes' &&
-        (mutation.target as Element).tagName &&
-        (mutation.target as Element).tagName.toLowerCase() === 'track'
-      ) {
-        if (mutation.attributeName === 'src') {
-          const trackEl = mutation.target as HTMLTrackElement;
+        }
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'src') {
+        const targetEl = mutation.target as Element;
+        if (targetEl.tagName === 'TRACK' || targetEl.tagName?.toLowerCase() === 'track') {
+          const trackEl = targetEl as HTMLTrackElement;
           const status = trackEl.getAttribute('data-mars-translated');
           if (status !== 'true' && status !== 'processing' && status !== 'restored') {
-            void processTrackElement(trackEl, callbacks);
+            void processTrackElement(trackEl, callbacks, getSignal?.());
           }
         }
       }
@@ -349,10 +1060,13 @@ export function setupTrackInterceptor(
  */
 export async function scrapeFrontendMastersTranscript(
   callbacks: SubtitleTranslatorCallbacks = {},
+  isSubtitleEnabled: () => boolean = () => true,
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (!isSubtitleEnabled() || signal?.aborted) return;
   const currentHref = location.href;
   if (fmScrapedHref === currentHref) return;
-  if (!location.hostname.includes('frontendmasters.com')) return;
+  if (!isFrontendMastersHost(location.hostname)) return;
 
   const transcriptLines = document.querySelectorAll('div.transcripts a.line');
   if (transcriptLines.length < 5) return;
@@ -382,6 +1096,8 @@ export async function scrapeFrontendMastersTranscript(
       items,
       'frontendmasters_transcript',
       callbacks,
+      undefined,
+      signal,
     );
 
     if (callbacks.onPrefillCache) {
@@ -410,8 +1126,10 @@ export async function scrapeFrontendMastersTranscript(
 
 /**
  * Restores original subtitle tracks and enables interceptor passthrough.
+ * If `shouldProceed` returns false after the short settle delay (e.g. tab was re-enabled),
+ * destructive DOM and flag resets are skipped.
  */
-export async function restoreSubtitle(): Promise<void> {
+export async function restoreSubtitle(shouldProceed?: () => boolean): Promise<void> {
   clearSubtitleCache();
   window.postMessage(
     { type: 'MARS_ENABLE_PASSTHROUGH', duration: '15000', token: getSessionToken() },
@@ -419,24 +1137,69 @@ export async function restoreSubtitle(): Promise<void> {
   );
 
   await new Promise((r) => setTimeout(r, 100));
+  if (shouldProceed && !shouldProceed()) {
+    return;
+  }
 
   if (typeof document !== 'undefined') {
     const tracks = document.querySelectorAll('track[data-mars-translated]');
     tracks.forEach((track) => {
+      const trackEl = track as HTMLTrackElement;
+      restoreTextTrackCues(trackEl.track?.cues);
+
       const originalSrc = track.getAttribute('data-mars-original-src');
       const blobUrl = track.getAttribute('data-mars-blob-url');
       track.setAttribute('data-mars-translated', 'restored');
-      if (originalSrc) {
+      if (originalSrc && (blobUrl || track.getAttribute('src') !== originalSrc)) {
         track.setAttribute('src', originalSrc);
       }
       if (blobUrl) URL.revokeObjectURL(blobUrl);
       track.removeAttribute('data-mars-original-src');
       track.removeAttribute('data-mars-blob-url');
     });
+
+    const videos = document.querySelectorAll('video');
+    videos.forEach((videoNode) => {
+      const textTracks = (videoNode as HTMLVideoElement).textTracks;
+      if (!textTracks) return;
+      for (let i = 0; i < textTracks.length; i += 1) {
+        restoreTextTrackCues(textTracks[i]?.cues);
+      }
+    });
+
+    const ytSegments = document.querySelectorAll('.ytp-caption-segment[data-mars-caption-orig]');
+    ytSegments.forEach((node) => {
+      const el = node as HTMLElement;
+      const orig = el.dataset?.marsCaptionOrig;
+      if (orig) {
+        el.textContent = orig;
+      }
+      if (el.dataset) {
+        delete el.dataset.marsCaptionOrig;
+        delete el.dataset.marsCaptionTranslated;
+      }
+    });
+
+    const genericSegments = document.querySelectorAll('[data-mars-generic-caption="1"]');
+    genericSegments.forEach((node) => {
+      const el = node as HTMLElement;
+      const orig = el.dataset?.marsCaptionOrig;
+      if (orig) {
+        el.textContent = orig;
+      }
+      if (el.dataset) {
+        delete el.dataset.marsCaptionOrig;
+        delete el.dataset.marsCaptionTranslated;
+        delete el.dataset.marsGenericCaption;
+      }
+    });
   }
 
+  resetTranslatedCueTracking();
   fmScrapedHref = null;
   const win = getMarsWindow();
+  win.marsSubtitlePassthroughUntil = Date.now() + 15000;
+  win.marsNetworkTranslatedVideoId = null;
   win.marsSubtitleDetected = false;
   win.marsSubtitleDetectedType = null;
   win.marsVideoInfo = {};

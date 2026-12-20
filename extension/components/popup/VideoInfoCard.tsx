@@ -8,6 +8,7 @@ const SUBTITLE_STATUS_LABELS: Record<string, string> = {
   idle: 'Siap',
   translating: 'Menerjemahkan...',
   done: 'Selesai',
+  cancelled: 'Dibatalkan',
   error: 'Gagal',
 };
 
@@ -20,6 +21,7 @@ export function VideoInfoCard({ info }: VideoInfoCardProps) {
   }
 
   const isDetected = Boolean(info.detected);
+  const isSubtitleEnabled = Boolean(info.subtitleEnabled);
   const formatText = info.subtitleFormat || (isDetected ? info.type : '—') || '—';
   const statusKey = info.subtitleStatus || '';
   const statusText = SUBTITLE_STATUS_LABELS[statusKey] || info.subtitleStatus || '—';
@@ -39,6 +41,11 @@ export function VideoInfoCard({ info }: VideoInfoCardProps) {
         <InfoRow
           label="Video"
           value={info.videoCount != null ? `${info.videoCount} video` : '—'}
+        />
+        <InfoRow
+          label="Mode Subtitle"
+          value={isSubtitleEnabled ? 'Aktif (Tab ini)' : 'Nonaktif (Manual)'}
+          valueClassName={isSubtitleEnabled ? 'text-emerald-400' : 'text-amber-300'}
         />
         <InfoRow
           label="Subtitle"

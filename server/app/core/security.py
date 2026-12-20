@@ -38,7 +38,10 @@ def _token_valid(token: object) -> bool:
     expected = settings.MARS_API_TOKEN.strip()
     if not expected:
         return False
-    return secrets.compare_digest(token.strip(), expected)
+    return secrets.compare_digest(
+        token.strip().encode("utf-8"),
+        expected.encode("utf-8"),
+    )
 
 
 async def require_api_access(

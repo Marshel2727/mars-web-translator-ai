@@ -19,8 +19,10 @@ import type { VideoSubtitleInfo } from '~/utils/types';
 
 interface TabActionResponse {
   ok?: boolean;
+  enabled?: boolean;
   message?: string;
   error?: string;
+  info?: Partial<VideoSubtitleInfo>;
 }
 
 const OFFLINE_STOPPED_HEALTH: ServerHealthState = {
@@ -164,6 +166,27 @@ export function usePopupData() {
     }
   }, []);
 
+  const initVideoInfo = useCallback(async () => {
+    try {
+      const tab = await getActiveTab();
+      if (!tab?.id || !tab.url) return;
+      const parsed = new URL(tab.url);
+      if (!['http:', 'https:'].includes(parsed.protocol)) return;
+
+      const response = (await browser.tabs.sendMessage(tab.id, {
+        type: MESSAGE_TYPES.CHECK_SUBTITLE_STATUS,
+      })) as Partial<VideoSubtitleInfo> | undefined;
+
+      if (!response) return;
+      if (response.isVideoPage || response.subtitleEnabled || response.detected) {
+        setVideoInfo(response);
+        setShowRestoreSubtitle(Boolean(response.detected && response.subtitleEnabled));
+      }
+    } catch {
+      // Abaikan tab internal browser atau tab tanpa content script.
+    }
+  }, []);
+
   useEffect(() => {
     loadSettings()
       .then((settings) => {
@@ -177,7 +200,8 @@ export function usePopupData() {
     void loadStats();
     void loadModels();
     void initSiteToggle();
-  }, [checkServerHealth, loadStats, loadModels, initSiteToggle]);
+    void initVideoInfo();
+  }, [checkServerHealth, loadStats, loadModels, initSiteToggle, initVideoInfo]);
 
   const handleToggleAutoTranslate = useCallback(
     async (enabled: boolean) => {
@@ -323,10 +347,15 @@ export function usePopupData() {
 
       const info: Partial<VideoSubtitleInfo> = response || {};
       setVideoInfo(info);
-      setShowRestoreSubtitle(Boolean(info.detected));
+      setShowRestoreSubtitle(Boolean(info.detected && info.subtitleEnabled));
 
       if (info.detected) {
-        showResult(`Subtitle ditemukan (${info.subtitleFormat || info.type}).`, 'success');
+        showResult(
+          info.subtitleEnabled
+            ? `Subtitle ditemukan (${info.subtitleFormat || info.type}).`
+            : `Subtitle ditemukan (${info.subtitleFormat || info.type}), mode subtitle tab ini masih nonaktif.`,
+          'success',
+        );
       } else {
         showResult('Tidak ada subtitle terdeteksi di halaman ini.');
       }
@@ -339,6 +368,57 @@ export function usePopupData() {
       setBusyAction(null);
     }
   }, [showResult]);
+
+  const handleToggleSubtitleTab = useCallback(async () => {
+    const nextEnabled = !Boolean(videoInfo?.subtitleEnabled);
+    setBusyAction('toggleSubtitle');
+    showResult(
+      nextEnabled
+        ? 'Mengaktifkan terjemahan subtitle untuk tab ini...'
+        : 'Mematikan terjemahan subtitle untuk tab ini...',
+    );
+
+    try {
+      const tab = await getActiveTab();
+      if (!tab?.id) {
+        showResult('Tidak ada tab aktif.', 'error');
+        return;
+      }
+
+      const response = (await browser.tabs.sendMessage(tab.id, {
+        type: MESSAGE_TYPES.SET_SUBTITLE_ENABLED,
+        enabled: nextEnabled,
+      })) as TabActionResponse | undefined;
+
+      if (response?.info) {
+        setVideoInfo(response.info);
+        setShowRestoreSubtitle(Boolean(response.info.detected && response.info.subtitleEnabled));
+      } else if (response?.ok) {
+        setVideoInfo((prev) => (prev ? { ...prev, subtitleEnabled: nextEnabled } : prev));
+        setShowRestoreSubtitle(nextEnabled && Boolean(videoInfo?.detected));
+      }
+
+      if (!response?.ok) {
+        showResult(
+          response?.error ||
+            response?.message ||
+            'Gagal mengubah mode subtitle untuk tab ini.',
+          response?.error ? 'error' : 'info',
+        );
+      } else if (nextEnabled) {
+        showResult('Terjemahan subtitle diaktifkan untuk tab ini.', 'success');
+      } else {
+        showResult('Terjemahan subtitle dimatikan untuk tab ini.', 'info');
+      }
+    } catch (error) {
+      showResult(
+        `Gagal: ${getErrorMessage(error)}\nMuat ulang halaman web lalu coba lagi.`,
+        'error',
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }, [showResult, videoInfo]);
 
   const handleRestoreSubtitle = useCallback(async () => {
     setBusyAction('restoreSubtitle');
@@ -480,6 +560,7 @@ export function usePopupData() {
     handleTranslateVisible,
     handleRestoreOriginal,
     handleCheckSubtitle,
+    handleToggleSubtitleTab,
     handleRestoreSubtitle,
     handleToggleSite,
     handleTestApi,

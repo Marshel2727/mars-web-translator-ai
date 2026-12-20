@@ -222,7 +222,7 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
     return wsConnectPromise;
   }
 
-  const wsUrl = `${baseUrl.replace(/^http:\/\//i, 'ws://')}/api/v1/ws/translate`;
+  const wsUrl = `${baseUrl.replace(/^http(s?):\/\//i, 'ws$1://')}/api/v1/ws/translate`;
   const generation = ++wsConnectionGeneration;
   wsBaseUrl = baseUrl;
   wsToken = token;
@@ -234,7 +234,12 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
     try {
       socket = new globalThis.WebSocket(wsUrl);
     } catch (err) {
+      wsSocket = null;
+      wsBaseUrl = null;
+      wsToken = null;
+      wsAuthenticated = false;
       wsConnectPromise = null;
+      wsRejectPendingConnect = null;
       reject(
         new WorkerApiError(
           'WS_ERROR',

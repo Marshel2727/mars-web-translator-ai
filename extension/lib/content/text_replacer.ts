@@ -16,8 +16,13 @@ export interface CacheContext {
 
 export interface ApplyTranslationOptions {
   saveToCache?: boolean;
+  syncSession?: boolean;
   cacheContext?: CacheContext | null;
   markProcessed?: boolean;
+}
+
+export interface ApplyCachedOptions {
+  skipValidation?: boolean;
 }
 
 export interface CreateTextReplacerDeps {
@@ -34,7 +39,11 @@ export interface CreateTextReplacerDeps {
 }
 
 export interface TextReplacer {
-  applyCachedTranslations: (nodes: Text[], context?: CacheContext | null) => number;
+  applyCachedTranslations: (
+    nodes: Text[],
+    context?: CacheContext | null,
+    options?: ApplyCachedOptions,
+  ) => number;
   applyTranslation: (
     node: Text,
     originalText: string,
@@ -59,8 +68,10 @@ export interface TextReplacer {
     text: string | null | undefined,
     translatedText: string | null | undefined,
     context?: CacheContext | null,
+    syncSession?: boolean,
   ) => void;
   initializePersistentCache: () => Promise<void>;
+  releaseInMemoryCache: () => void;
   restoreOriginalText: () => void;
   dispose?: () => void;
 }
@@ -104,12 +115,18 @@ export function createTextReplacer({
   onCacheUpdated,
 }: CreateTextReplacerDeps): TextReplacer {
   let cacheSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let cacheIdleSaveId: number | null = null;
+  let cacheDirty = false;
   let sessionSyncTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingSessionContext: CacheContext | null = null;
   let pendingSessionEntries: Record<string, string> = {};
   let activeApplyBatchDepth = 0;
   let writePassCounter = 0;
   let activeBatchPassId = 0;
+  let lastKeyProfile = '';
+  let lastKeyModel = '';
+  let lastKeyOptions = '';
+  let lastKeyPrefix = '';
   let translatedTextMap = new WeakMap<Text, string>();
   let writeActivityMap = new WeakMap<Element, WriteActivity>();
   let revertActivityMap = new WeakMap<Element, RevertActivity>();
@@ -221,19 +238,28 @@ export function createTextReplacer({
   function getCacheKey(text: unknown, explicitContext?: CacheContext | null): string | null {
     const context = explicitContext || getCacheContext?.();
     if (!context?.translationProfile || !context?.model) return null;
-    return JSON.stringify([
-      'translate',
-      context.translationProfile,
-      context.model,
-      context.optionsFingerprint || '',
-      normalizeCacheText(text),
-    ]);
+    const profile = context.translationProfile;
+    const model = context.model;
+    const opts = context.optionsFingerprint || '';
+    if (
+      profile !== lastKeyProfile ||
+      model !== lastKeyModel ||
+      opts !== lastKeyOptions ||
+      !lastKeyPrefix
+    ) {
+      lastKeyProfile = profile;
+      lastKeyModel = model;
+      lastKeyOptions = opts;
+      lastKeyPrefix = `["translate",${JSON.stringify(profile)},${JSON.stringify(model)},${JSON.stringify(opts)},`;
+    }
+    return `${lastKeyPrefix}${JSON.stringify(normalizeCacheText(text))}]`;
   }
 
   function getCachedTranslation(
     text: string | null | undefined,
     context?: CacheContext | null,
   ): string | undefined {
+    if (translationCache.size === 0) return undefined;
     const cacheKey = getCacheKey(text, context);
     return cacheKey ? translationCache.get(cacheKey) : undefined;
   }
@@ -247,22 +273,41 @@ export function createTextReplacer({
   }
 
   async function savePersistentCache(): Promise<void> {
+    if (!cacheDirty) return;
     const localStorage = getLocalStorageArea();
     if (!localStorage) return;
+    cacheDirty = false;
     trimTranslationCache();
-    await localStorage.set({
-      [CACHE_STORAGE_KEY]: Object.fromEntries(translationCache),
-    });
+    try {
+      await localStorage.set({
+        [CACHE_STORAGE_KEY]: Object.fromEntries(translationCache),
+      });
+    } catch (error) {
+      cacheDirty = true;
+      throw error;
+    }
   }
 
   function schedulePersistentCacheSave(): void {
-    if (!getLocalStorageArea()) return;
+    if (!cacheDirty || !getLocalStorageArea()) return;
     if (cacheSaveTimer) clearTimeout(cacheSaveTimer);
+    if (cacheIdleSaveId !== null && typeof cancelIdleCallback === 'function') {
+      cancelIdleCallback(cacheIdleSaveId);
+      cacheIdleSaveId = null;
+    }
     cacheSaveTimer = setTimeout(() => {
       cacheSaveTimer = null;
-      savePersistentCache().catch((error) => {
-        console.warn('Mars Translator gagal menyimpan cache:', error);
-      });
+      const runSave = (): void => {
+        cacheIdleSaveId = null;
+        savePersistentCache().catch((error) => {
+          console.warn('Mars Translator gagal menyimpan cache:', error);
+        });
+      };
+      if (typeof requestIdleCallback === 'function') {
+        cacheIdleSaveId = requestIdleCallback(runSave, { timeout: 2000 });
+      } else {
+        runSave();
+      }
     }, CACHE_SAVE_DELAY_MS);
   }
 
@@ -312,6 +357,7 @@ export function createTextReplacer({
     text: string | null | undefined,
     translatedText: string | null | undefined,
     context?: CacheContext | null,
+    syncSession = true,
   ): void {
     const cacheKey = getCacheKey(text, context);
     const normalizedOriginal = normalizeCacheText(text);
@@ -319,15 +365,22 @@ export function createTextReplacer({
     if (!cacheKey || !normalizedOriginal || !normalizedTranslation) return;
     if (normalizedOriginal === normalizedTranslation) return;
 
+    if (translationCache.get(cacheKey) === translatedText) {
+      return;
+    }
+
     if (translationCache.has(cacheKey)) translationCache.delete(cacheKey);
     translationCache.set(cacheKey, translatedText as string);
+    cacheDirty = true;
     trimTranslationCache();
     schedulePersistentCacheSave();
-    scheduleSessionCacheSync(
-      context || getCacheContext?.() || null,
-      cacheKey,
-      translatedText as string,
-    );
+    if (syncSession) {
+      scheduleSessionCacheSync(
+        context || getCacheContext?.() || null,
+        cacheKey,
+        translatedText as string,
+      );
+    }
   }
 
   function hydrateFromSessionSnapshot(
@@ -365,13 +418,23 @@ export function createTextReplacer({
   async function initializePersistentCache(): Promise<void> {
     const localStorage = getLocalStorageArea();
     if (!localStorage) return;
-    await localStorage.remove(LEGACY_CACHE_STORAGE_KEY);
-    const data = await localStorage.get(CACHE_STORAGE_KEY);
+    const data = await localStorage.get([CACHE_STORAGE_KEY, LEGACY_CACHE_STORAGE_KEY]);
+    if (
+      data &&
+      Object.prototype.hasOwnProperty.call(data, LEGACY_CACHE_STORAGE_KEY) &&
+      data[LEGACY_CACHE_STORAGE_KEY] !== undefined
+    ) {
+      await localStorage.remove(LEGACY_CACHE_STORAGE_KEY);
+    }
     const storedCache = data?.[CACHE_STORAGE_KEY];
     if (!storedCache || typeof storedCache !== 'object') return;
 
     for (const [key, value] of Object.entries(storedCache as Record<string, unknown>)) {
-      if (typeof key === 'string' && typeof value === 'string') {
+      if (
+        typeof key === 'string' &&
+        typeof value === 'string' &&
+        !translationCache.has(key)
+      ) {
         translationCache.set(key, value);
       }
     }
@@ -405,7 +468,12 @@ export function createTextReplacer({
       activeApplyBatchDepth > 0 ? activeBatchPassId : ++writePassCounter;
 
     if (options.saveToCache !== false) {
-      setCachedTranslation(originalText, translatedText, options.cacheContext);
+      setCachedTranslation(
+        originalText,
+        translatedText,
+        options.cacheContext,
+        options.syncSession !== false,
+      );
     }
     if (!originalTextMap.has(node)) originalTextMap.set(node, originalText);
     translatedTextMap.set(node, nextValue);
@@ -417,19 +485,37 @@ export function createTextReplacer({
   function applyCachedTranslations(
     nodes: Text[],
     context?: CacheContext | null,
+    options: ApplyCachedOptions = {},
   ): number {
+    if (translationCache.size === 0) return 0;
     if (!(context || getCacheContext?.())?.translationProfile) return 0;
     if (nodes.length === 0) return 0;
+
+    // Two-phase Read -> Write to prevent forced synchronous layout reflow thrashing.
+    const matched: Array<{ node: Text; originalText: string; cachedTranslation: string }> = [];
+    const skipValidation = Boolean(options.skipValidation);
+
+    for (const node of nodes) {
+      if (originalTextMap.has(node)) continue;
+      const originalText = node.nodeValue ?? '';
+      const cachedTranslation = getCachedTranslation(originalText, context);
+      if (!cachedTranslation) continue;
+      if (skipValidation) {
+        if (isElementFrozen(node.parentElement)) continue;
+      } else if (!isTranslatableNode(node)) {
+        continue;
+      }
+      matched.push({ node, originalText, cachedTranslation });
+    }
+
+    if (matched.length === 0) return 0;
 
     let appliedCount = 0;
     beginApplying();
     try {
-      for (const node of nodes) {
-        const originalText = node.nodeValue ?? '';
-        const cachedTranslation = getCachedTranslation(originalText, context);
-        if (!cachedTranslation || !isTranslatableNode(node)) continue;
+      for (const entry of matched) {
         if (
-          applyTranslation(node, originalText, cachedTranslation, {
+          applyTranslation(entry.node, entry.originalText, entry.cachedTranslation, {
             saveToCache: false,
             cacheContext: context,
           })
@@ -458,17 +544,57 @@ export function createTextReplacer({
     }
   }
 
-  function dispose(): void {
+  function releaseInMemoryCache(): void {
     if (cacheSaveTimer) {
       clearTimeout(cacheSaveTimer);
       cacheSaveTimer = null;
+    }
+    if (cacheIdleSaveId !== null && typeof cancelIdleCallback === 'function') {
+      cancelIdleCallback(cacheIdleSaveId);
+      cacheIdleSaveId = null;
     }
     if (sessionSyncTimer) {
       clearTimeout(sessionSyncTimer);
       sessionSyncTimer = null;
     }
+    flushPendingSessionSync();
+    if (cacheDirty) {
+      const localStorage = getLocalStorageArea();
+      if (localStorage && translationCache.size > 0) {
+        cacheDirty = false;
+        trimTranslationCache();
+        const snapshot = Object.fromEntries(translationCache);
+        localStorage.set({ [CACHE_STORAGE_KEY]: snapshot }).catch((error) => {
+          console.warn('Mars Translator gagal menyimpan cache sebelum pelepasan memori:', error);
+        });
+      } else {
+        cacheDirty = false;
+      }
+    }
+    translationCache.clear();
+    lastKeyProfile = '';
+    lastKeyModel = '';
+    lastKeyOptions = '';
+    lastKeyPrefix = '';
+  }
+
+  function dispose(): void {
+    if (cacheSaveTimer) {
+      clearTimeout(cacheSaveTimer);
+      cacheSaveTimer = null;
+    }
+    if (cacheIdleSaveId !== null && typeof cancelIdleCallback === 'function') {
+      cancelIdleCallback(cacheIdleSaveId);
+      cacheIdleSaveId = null;
+    }
+    if (sessionSyncTimer) {
+      clearTimeout(sessionSyncTimer);
+      sessionSyncTimer = null;
+    }
+    cacheDirty = false;
     pendingSessionEntries = {};
     pendingSessionContext = null;
+    translationCache.clear();
   }
 
   return {
@@ -484,6 +610,7 @@ export function createTextReplacer({
     resetFlickerTracking,
     setCachedTranslation,
     initializePersistentCache,
+    releaseInMemoryCache,
     restoreOriginalText,
     dispose,
   };

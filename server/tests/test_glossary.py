@@ -420,3 +420,45 @@ class TestGlossaryObservabilityAndLatency:
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         avg_ms = elapsed_ms / len(segments)
         assert avg_ms < 5.0, f"GlossaryService.apply too slow: {avg_ms:.3f} ms/segment"
+
+    def test_token_index_handles_cascading_rules_and_non_word_bounded_fallback(
+        self, monkeypatch, tmp_path
+    ):
+        temp_glossary = tmp_path / "glossary_cascade.json"
+        temp_glossary.write_text(
+            json.dumps(
+                {
+                    "version": "3.0",
+                    "corrections": [
+                        {
+                            "id": "tmp.step1",
+                            "category": "core",
+                            "pattern": r"(?i:\bkata pertama\b)",
+                            "replacement": "kata kedua",
+                            "case_mode": "exact",
+                        },
+                        {
+                            "id": "tmp.step2",
+                            "category": "core",
+                            "pattern": r"(?i:\bkata kedua\b)",
+                            "replacement": "HASIL_AKHIR",
+                            "case_mode": "exact",
+                        },
+                        {
+                            "id": "tmp.substring_fallback",
+                            "category": "core",
+                            "pattern": r"xyz",
+                            "replacement": "XYZ",
+                            "case_mode": "exact",
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(glossary_service, "_GLOSSARY_PATH", temp_glossary)
+        GlossaryService.reload()
+
+        transformed, ids = GlossaryService.inspect("Uji kata pertama dan abxyzcd.")
+        assert transformed == "Uji HASIL_AKHIR dan abXYZcd."
+        assert ids == ["tmp.step1", "tmp.step2", "tmp.substring_fallback"]

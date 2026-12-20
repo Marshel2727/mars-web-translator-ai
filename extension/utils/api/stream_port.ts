@@ -116,7 +116,7 @@ async function fallbackTranslateBatchWithCallbacks(
   mode: TranslationMode | 'subtitle',
   options: TranslateStreamOptions,
 ): Promise<TranslateBatchResponse> {
-  const response = await translateBatch(items, mode);
+  const response = await translateBatch(items, mode, options.signal);
   if (options.signal?.aborted) {
     throw new MarsExtensionApiError({
       code: 'ABORTED',

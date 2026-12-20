@@ -531,3 +531,74 @@ async def test_lifespan_closes_resources_on_startup_failure():
 
     close_cache.assert_awaited_once()
     close_ollama.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cache_initializes_with_wal_normal_sync_and_memory_temp_store():
+    conn = TranslationCacheService._conn()
+    async with conn.execute("PRAGMA synchronous") as cur:
+        sync_val = (await cur.fetchone())[0]
+    async with conn.execute("PRAGMA temp_store") as cur:
+        temp_val = (await cur.fetchone())[0]
+    # synchronous=NORMAL is 1, temp_store=MEMORY is 2
+    assert sync_val == 1
+    assert temp_val == 2
+
+
+def test_active_model_cache_invalidates_on_persist(tmp_path, monkeypatch):
+    from app.services.model_service import persist_active_model
+
+    active_file = tmp_path / "active_model.json"
+    monkeypatch.setattr("app.services.model_service._ACTIVE_MODEL_FILE", active_file)
+    persist_active_model("alpha")
+    assert get_active_model() == "alpha:latest"
+    persist_active_model("bravo")
+    assert get_active_model() == "bravo:latest"
+
+
+def test_security_token_rejects_non_ascii_without_type_error(monkeypatch):
+    from app.core.security import _token_valid
+
+    monkeypatch.setattr("app.core.security.settings.MARS_API_TOKEN", TEST_API_TOKEN)
+    assert _token_valid("t\u00f6k\u00e9n-\u4f60\u597d") is False
+    assert _token_valid(TEST_API_TOKEN) is True
+
+
+@pytest.mark.asyncio
+async def test_ollama_load_model_includes_default_num_ctx(monkeypatch):
+    from app.core.config import settings
+
+    client = OllamaClient()
+    fake_req = AsyncMock(return_value=_response(200, {}))
+    monkeypatch.setattr(client, "_request", fake_req)
+
+    await client.load_model("test-model:latest")
+
+    fake_req.assert_awaited_once()
+    sent_json = fake_req.call_args.kwargs["json"]
+    assert sent_json["stream"] is False
+    assert sent_json["options"]["num_predict"] == 1
+    assert sent_json["options"]["num_ctx"] == settings.DEFAULT_NUM_CTX
+
+
+@pytest.mark.asyncio
+async def test_ollama_gpu_info_handles_malformed_size_values(monkeypatch):
+    client = OllamaClient()
+    fake = _FakeHttpClient(
+        _response(
+            200,
+            {
+                "models": [
+                    {"name": "m:latest", "size": "not-a-number", "size_vram": True},
+                ]
+            },
+        )
+    )
+    monkeypatch.setattr(client, "client", lambda: fake)
+    info = await client.get_model_gpu_info("m:latest")
+    assert info == {
+        "on_gpu": False,
+        "size_bytes": None,
+        "vram_bytes": None,
+        "gpu_percent": 0,
+    }

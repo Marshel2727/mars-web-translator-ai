@@ -87,7 +87,10 @@ export function useServerControl({
   }, [syncServerControlStatus]);
 
   useEffect(() => {
-    if (serverControl.status !== 'starting' && serverControl.status !== 'stopping') {
+    if (
+      serverControl.pendingAction !== null ||
+      (serverControl.status !== 'starting' && serverControl.status !== 'stopping')
+    ) {
       return;
     }
 
@@ -142,6 +145,7 @@ export function useServerControl({
     };
   }, [
     serverControl.status,
+    serverControl.pendingAction,
     checkServerHealth,
     loadModels,
     loadStats,
@@ -177,6 +181,7 @@ export function useServerControl({
 
     try {
       const res = await api.startLocalServer();
+      if (!mountedRef.current) return;
       setServerControl(toServerControlState(res));
 
       if (res.status === 'running') {
@@ -188,6 +193,7 @@ export function useServerControl({
         showResult(res.message || 'Gagal menyalakan server lokal.', 'error');
       }
     } catch (error) {
+      if (!mountedRef.current) return;
       applyNativeActionFailure(error, 'Gagal menyalakan server');
     }
   }, [applyNativeActionFailure, checkServerHealth, loadModels, loadStats, showResult]);
@@ -204,6 +210,7 @@ export function useServerControl({
 
     try {
       const res = await api.stopLocalServer();
+      if (!mountedRef.current) return;
       setServerControl(toServerControlState(res));
 
       if (res.status === 'stopped') {
@@ -214,6 +221,7 @@ export function useServerControl({
         showResult(res.message || 'Gagal menghentikan server lokal.', 'error');
       }
     } catch (error) {
+      if (!mountedRef.current) return;
       applyNativeActionFailure(error, 'Gagal menghentikan server');
     }
   }, [applyNativeActionFailure, applyServerStoppedUi, checkServerHealth, showResult]);

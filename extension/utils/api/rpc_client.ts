@@ -1,5 +1,5 @@
 import type { WxtBrowser } from 'wxt/browser';
-import { REQUEST_MESSAGE, SETTINGS_STORAGE_KEY } from '../constants';
+import { CANCEL_REQUEST_MESSAGE, REQUEST_MESSAGE, SETTINGS_STORAGE_KEY } from '../constants';
 import type {
   BackendOperationName,
   BackendResponse,
@@ -14,6 +14,11 @@ let cachedSyncRef: StorageNamespace['sync'] | null = null;
 let cachedOnChangedRef: StorageNamespace['onChanged'] | null = null;
 let cachedOptions: OllamaInferenceOptions | null = null;
 let cacheEpoch = 0;
+let rpcRequestSeq = 0;
+
+export interface WorkerRequestOptions {
+  signal?: AbortSignal;
+}
 
 /**
  * Resolves the active WebExtension browser namespace (`chrome` or `browser`).
@@ -92,7 +97,17 @@ export class MarsExtensionApiError extends Error {
 export async function workerRequest<T = unknown>(
   operation: BackendOperationName,
   payload?: unknown,
+  options?: WorkerRequestOptions,
 ): Promise<T> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw new MarsExtensionApiError({
+      code: 'ABORTED',
+      message: 'Permintaan dibatalkan.',
+      status: 0,
+    });
+  }
+
   const runtime = getExtensionBrowser()?.runtime;
   if (!runtime?.sendMessage) {
     throw new MarsExtensionApiError({
@@ -102,16 +117,78 @@ export async function workerRequest<T = unknown>(
     });
   }
 
-  const response = (await runtime.sendMessage({
-    type: REQUEST_MESSAGE,
-    operation,
-    payload,
-  })) as BackendResponse<T> | undefined;
+  if (!signal) {
+    const response = (await runtime.sendMessage({
+      type: REQUEST_MESSAGE,
+      operation,
+      payload,
+    })) as BackendResponse<T> | undefined;
 
-  if (!response?.ok) {
-    throw new MarsExtensionApiError(response?.error);
+    if (!response?.ok) {
+      throw new MarsExtensionApiError(response?.error);
+    }
+    return response.data;
   }
-  return response.data;
+
+  const requestId = `mars-rpc-${Date.now()}-${++rpcRequestSeq}`;
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = (): void => {
+      signal.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        Promise.resolve(
+          runtime.sendMessage({
+            type: CANCEL_REQUEST_MESSAGE,
+            requestId,
+          }),
+        ).catch(() => {});
+      } catch {
+        // Abaikan error saat mengirim cancel ke worker.
+      }
+      reject(
+        new MarsExtensionApiError({
+          code: 'ABORTED',
+          message: 'Permintaan dibatalkan.',
+          status: 0,
+        }),
+      );
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    Promise.resolve(
+      runtime.sendMessage({
+        type: REQUEST_MESSAGE,
+        operation,
+        payload,
+        requestId,
+      }),
+    )
+      .then((rawResponse) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        const response = rawResponse as BackendResponse<T> | undefined;
+        if (!response?.ok) {
+          reject(new MarsExtensionApiError(response?.error));
+          return;
+        }
+        resolve(response.data);
+      })
+      .catch((error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      });
+  });
 }
 
 /**

@@ -6,8 +6,9 @@ import {
   SETTINGS_STORAGE_KEY,
 } from '~/utils/constants';
 import { MESSAGE_TYPES } from '~/utils/message_types';
-import type { BadgeState, MarsSettings } from '~/utils/types';
+import type { BadgeState, MarsSettings, SessionCacheSnapshot } from '~/utils/types';
 import { clearSubtitleCache } from './subtitle_translator';
+import type { TextReplacer } from './text_replacer';
 import { isAiChatBlocked, isHostMatched, showTranslationTooltip } from './tooltip';
 import type { ContentTranslationState, ViewportTranslator } from './viewport_translator';
 
@@ -132,16 +133,111 @@ export async function loadRuntimeSettings(
   }
 }
 
+export interface CreateLazyCacheHydratorDeps {
+  state: ContentTranslationState;
+  textReplacer: Pick<
+    TextReplacer,
+    'initializePersistentCache' | 'hydrateFromSessionSnapshot' | 'releaseInMemoryCache'
+  >;
+  getSessionCacheSnapshot?: () => Promise<SessionCacheSnapshot | null>;
+  updateTranslationProfile: (profile: string, model: string) => void;
+  isInvalidated?: () => boolean;
+}
+
+export interface LazyCacheHydrator {
+  ensureCacheHydrated: () => Promise<void>;
+  releaseCache: () => void;
+  isHydrated: () => boolean;
+}
+
+/**
+ * Coordinates idempotent on-demand hydration of persistent & session caches into tab RAM,
+ * plus safe in-memory release when a tab is paused, blocked, or disabled.
+ */
+export function createLazyCacheHydrator({
+  state,
+  textReplacer,
+  getSessionCacheSnapshot,
+  updateTranslationProfile,
+  isInvalidated = () => false,
+}: CreateLazyCacheHydratorDeps): LazyCacheHydrator {
+  let hydrated = false;
+  let inflight: Promise<void> | null = null;
+  let hydrationEpoch = 0;
+
+  function ensureCacheHydrated(): Promise<void> {
+    if (hydrated) return Promise.resolve();
+    if (inflight) return inflight;
+
+    const myEpoch = hydrationEpoch;
+    const run = Promise.all([
+      textReplacer.initializePersistentCache().catch((error) => {
+        console.warn('Mars Translator gagal memuat cache:', error);
+      }),
+      getSessionCacheSnapshot?.().catch(() => null) ?? Promise.resolve(null),
+    ])
+      .then(([, sessionSnapshot]) => {
+        if (isInvalidated()) return;
+        if (myEpoch !== hydrationEpoch) {
+          // Released while hydration was in flight: drop any entries just loaded into RAM.
+          textReplacer.releaseInMemoryCache?.();
+          return;
+        }
+        if (sessionSnapshot && textReplacer.hydrateFromSessionSnapshot) {
+          const hydratedContext = textReplacer.hydrateFromSessionSnapshot(
+            sessionSnapshot,
+            state.optionsFingerprint,
+          );
+          if (
+            hydratedContext &&
+            (!state.activeModel || hydratedContext.model === state.activeModel)
+          ) {
+            updateTranslationProfile(
+              hydratedContext.translationProfile ?? '',
+              hydratedContext.model ?? '',
+            );
+          }
+        }
+        hydrated = true;
+      })
+      .finally(() => {
+        if (inflight === run) {
+          inflight = null;
+        }
+      });
+
+    inflight = run;
+    return run;
+  }
+
+  function releaseCache(): void {
+    hydrationEpoch += 1;
+    hydrated = false;
+    inflight = null;
+    textReplacer.releaseInMemoryCache?.();
+  }
+
+  return {
+    ensureCacheHydrated,
+    releaseCache,
+    isHydrated: () => hydrated,
+  };
+}
+
 export interface RegisterRuntimeListenersDeps {
   state: ContentTranslationState;
   viewportTranslator: ViewportTranslator;
   clearNavigationRetries: () => void;
+  ensureCacheHydrated?: () => Promise<void>;
+  releaseCache?: () => void;
 }
 
 export function registerRuntimeListeners({
   state,
   viewportTranslator,
   clearNavigationRetries,
+  ensureCacheHydrated,
+  releaseCache,
 }: RegisterRuntimeListenersDeps): () => void {
   const extBrowser = getExtensionBrowser();
 
@@ -166,8 +262,8 @@ export function registerRuntimeListeners({
 
       state.autoTranslateEnabled = true;
       sendBadgeUpdate(state, 'active');
-      viewportTranslator
-        .translateViewportNow()
+      Promise.resolve(ensureCacheHydrated?.())
+        .then(() => viewportTranslator.translateViewportNow())
         .then((results) => sendResponse(results))
         .catch((error: unknown) =>
           sendResponse({
@@ -181,6 +277,7 @@ export function registerRuntimeListeners({
     if (message?.type === MESSAGE_TYPES.RESTORE_ORIGINAL_TEXT) {
       clearNavigationRetries();
       viewportTranslator.restoreOriginalText();
+      releaseCache?.();
       sendBadgeUpdate(
         state,
         isPageBlocked(state.disabledHosts ?? []) ? 'paused' : 'idle',
@@ -226,6 +323,7 @@ export function registerRuntimeListeners({
     if (isPageBlocked(state.disabledHosts ?? [])) {
       clearNavigationRetries();
       viewportTranslator.restoreOriginalText();
+      releaseCache?.();
       sendBadgeUpdate(state, 'paused');
       return;
     }
@@ -238,13 +336,32 @@ export function registerRuntimeListeners({
       state.translationProfile = null;
       state.cacheContext = null;
       clearSubtitleCache();
-      viewportTranslator.handleModelChange(state.activeModel);
+      if (!state.autoTranslateEnabled) {
+        viewportTranslator.handleModelChange(state.activeModel);
+        releaseCache?.();
+      } else if (ensureCacheHydrated) {
+        void ensureCacheHydrated().then(() => {
+          if (!state.autoTranslateEnabled || isPageBlocked(state.disabledHosts ?? [])) return;
+          viewportTranslator.handleModelChange(state.activeModel);
+        });
+      } else {
+        viewportTranslator.handleModelChange(state.activeModel);
+      }
     } else if (state.autoTranslateEnabled) {
-      viewportTranslator.scheduleViewportTranslate(0);
-      viewportTranslator.scheduleBackgroundTranslate();
+      const runScheduled = (): void => {
+        if (!state.autoTranslateEnabled || isPageBlocked(state.disabledHosts ?? [])) return;
+        viewportTranslator.scheduleViewportTranslate(0);
+        viewportTranslator.scheduleBackgroundTranslate();
+      };
+      if (ensureCacheHydrated) {
+        void ensureCacheHydrated().then(runScheduled);
+      } else {
+        runScheduled();
+      }
     } else {
       clearNavigationRetries();
       viewportTranslator.clearTimers();
+      releaseCache?.();
     }
     sendBadgeUpdate(state);
   };

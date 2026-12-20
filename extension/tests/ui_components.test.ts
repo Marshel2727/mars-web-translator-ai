@@ -1,9 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { ActionPanel } from '~/components/popup/ActionPanel';
 import { describeApiError, formatNativeHostPhase } from '~/components/popup/helpers';
+import { VideoInfoCard } from '~/components/popup/VideoInfoCard';
 import { updateTabBadge } from '~/lib/background/worker_logic';
+import { MESSAGE_TYPES } from '~/utils/message_types';
 import {
   getSubtitleType,
   isValidVttPayload,
@@ -653,6 +658,12 @@ describe('UI components and migrated helpers', () => {
       cleanup = initSubtitleTranslator({
         apiClient: { translateBatch: translateBatchMock },
       });
+      await fakeBrowser.runtime.onMessage.trigger(
+        { type: MESSAGE_TYPES.SET_SUBTITLE_ENABLED, enabled: true },
+        {},
+        vi.fn(),
+      );
+      postedMessages.length = 0;
 
       const listener = windowListeners.get('message');
       expect(typeof listener).toBe('function');
@@ -963,6 +974,11 @@ describe('UI components and migrated helpers', () => {
           labelText = '';
 
           cleanup = initSubtitleTranslator({ apiClient: failingApi });
+          await fakeBrowser.runtime.onMessage.trigger(
+            { type: MESSAGE_TYPES.SET_SUBTITLE_ENABLED, enabled: true },
+            {},
+            vi.fn(),
+          );
           const listener = windowListeners.get('message');
           const token = getSessionToken();
 
@@ -1082,7 +1098,9 @@ describe('UI components and migrated helpers', () => {
   it('parseVTT normalizes CRLF and subtitle bridge handles cue translation and interceptor ready metadata', async () => {
     const crlfVtt = 'WEBVTT\r\n\r\n00:00:01.000 --> 00:00:03.000\r\nHello CRLF\r\nSecond line\r\n';
     const parsed = parseVTT(crlfVtt);
-    expect(parsed.items).toEqual([{ id: 'vtt_0', text: 'Hello CRLF\nSecond line' }]);
+    expect(parsed.items).toEqual([
+      { id: 'vtt_0', text: 'Hello CRLF\nSecond line', startMs: 1000, endMs: 3000 },
+    ]);
 
     const windowListeners = new Map<string, (event: MessageEvent) => unknown>();
     const postedMessages: Array<Record<string, unknown>> = [];
@@ -1122,6 +1140,11 @@ describe('UI components and migrated helpers', () => {
           cleanup = initSubtitleTranslator({
             apiClient: { translateBatch: translateBatchMock },
           });
+          await fakeBrowser.runtime.onMessage.trigger(
+            { type: MESSAGE_TYPES.SET_SUBTITLE_ENABLED, enabled: true },
+            {},
+            vi.fn(),
+          );
           const listener = windowListeners.get('message');
           const token = getSessionToken();
 
@@ -1145,6 +1168,7 @@ describe('UI components and migrated helpers', () => {
           expect(translateBatchMock).toHaveBeenCalledWith(
             [{ id: 'cue_0', text: 'Hello cue' }],
             'subtitle',
+            expect.any(AbortSignal),
           );
           expect(postedMessages).toContainEqual(
             expect.objectContaining({
@@ -1167,5 +1191,284 @@ describe('UI components and migrated helpers', () => {
         }
       },
     );
+  });
+
+  it('ActionPanel and VideoInfoCard render per-tab subtitle opt-in button and Mode Subtitle row', () => {
+    const noop = () => {};
+
+    const hiddenToggleHtml = renderToStaticMarkup(
+      React.createElement(ActionPanel, {
+        busyAction: null,
+        activeTabHost: 'docs.example.com',
+        isSitePaused: false,
+        showSubtitleToggle: false,
+        subtitleEnabled: false,
+        showRestoreSubtitle: false,
+        onTranslateVisible: noop,
+        onRestoreOriginal: noop,
+        onCheckSubtitle: noop,
+        onToggleSubtitleTab: noop,
+        onToggleSite: noop,
+        onRestoreSubtitle: noop,
+      }),
+    );
+    expect(hiddenToggleHtml).not.toContain('toggleSubtitleTabBtn');
+
+    const offToggleHtml = renderToStaticMarkup(
+      React.createElement(ActionPanel, {
+        busyAction: null,
+        activeTabHost: 'www.youtube.com',
+        isSitePaused: false,
+        showSubtitleToggle: true,
+        subtitleEnabled: false,
+        showRestoreSubtitle: false,
+        onTranslateVisible: noop,
+        onRestoreOriginal: noop,
+        onCheckSubtitle: noop,
+        onToggleSubtitleTab: noop,
+        onToggleSite: noop,
+        onRestoreSubtitle: noop,
+      }),
+    );
+    expect(offToggleHtml).toContain('toggleSubtitleTabBtn');
+    expect(offToggleHtml).toContain('Aktifkan Subtitle Tab Ini');
+
+    const onToggleHtml = renderToStaticMarkup(
+      React.createElement(ActionPanel, {
+        busyAction: null,
+        activeTabHost: 'www.youtube.com',
+        isSitePaused: false,
+        showSubtitleToggle: true,
+        subtitleEnabled: true,
+        showRestoreSubtitle: true,
+        onTranslateVisible: noop,
+        onRestoreOriginal: noop,
+        onCheckSubtitle: noop,
+        onToggleSubtitleTab: noop,
+        onToggleSite: noop,
+        onRestoreSubtitle: noop,
+      }),
+    );
+    expect(onToggleHtml).toContain('Matikan Subtitle Tab Ini');
+
+    const cardOffHtml = renderToStaticMarkup(
+      React.createElement(VideoInfoCard, {
+        info: {
+          platform: 'youtube',
+          videoCount: 1,
+          detected: true,
+          subtitleEnabled: false,
+          subtitleFormat: 'youtube',
+          subtitleLoadMethod: 'dom',
+          subtitleStatus: 'cancelled',
+        },
+      }),
+    );
+    expect(cardOffHtml).toContain('Mode Subtitle');
+    expect(cardOffHtml).toContain('Nonaktif (Manual)');
+    expect(cardOffHtml).toContain('Dibatalkan');
+
+    const cardOnHtml = renderToStaticMarkup(
+      React.createElement(VideoInfoCard, {
+        info: {
+          platform: 'youtube',
+          videoCount: 1,
+          detected: true,
+          subtitleEnabled: true,
+          subtitleFormat: 'youtube',
+          subtitleLoadMethod: 'xhr',
+          subtitleStatus: 'done',
+        },
+      }),
+    );
+    expect(cardOnHtml).toContain('Aktif (Tab ini)');
+  });
+
+  it('useServerControl pauses 1s polling while startLocalServer is pending and resumes once starting resolves', async () => {
+    vi.useFakeTimers();
+    const stateSlots: unknown[] = [];
+    const refSlots: Array<{ current: unknown }> = [];
+    const callbackSlots: Array<{ fn: unknown; deps?: unknown[] }> = [];
+    const effectSlots: Array<{ deps?: unknown[]; cleanup?: () => void }> = [];
+    let stateIdx = 0;
+    let refIdx = 0;
+    let callbackIdx = 0;
+    let effectIdx = 0;
+    let dirty = true;
+
+    const depsChanged = (prev: unknown[] | undefined, next: unknown[] | undefined): boolean => {
+      if (!prev || !next || prev.length !== next.length) return true;
+      return next.some((value, idx) => !Object.is(value, prev[idx]));
+    };
+
+    const pendingEffects: Array<{ slotIdx: number; fn: () => void | (() => void); deps?: unknown[] }> = [];
+
+    const mockReact = {
+      useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+        const idx = stateIdx++;
+        if (!(idx in stateSlots)) {
+          stateSlots[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        }
+        const setState = (next: T | ((prev: T) => T)) => {
+          const prev = stateSlots[idx] as T;
+          const resolved = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+          if (!Object.is(prev, resolved)) {
+            stateSlots[idx] = resolved;
+            dirty = true;
+          }
+        };
+        return [stateSlots[idx] as T, setState];
+      },
+      useRef<T>(initial: T): { current: T } {
+        const idx = refIdx++;
+        if (!(idx in refSlots)) {
+          refSlots[idx] = { current: initial };
+        }
+        return refSlots[idx] as { current: T };
+      },
+      useCallback<T extends (...args: never[]) => unknown>(fn: T, deps?: unknown[]): T {
+        const idx = callbackIdx++;
+        const prev = callbackSlots[idx];
+        if (!prev || depsChanged(prev.deps, deps)) {
+          const entry = { fn, deps };
+          callbackSlots[idx] = entry;
+          return entry.fn;
+        }
+        return prev.fn as T;
+      },
+      useEffect(fn: () => void | (() => void), deps?: unknown[]) {
+        const idx = effectIdx++;
+        const prev = effectSlots[idx];
+        if (!prev || depsChanged(prev.deps, deps)) {
+          pendingEffects.push({ slotIdx: idx, fn, deps });
+        }
+      },
+    };
+
+    let resolveStart!: (value: unknown) => void;
+    const startDeferred = new Promise((resolve) => {
+      resolveStart = resolve;
+    });
+    const getStatusMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 'stopped',
+        phase: null,
+        backend_pid: null,
+        ollama_pid: null,
+        message: 'Server tidak aktif.',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 'running',
+        phase: null,
+        backend_pid: 1234,
+        ollama_pid: 5678,
+        message: 'Server aktif.',
+      });
+    const startLocalServerMock = vi.fn().mockReturnValue(startDeferred);
+    const stopLocalServerMock = vi.fn();
+    const fakeWin = {
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis),
+    };
+
+    try {
+      vi.resetModules();
+      vi.doMock('react', () => mockReact);
+      vi.doMock('~/utils/api', () => ({
+        api: {
+          getServerControlStatus: getStatusMock,
+          startLocalServer: startLocalServerMock,
+          stopLocalServer: stopLocalServerMock,
+        },
+      }));
+
+      await withGlobals({ window: fakeWin }, async () => {
+        const { useServerControl } = await import('~/entrypoints/popup/hooks/useServerControl');
+        const checkServerHealth = vi.fn().mockResolvedValue(undefined);
+        const loadModels = vi.fn().mockResolvedValue(undefined);
+        const loadStats = vi.fn().mockResolvedValue(undefined);
+        const applyServerStoppedUi = vi.fn();
+        const showResult = vi.fn();
+
+        let hook!: ReturnType<typeof useServerControl>;
+        const flush = async () => {
+          for (let round = 0; round < 6; round += 1) {
+            if (dirty) {
+              dirty = false;
+              stateIdx = 0;
+              refIdx = 0;
+              callbackIdx = 0;
+              effectIdx = 0;
+              pendingEffects.length = 0;
+              hook = useServerControl({
+                checkServerHealth,
+                loadModels,
+                loadStats,
+                applyServerStoppedUi,
+                showResult,
+              });
+              for (const eff of pendingEffects.splice(0)) {
+                effectSlots[eff.slotIdx]?.cleanup?.();
+                const cleanup = eff.fn();
+                effectSlots[eff.slotIdx] = {
+                  deps: eff.deps,
+                  cleanup: typeof cleanup === 'function' ? cleanup : undefined,
+                };
+              }
+            }
+            await Promise.resolve();
+            await Promise.resolve();
+            if (!dirty) break;
+          }
+        };
+
+        await flush();
+        expect(getStatusMock).toHaveBeenCalledTimes(1);
+        expect(hook.serverControl.status).toBe('stopped');
+
+        const startPromise = hook.handleStartServer();
+        await flush();
+        expect(startLocalServerMock).toHaveBeenCalledTimes(1);
+        expect(hook.serverControl.status).toBe('starting');
+        expect(hook.serverControl.pendingAction).toBe('start');
+
+        // Must NOT poll while startLocalServer() is still in flight.
+        await vi.advanceTimersByTimeAsync(3500);
+        await flush();
+        expect(getStatusMock).toHaveBeenCalledTimes(1);
+
+        // Once startLocalServer() resolves with 'starting', polling resumes.
+        resolveStart({
+          ok: true,
+          status: 'starting',
+          phase: 'loading_model',
+          backend_pid: null,
+          ollama_pid: null,
+          message: 'Memuat model GPU...',
+        });
+        await startPromise;
+        await flush();
+        expect(hook.serverControl.pendingAction).toBeNull();
+        expect(hook.serverControl.status).toBe('starting');
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await flush();
+        expect(getStatusMock).toHaveBeenCalledTimes(2);
+        expect(hook.serverControl.status).toBe('running');
+
+        // Cleanup effects (unmount).
+        for (const slot of effectSlots) {
+          slot?.cleanup?.();
+        }
+      });
+    } finally {
+      vi.doUnmock('react');
+      vi.doUnmock('~/utils/api');
+      vi.resetModules();
+      vi.useRealTimers();
+    }
   });
 });

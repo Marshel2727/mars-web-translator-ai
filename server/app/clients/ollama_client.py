@@ -59,6 +59,16 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _to_nonneg_int(value: Any) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, parsed)
+
+
 class OllamaClient:
     _client: httpx.AsyncClient | None = None
 
@@ -78,8 +88,9 @@ class OllamaClient:
                     pool=settings.OLLAMA_CONNECT_TIMEOUT,
                 ),
                 limits=httpx.Limits(
-                    max_connections=5,
-                    max_keepalive_connections=3,
+                    max_connections=10,
+                    max_keepalive_connections=6,
+                    keepalive_expiry=60.0,
                 ),
             )
         return cls._client
@@ -168,8 +179,8 @@ class OllamaClient:
                 and _canonicalize_model_name(candidate) == target_model
                 for candidate in candidates
             ):
-                size_bytes = int(item.get("size") or 0)
-                vram_bytes = int(item.get("size_vram") or 0)
+                size_bytes = _to_nonneg_int(item.get("size"))
+                vram_bytes = _to_nonneg_int(item.get("size_vram"))
                 if size_bytes > 0:
                     gpu_percent = min(100, max(0, round((vram_bytes / size_bytes) * 100)))
                 else:
@@ -200,7 +211,10 @@ class OllamaClient:
                 "prompt": "",
                 "stream": False,
                 "keep_alive": "30m",
-                "options": {"num_predict": 1},
+                "options": {
+                    "num_predict": 1,
+                    "num_ctx": settings.DEFAULT_NUM_CTX,
+                },
             },
         )
 
