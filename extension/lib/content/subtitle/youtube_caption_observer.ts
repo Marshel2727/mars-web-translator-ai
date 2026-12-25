@@ -164,10 +164,33 @@ export function createYouTubeCaptionObserver({
     const trimmed = String(text ?? '').trim();
     if (!trimmed) return undefined;
     const exact = captionCache.get(trimmed);
-    if (exact !== undefined) return exact;
+    if (exact !== undefined) {
+      captionCache.delete(trimmed);
+      captionCache.set(trimmed, exact);
+      return exact;
+    }
     const collapsed = collapseCaptionWhitespace(trimmed);
     if (collapsed && collapsed !== trimmed) {
-      return captionCache.get(collapsed);
+      const collapsedHit = captionCache.get(collapsed);
+      if (collapsedHit !== undefined) {
+        captionCache.delete(collapsed);
+        captionCache.set(collapsed, collapsedHit);
+        return collapsedHit;
+      }
+    }
+    if (callbacks.lookupLocalCache) {
+      const localDirect = callbacks.lookupLocalCache(trimmed);
+      if (localDirect) {
+        setCacheEntry(trimmed, localDirect);
+        return localDirect;
+      }
+      if (collapsed && collapsed !== trimmed) {
+        const localCollapsed = callbacks.lookupLocalCache(collapsed);
+        if (localCollapsed) {
+          setCacheEntry(trimmed, localCollapsed);
+          return localCollapsed;
+        }
+      }
     }
     return undefined;
   }
@@ -274,6 +297,11 @@ export function createYouTubeCaptionObserver({
 
     if (Date.now() < backoffUntil) {
       pendingTexts.clear();
+      return;
+    }
+
+    // Single-flight guard: avoid overlapping/orphaned requests on rolling DOM captions.
+    if (activeFetchController) {
       return;
     }
 

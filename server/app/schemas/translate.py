@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -19,6 +19,9 @@ class OllamaOptionsPayload(BaseModel):
     num_predict: int | None = Field(default=None, ge=1, le=2048, description="Max tokens to generate.")
     temperature: float | None = Field(default=None, ge=0.0, le=2.0, description="Sampling temperature.")
     top_p: float | None = Field(default=None, ge=0.0, le=1.0, description="Nucleus sampling top-p.")
+    repeat_penalty: float | None = Field(default=None, ge=0.0, le=2.0, description="Repetition penalty.")
+    top_k: int | None = Field(default=None, ge=0, le=1000, description="Top-k sampling limit.")
+    stop: list[str] | None = Field(default=None, max_length=16, description="Stop sequences.")
     keep_alive: str | None = Field(
         default=None,
         max_length=32,
@@ -60,3 +63,4 @@ class BatchTranslateResponse(BaseModel):
     results: list[BatchTranslateResult]
     model: str
     translation_profile: str
+    timing: dict[str, Any] | None = None

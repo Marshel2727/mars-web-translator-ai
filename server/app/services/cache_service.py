@@ -28,6 +28,19 @@ ON translation_cache (text_hash, mode, translation_profile)
 """
 
 
+_UPSERT_SQL = """
+INSERT INTO translation_cache
+    (text_hash, mode, translation_profile, original_text, translated_text)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(text_hash, mode, translation_profile) DO UPDATE SET
+    original_text = excluded.original_text,
+    translated_text = excluded.translated_text,
+    created_at = CURRENT_TIMESTAMP
+WHERE translated_text != excluded.translated_text
+   OR original_text != excluded.original_text
+"""
+
+
 class TranslationCacheService:
     """Async SQLite cache keyed by exact text semantics and translation profile."""
 
@@ -141,11 +154,7 @@ class TranslationCacheService:
         async with self._write_lock:
             conn = self._conn()
             await conn.execute(
-                """
-                INSERT OR REPLACE INTO translation_cache
-                    (text_hash, mode, translation_profile, original_text, translated_text)
-                VALUES (?, ?, ?, ?, ?)
-                """,
+                _UPSERT_SQL,
                 (self._hash(text), mode, translation_profile, text, translated_text),
             )
             await conn.commit()
@@ -156,11 +165,7 @@ class TranslationCacheService:
         async with self._write_lock:
             conn = self._conn()
             await conn.executemany(
-                """
-                INSERT OR REPLACE INTO translation_cache
-                    (text_hash, mode, translation_profile, original_text, translated_text)
-                VALUES (?, ?, ?, ?, ?)
-                """,
+                _UPSERT_SQL,
                 [
                     (self._hash(text), mode, profile, text, translated_text)
                     for text, mode, translated_text, profile in entries

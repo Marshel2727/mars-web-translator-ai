@@ -238,11 +238,17 @@ export function cacheTranslatedItemInSession(
   if (normalizedOriginal === normalizedTranslation) return;
   if (!context.translationProfile || !context.model) return;
 
-  if (sessionProfileContext !== null && !isSameSessionContext(sessionProfileContext, context)) {
-    return;
-  }
   let contextChanged = false;
-  if (sessionProfileContext === null) {
+  if (sessionProfileContext !== null && !isSameSessionContext(sessionProfileContext, context)) {
+    sessionCacheMap.clear();
+    sessionProfileContext = {
+      translationProfile: context.translationProfile,
+      model: context.model,
+      optionsFingerprint: context.optionsFingerprint || '',
+    };
+    sessionCacheDirty = true;
+    contextChanged = true;
+  } else if (sessionProfileContext === null) {
     sessionProfileContext = {
       translationProfile: context.translationProfile,
       model: context.model,

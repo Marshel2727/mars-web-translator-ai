@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import contextvars
 import logging
 import re
 import sys
+import time
 
 from app.services.glossary_service import GlossaryService
 from app.services.translation.inline_code_guard import (
@@ -58,6 +60,22 @@ _LINE_PAD_RE = re.compile(r" *\n *")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _ALL_WS_RE = re.compile(r"\s+")
 _PROMPT_LEAK_MARKERS_LOWER = tuple(marker.lower() for marker in PROMPT_LEAK_MARKERS)
+
+
+_GLOSSARY_TIMING_SINK: contextvars.ContextVar[list[float] | None] = contextvars.ContextVar(
+    "mars_glossary_timing_sink", default=None
+)
+
+
+def set_glossary_timing_sink(
+    sink: list[float] | None,
+) -> contextvars.Token[list[float] | None]:
+    """Attach a `[elapsed_ms]` accumulator for GlossaryService.apply timing."""
+    return _GLOSSARY_TIMING_SINK.set(sink)
+
+
+def reset_glossary_timing_sink(token: contextvars.Token[list[float] | None]) -> None:
+    _GLOSSARY_TIMING_SINK.reset(token)
 
 
 def _resolve_ts_attr(name: str, default: object) -> object:
@@ -210,5 +228,9 @@ def run_qa_pipeline(
     if feedback:
         return None, feedback
 
+    t_gloss = time.perf_counter()
     corrected = GlossaryService.apply(candidate, source_text=original_text, mode=mode)
+    sink = _GLOSSARY_TIMING_SINK.get()
+    if sink is not None:
+        sink[0] += (time.perf_counter() - t_gloss) * 1000.0
     return corrected, None

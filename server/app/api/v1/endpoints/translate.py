@@ -21,10 +21,12 @@ async def batch_translate(payload: BatchTranslateRequest):
         )
 
     service = TranslatorService(model=active_model)
+    timing: dict = {}
     translations = await service.translate_batch(
         items=payload.items,
         mode=payload.mode,
         options=payload.options,
+        timing=timing,
     )
     results = [
         BatchTranslateResult(
@@ -38,4 +40,5 @@ async def batch_translate(payload: BatchTranslateRequest):
         results=results,
         model=active_model,
         translation_profile=get_translation_profile(active_model, payload.options),
+        timing=service.last_timing,
     )

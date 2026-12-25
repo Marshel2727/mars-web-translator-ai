@@ -412,10 +412,52 @@ export function initSubtitleTranslator(
 
     let reprioritizePending = false;
     let currentWaveHeadId: string | null = null;
+    let currentWaveHeadStartMs: number | null = null;
+    let currentWaveChunkIds = new Set<string>();
     let hadFatalError = false;
+    const nowPerf = (): number =>
+      typeof performance !== 'undefined' && typeof performance.now === 'function'
+        ? performance.now()
+        : Date.now();
+    const metricsHost = globalThis as typeof globalThis & {
+      __marsSubtitleMetrics?: {
+        addCueCount: number;
+        addCueFlushedBatches: number;
+        addCueCacheHits: number;
+        addCueDedupSaved: number;
+        ttfcMs: number | null;
+        lastSeekToCaptionMs: number | null;
+        seekAborts: number;
+        seekAbortsSkipped: number;
+        dedupSaved: number;
+        cacheHits: number;
+      };
+    };
+    const ensureMetrics = () => {
+      if (!metricsHost.__marsSubtitleMetrics) {
+        metricsHost.__marsSubtitleMetrics = {
+          addCueCount: 0,
+          addCueFlushedBatches: 0,
+          addCueCacheHits: 0,
+          addCueDedupSaved: 0,
+          ttfcMs: null,
+          lastSeekToCaptionMs: null,
+          seekAborts: 0,
+          seekAbortsSkipped: 0,
+          dedupSaved: 0,
+          cacheHits: 0,
+        };
+      }
+      return metricsHost.__marsSubtitleMetrics;
+    };
+    const streamStartPerfMs = nowPerf();
+    let recordedTtfc = false;
+    let pendingSeekPerfMs: number | null = null;
+    let pendingSeekTargetId: string | null = null;
 
     const SEEK_DEBOUNCE_MS = 150;
     const SEEK_LOOKBEHIND_MS = 5000;
+    const SEEK_IN_FLIGHT_SKIP_MS = 10000;
 
     const attachSeekListenerIfAvailable = (): void => {
       if (state.stopped || activeStream !== state) return;
@@ -458,6 +500,19 @@ export function initSubtitleTranslator(
             return;
           }
 
+          if (
+            currentWaveChunkIds.has(targetCue.id) &&
+            typeof targetCue.startMs === 'number' &&
+            currentWaveHeadStartMs !== null &&
+            Math.abs(targetCue.startMs - currentWaveHeadStartMs) <= SEEK_IN_FLIGHT_SKIP_MS
+          ) {
+            ensureMetrics().seekAbortsSkipped += 1;
+            return;
+          }
+
+          ensureMetrics().seekAborts += 1;
+          pendingSeekPerfMs = nowPerf();
+          pendingSeekTargetId = targetCue.id;
           reprioritizePending = true;
           state.waveController?.abort();
         }, SEEK_DEBOUNCE_MS);
@@ -491,6 +546,9 @@ export function initSubtitleTranslator(
             : 0;
         const ordered = orderItemsByPlaybackTime(remaining, currentTimeMs, SEEK_LOOKBEHIND_MS);
         currentWaveHeadId = ordered[0]?.id ?? null;
+        currentWaveHeadStartMs =
+          typeof ordered[0]?.startMs === 'number' ? ordered[0].startMs : null;
+        currentWaveChunkIds = new Set<string>();
 
         const waveController = new AbortController();
         state.waveController = waveController;
@@ -507,8 +565,22 @@ export function initSubtitleTranslator(
             progressOffset: state.translatedIds.size,
             progressTotal: state.allItems.length,
             statusLabel: 'Streaming Subtitle...',
+            onChunkStart: (chunk) => {
+              currentWaveChunkIds = new Set(chunk.map((c) => c.id));
+              currentWaveHeadStartMs =
+                typeof chunk[0]?.startMs === 'number' ? chunk[0].startMs : currentWaveHeadStartMs;
+            },
             onItemTranslated: (item, translatedText) => {
               if (state.stopped || activeStream !== state) return;
+              if (!recordedTtfc) {
+                recordedTtfc = true;
+                ensureMetrics().ttfcMs = Math.round(nowPerf() - streamStartPerfMs);
+              }
+              if (pendingSeekTargetId === item.id && pendingSeekPerfMs !== null) {
+                ensureMetrics().lastSeekToCaptionMs = Math.round(nowPerf() - pendingSeekPerfMs);
+                pendingSeekPerfMs = null;
+                pendingSeekTargetId = null;
+              }
               if (!state.translatedIds.has(item.id)) {
                 state.translatedIds.add(item.id);
                 const key = normalizeStreamTextKey(item.text);
@@ -671,6 +743,26 @@ export function initSubtitleTranslator(
           if (trimmed) {
             parsedItems = [{ id: 'cue_0', text: trimmed }];
           }
+        } else if (subtitleType === 'cue-batch') {
+          try {
+            const parsed = JSON.parse(content) as unknown;
+            if (Array.isArray(parsed)) {
+              parsedItems = parsed
+                .filter(
+                  (entry): entry is TranslateItem =>
+                    Boolean(
+                      entry &&
+                        typeof entry === 'object' &&
+                        typeof (entry as TranslateItem).id === 'string' &&
+                        typeof (entry as TranslateItem).text === 'string' &&
+                        (entry as TranslateItem).text.trim().length > 0,
+                    ),
+                )
+                .map((entry) => ({ id: entry.id, text: entry.text }));
+            }
+          } catch {
+            parsedItems = [];
+          }
         }
 
         if (parsedItems.length === 0) {
@@ -686,7 +778,7 @@ export function initSubtitleTranslator(
           return;
         }
 
-        if (subtitleType !== 'cue' && activeTranslateAbortController) {
+        if (subtitleType !== 'cue' && subtitleType !== 'cue-batch' && activeTranslateAbortController) {
           activeTranslateAbortController.abort();
         }
         requestController = new AbortController();
@@ -701,7 +793,7 @@ export function initSubtitleTranslator(
           loadMethod || win.marsVideoInfo.subtitleLoadMethod || 'fetch';
         win.marsVideoInfo.subtitleStatus = 'translating';
 
-        if (subtitleType !== 'cue') {
+        if (subtitleType !== 'cue' && subtitleType !== 'cue-batch') {
           showSubtitleStatus('Memulai Pre-Fetch Subtitle...', 0);
         }
 
@@ -752,11 +844,13 @@ export function initSubtitleTranslator(
           translatedContent = reconstructYouTubeXml(parsedXml, translatedMap);
         } else if (subtitleType === 'cue') {
           translatedContent = translatedMap.cue_0 ?? content;
+        } else if (subtitleType === 'cue-batch') {
+          translatedContent = JSON.stringify(translatedMap);
         }
 
         const wasAborted = abortedTranslationMaps.has(translatedMap);
         win.marsVideoInfo.subtitleStatus = wasAborted ? 'error' : 'done';
-        if (!wasAborted && subtitleType !== 'cue') {
+        if (!wasAborted && subtitleType !== 'cue' && subtitleType !== 'cue-batch') {
           showSubtitleStatus('Subtitle Diterjemahkan', 100, true);
         }
 
@@ -895,11 +989,8 @@ export function initSubtitleTranslator(
       }
       void processVideoTextTracks(callbacks, nextSignal);
       if (isFrontendMastersHost(location.hostname)) {
-        void scrapeFrontendMastersTranscript(
-          callbacks,
-          () => subtitleTranslationEnabled,
-          nextSignal,
-        );
+        runFmScrapeOnce(nextSignal);
+        ensureFmPoll();
       }
     }, 150);
   };
@@ -1012,17 +1103,65 @@ export function initSubtitleTranslator(
   }
 
   let fmIntervalId: ReturnType<typeof setInterval> | null = null;
-  if (isFrontendMastersHost(location.hostname)) {
+  let fmScrapedDoneHref: string | null = null;
+  let fmScrapeInFlight = false;
+
+  function stopFmPoll(): void {
+    if (fmIntervalId) {
+      clearInterval(fmIntervalId);
+      fmIntervalId = null;
+    }
+  }
+
+  function runFmScrapeOnce(signal?: AbortSignal): void {
+    if (!subtitleTranslationEnabled || fmScrapeInFlight) return;
+    if (!isFrontendMastersHost(location.hostname)) {
+      stopFmPoll();
+      return;
+    }
+    const href = typeof location !== 'undefined' ? location.href : '';
+    if (href && fmScrapedDoneHref === href) {
+      stopFmPoll();
+      return;
+    }
+    const lineCount =
+      typeof document !== 'undefined' && typeof document.querySelectorAll === 'function'
+        ? document.querySelectorAll('div.transcripts a.line').length
+        : 0;
+    if (lineCount < 5) return;
+
+    fmScrapeInFlight = true;
+    void scrapeFrontendMastersTranscript(
+      callbacks,
+      () => subtitleTranslationEnabled,
+      signal ?? trackTranslateAbortController?.signal,
+    )
+      .then(() => {
+        if (!didLastTranslateAbort() && subtitleTranslationEnabled) {
+          fmScrapedDoneHref = href;
+          stopFmPoll();
+        }
+      })
+      .finally(() => {
+        fmScrapeInFlight = false;
+      });
+  }
+
+  function ensureFmPoll(): void {
+    if (!isFrontendMastersHost(location.hostname)) return;
+    const href = typeof location !== 'undefined' ? location.href : '';
+    if (href && fmScrapedDoneHref === href) {
+      stopFmPoll();
+      return;
+    }
+    if (fmIntervalId) return;
     fmIntervalId = setInterval(() => {
-      if (subtitleTranslationEnabled) {
-        void scrapeFrontendMastersTranscript(
-          callbacks,
-          () => subtitleTranslationEnabled,
-          trackTranslateAbortController?.signal,
-        );
-      }
+      if (!subtitleTranslationEnabled) return;
+      runFmScrapeOnce();
     }, 3000);
   }
+
+  ensureFmPoll();
 
   const g = globalThis as typeof globalThis & {
     chrome?: Partial<WxtBrowser>;
@@ -1087,11 +1226,8 @@ export function initSubtitleTranslator(
             attachNonYouTubeListeners();
 
             if (isFrontendMastersHost(location.hostname)) {
-              void scrapeFrontendMastersTranscript(
-                callbacks,
-                () => subtitleTranslationEnabled,
-                trackSignal,
-              );
+              runFmScrapeOnce(trackSignal);
+              ensureFmPoll();
             }
           }
         };
@@ -1115,6 +1251,8 @@ export function initSubtitleTranslator(
       const disableEpoch = ++subtitleToggleEpoch;
       subtitleTranslationEnabled = false;
       win.marsSubtitleEnabled = false;
+      fmScrapedDoneHref = null;
+      stopFmPoll();
       detachNonYouTubeListeners();
       cancelActiveSubtitleTranslation();
       timedOverlay?.clear();
@@ -1180,6 +1318,8 @@ export function initSubtitleTranslator(
       const restoreEpoch = ++subtitleToggleEpoch;
       subtitleTranslationEnabled = false;
       win.marsSubtitleEnabled = false;
+      fmScrapedDoneHref = null;
+      stopFmPoll();
       detachNonYouTubeListeners();
       cancelActiveSubtitleTranslation();
       timedOverlay?.clear();
@@ -1228,10 +1368,7 @@ export function initSubtitleTranslator(
     genericCaptionObserver?.dispose();
     genericCaptionObserver = null;
     trackObserver?.disconnect();
-    if (fmIntervalId) {
-      clearInterval(fmIntervalId);
-      fmIntervalId = null;
-    }
+    stopFmPoll();
     runtime?.onMessage?.removeListener(runtimeMessageListener);
     dismissSubtitleToast(true);
   };

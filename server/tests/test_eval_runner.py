@@ -799,11 +799,12 @@ class TestDatasetAndOfflineEval:
             if matches:
                 lines = []
                 for idx, src in matches:
-                    if "Future-like" in src:
+                    if "Future-like" in src or "{{CODE_0}}" in src:
                         if repeat_state["call_num"] == 1:
                             lines.append(f"[{idx}] Periksa perilaku objek `Future`.")
                         else:
-                            lines.append(f"[{idx}] Periksa perilaku objek `Future-like`.")
+                            token = "{{CODE_0}}" if "{{CODE_0}}" in src else "`Future-like`"
+                            lines.append(f"[{idx}] Periksa perilaku objek {token}.")
                     else:
                         lines.append(f"[{idx}] Simpan berkas konfigurasi dengan bersih.")
                 return "\n".join(lines)

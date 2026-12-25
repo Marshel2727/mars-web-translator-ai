@@ -5,6 +5,7 @@ import {
   LEGACY_CACHE_STORAGE_KEY,
   MAX_PERSISTENT_CACHE_ITEMS,
 } from '~/utils/constants';
+import { DEFAULT_SETTINGS } from '~/utils/settings';
 import type { SessionCacheSnapshot } from '~/utils/types';
 import type { DomScannerOptions } from './dom_scanner';
 
@@ -261,7 +262,13 @@ export function createTextReplacer({
   ): string | undefined {
     if (translationCache.size === 0) return undefined;
     const cacheKey = getCacheKey(text, context);
-    return cacheKey ? translationCache.get(cacheKey) : undefined;
+    if (!cacheKey) return undefined;
+    const value = translationCache.get(cacheKey);
+    if (value !== undefined) {
+      translationCache.delete(cacheKey);
+      translationCache.set(cacheKey, value);
+    }
+    return value;
   }
 
   function trimTranslationCache(): void {
@@ -383,6 +390,24 @@ export function createTextReplacer({
     }
   }
 
+  function normalizeOptionsFingerprint(raw: string | null | undefined): string {
+    if (!raw) return '';
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return raw;
+      }
+      return JSON.stringify({
+        numCtx: parsed.numCtx ?? DEFAULT_SETTINGS.numCtx,
+        numPredict: parsed.numPredict ?? DEFAULT_SETTINGS.numPredict,
+        temperature: parsed.temperature ?? DEFAULT_SETTINGS.temperature,
+        topP: parsed.topP ?? DEFAULT_SETTINGS.topP,
+      });
+    } catch {
+      return raw;
+    }
+  }
+
   function hydrateFromSessionSnapshot(
     snapshot: SessionCacheSnapshot | null | undefined,
     currentOptionsFingerprint?: string,
@@ -393,7 +418,8 @@ export function createTextReplacer({
     }
     if (
       currentOptionsFingerprint &&
-      ctx.optionsFingerprint !== currentOptionsFingerprint
+      normalizeOptionsFingerprint(ctx.optionsFingerprint) !==
+        normalizeOptionsFingerprint(currentOptionsFingerprint)
     ) {
       return null;
     }

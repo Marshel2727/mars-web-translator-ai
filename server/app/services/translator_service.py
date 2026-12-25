@@ -1,5 +1,8 @@
 from collections.abc import AsyncIterator
+import contextvars
 import logging
+import time
+from typing import Any
 
 from app.clients.ollama_client import OllamaClient, OllamaError
 from app.core.config import settings
@@ -23,9 +26,113 @@ from app.services.translation.batch_chunker import (
     lookup_batch_cache,
     split_skippable_items,
 )
+from app.services.translation.qa_validator import (
+    reset_glossary_timing_sink,
+    set_glossary_timing_sink,
+)
 from app.utils.language_detector import detect_language, should_skip_translation  # noqa: F401
 
 logger = logging.getLogger(__name__)
+
+
+_MS_FIELDS = (
+    "skip_ms",
+    "dedup_ms",
+    "cache_lookup_ms",
+    "prompt_build_ms",
+    "llm_ms",
+    "parse_ms",
+    "qa_ms",
+    "glossary_ms",
+    "cache_write_ms",
+    "fallback_ms",
+    "total_ms",
+)
+_BATCH_RETRY_MAX_CHUNK = 5
+_ACTIVE_TIMING: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "mars_active_translation_timing", default=None
+)
+_STRIP_SUBTITLE_PREFIX: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "mars_strip_single_subtitle_prefix", default=False
+)
+
+
+def _new_timing_stats() -> dict[str, Any]:
+    return {
+        "skip_ms": 0.0,
+        "dedup_ms": 0.0,
+        "cache_lookup_ms": 0.0,
+        "prompt_build_ms": 0.0,
+        "llm_ms": 0.0,
+        "parse_ms": 0.0,
+        "qa_ms": 0.0,
+        "glossary_ms": 0.0,
+        "cache_write_ms": 0.0,
+        "fallback_ms": 0.0,
+        "total_ms": 0.0,
+        "total_items": 0,
+        "skipped_count": 0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "unique_uncached": 0,
+        "chunks_count": 0,
+        "parse_failures": 0,
+        "qa_reject_reasons": {},
+        "fallback_items": 0,
+        "extra_llm_calls": 0,
+    }
+
+
+def _ensure_timing_stats(timing: dict[str, Any] | None) -> dict[str, Any]:
+    defaults = _new_timing_stats()
+    if timing is None:
+        return defaults
+    for key, value in defaults.items():
+        timing.setdefault(key, value)
+    return timing
+
+
+def _finalize_timing_stats(stats: dict[str, Any], start_t: float) -> dict[str, Any]:
+    stats["total_ms"] = (time.perf_counter() - start_t) * 1000.0
+    for field in _MS_FIELDS:
+        stats[field] = round(float(stats.get(field, 0.0)), 2)
+    return stats
+
+
+def _classify_qa_reason(feedback: str | None) -> str:
+    if not feedback:
+        return "unknown"
+    if feedback == UNCHANGED_RESULT_FEEDBACK:
+        return "unchanged"
+    if feedback == MISSING_TECH_TOKEN_FEEDBACK:
+        return "missing_tech_token"
+    lowered = feedback.lower()
+    if "mandarin" in lowered:
+        return "chinese_chars"
+    if "inggris" in lowered:
+        return "untranslated_en"
+    if "kosong" in lowered:
+        return "empty"
+    if "prompt" in lowered:
+        return "prompt_leak"
+    return "other"
+
+
+def _record_qa_reject(stats: dict[str, Any] | None, feedback: str | None) -> None:
+    if stats is None:
+        return
+    reason = _classify_qa_reason(feedback)
+    reasons = stats["qa_reject_reasons"]
+    reasons[reason] = reasons.get(reason, 0) + 1
+
+
+def _strip_single_subtitle_batch_prefix(original_text: str, raw_result: str) -> str:
+    if original_text.lstrip().startswith("[1]"):
+        return raw_result
+    match = BATCH_LINE_RE.match(raw_result)
+    if match and match.group(1) == "1":
+        return match.group(2)
+    return raw_result
 
 
 def _options_to_dict(options: OllamaOptionsPayload | None) -> dict | None:
@@ -45,19 +152,30 @@ class TranslatorService:
         self.ollama_client = OllamaClient()
         self.cache = TranslationCacheService()
         self.model = canonicalize_model_name(model or settings.OLLAMA_MODEL)
+        self.last_timing: dict[str, Any] | None = None
 
     def translation_profile(self, options: OllamaOptionsPayload | None = None) -> str:
         return get_translation_profile(self.model, options)
 
     async def _generate(
-        self, prompt: str, options: OllamaOptionsPayload | None = None
+        self,
+        prompt: str,
+        options: OllamaOptionsPayload | None = None,
+        *,
+        timing: dict[str, Any] | None = None,
     ) -> str:
-        return await self.ollama_client.generate(
-            prompt,
-            model=self.model,
-            options=_options_to_dict(options),
-            keep_alive=options.keep_alive if options else None,
-        )
+        active_timing = timing if timing is not None else _ACTIVE_TIMING.get()
+        t0 = time.perf_counter()
+        try:
+            return await self.ollama_client.generate(
+                prompt,
+                model=self.model,
+                options=_options_to_dict(options),
+                keep_alive=options.keep_alive if options else None,
+            )
+        finally:
+            if active_timing is not None:
+                active_timing["llm_ms"] += (time.perf_counter() - t0) * 1000.0
 
     async def translate(
         self, text: str, mode: str, options: OllamaOptionsPayload | None = None
@@ -117,95 +235,257 @@ class TranslatorService:
         parsed_results: dict[int, str],
         mode: str,
         profile: str,
+        *,
+        timing: dict[str, Any] | None = None,
     ) -> tuple[dict[str, str], list[tuple[str, str, str, str]]]:
         """Sanitize and QA-validate parsed batch outputs for one chunk."""
+        t0 = time.perf_counter()
+        glossary_sink = [0.0]
+        glossary_token = set_glossary_timing_sink(glossary_sink) if timing is not None else None
         chunk_results: dict[str, str] = {}
         cache_entries: list[tuple[str, str, str, str]] = []
-        for idx, text in parsed_results.items():
-            item = chunk[idx]
-            sanitized = self._sanitize_model_output(original_text=item.text, translated_text=text)
-            validated, feedback = self._run_qa_pipeline(
-                item.text, sanitized, mode=mode, skip_leak_check=True
-            )
-            if validated is not None:
-                chunk_results[item.id] = validated
-                cache_entries.append((item.text, mode, validated, profile))
-            elif feedback == UNCHANGED_RESULT_FEEDBACK:
-                chunk_results[item.id] = item.text
-            elif feedback:
-                logger.warning("Batch QA rejected item id=%s: %s", item.id, feedback)
+        try:
+            for idx, text in parsed_results.items():
+                item = chunk[idx]
+                sanitized = self._sanitize_model_output(original_text=item.text, translated_text=text)
+                validated, feedback = self._run_qa_pipeline(
+                    item.text, sanitized, mode=mode, skip_leak_check=True
+                )
+                if validated is not None:
+                    chunk_results[item.id] = validated
+                    cache_entries.append((item.text, mode, validated, profile))
+                elif feedback == UNCHANGED_RESULT_FEEDBACK:
+                    chunk_results[item.id] = item.text
+                    _record_qa_reject(timing, feedback)
+                elif feedback:
+                    _record_qa_reject(timing, feedback)
+                    logger.warning("Batch QA rejected item id=%s: %s", item.id, feedback)
+        finally:
+            if glossary_token is not None:
+                reset_glossary_timing_sink(glossary_token)
+            if timing is not None:
+                total_qa_ms = (time.perf_counter() - t0) * 1000.0
+                timing["glossary_ms"] += glossary_sink[0]
+                timing["qa_ms"] += max(0.0, total_qa_ms - glossary_sink[0])
         return chunk_results, cache_entries
 
-    async def _cache_batch_entries(self, entries: list[tuple[str, str, str, str]]) -> None:
+    async def _cache_batch_entries(
+        self,
+        entries: list[tuple[str, str, str, str]],
+        *,
+        timing: dict[str, Any] | None = None,
+    ) -> None:
         if not entries:
             return
+        t0 = time.perf_counter()
         try:
             await self.cache.set_batch(entries)
         except Exception as exc:
             logger.warning("Failed to cache batch results: %s", exc)
+        finally:
+            if timing is not None:
+                timing["cache_write_ms"] += (time.perf_counter() - t0) * 1000.0
 
     async def _generate_and_parse_chunk(
-        self, chunk: list[TranslateItem], mode: str, options: OllamaOptionsPayload | None
+        self,
+        chunk: list[TranslateItem],
+        mode: str,
+        options: OllamaOptionsPayload | None,
+        *,
+        timing: dict[str, Any] | None = None,
     ) -> dict[int, str] | None:
-        prompt = build_batch_translate_prompt(
-            items=[{"id": item.id, "text": item.text} for item in chunk], mode=mode
-        )
-        raw_result = await self._generate(prompt, options)
+        t_build = time.perf_counter()
+        mask_code = mode in ("translate", "subtitle")
+        prompt_items: list[dict[str, str]] = []
+        code_maps: list[dict[str, str]] = []
+        for item in chunk:
+            if mask_code:
+                masked_text, code_map = _mask_inline_code(item.text)
+            else:
+                masked_text, code_map = item.text, {}
+            prompt_items.append({"id": item.id, "text": masked_text})
+            code_maps.append(code_map)
+        prompt = build_batch_translate_prompt(items=prompt_items, mode=mode)
+        if timing is not None:
+            timing["prompt_build_ms"] += (time.perf_counter() - t_build) * 1000.0
+            timing["chunks_count"] += 1
+
+        raw_result = await self._generate(prompt, options, timing=timing)
+        t_parse = time.perf_counter()
         try:
-            return self._parse_batch_result(raw_result, len(chunk))
+            parsed = self._parse_batch_result(raw_result, len(chunk))
+            if mask_code:
+                parsed = {
+                    idx: (_unmask_inline_code(val, code_maps[idx]) or "")
+                    if code_maps[idx]
+                    else val
+                    for idx, val in parsed.items()
+                }
+            return parsed
         except ValueError as exc:
+            if timing is not None:
+                timing["parse_failures"] += 1
             logger.warning("Batch translation list parsing failed (chunk of %d items): %s", len(chunk), exc)
             logger.debug("Raw model output for failed batch chunk:\n%s", raw_result)
             return None
+        finally:
+            if timing is not None:
+                timing["parse_ms"] += (time.perf_counter() - t_parse) * 1000.0
+
+    async def _retry_missing_as_batches(
+        self,
+        missing_items: list[TranslateItem],
+        mode: str,
+        profile: str,
+        options: OllamaOptionsPayload | None,
+        *,
+        timing: dict[str, Any] | None = None,
+    ) -> dict[str, str]:
+        """Retry multiple missing/QA-rejected items once in smaller masked batches before 1-by-1 fallback."""
+        retry_results: dict[str, str] = {}
+        for start in range(0, len(missing_items), _BATCH_RETRY_MAX_CHUNK):
+            sub_chunk = missing_items[start : start + _BATCH_RETRY_MAX_CHUNK]
+            if len(sub_chunk) <= 1:
+                continue
+            if timing is not None:
+                timing["extra_llm_calls"] += 1
+                timing["fallback_items"] += len(sub_chunk)
+            parsed = await self._generate_and_parse_chunk(
+                sub_chunk, mode, options, timing=timing
+            )
+            if parsed is None:
+                continue
+            chunk_results, chunk_cache_entries = self._process_parsed_chunk(
+                sub_chunk, parsed, mode, profile, timing=timing
+            )
+            retry_results.update(chunk_results)
+            await self._cache_batch_entries(chunk_cache_entries, timing=timing)
+        return retry_results
+
+    async def _call_individual(
+        self,
+        items: list[TranslateItem],
+        mode: str,
+        options: OllamaOptionsPayload | None,
+        *,
+        timing: dict[str, Any] | None = None,
+        strip_subtitle_batch_prefix: bool = False,
+    ) -> dict[str, str]:
+        """Invoke `_translate_items_individually` with the original 3-arg signature for monkeypatch compatibility."""
+        timing_token = _ACTIVE_TIMING.set(timing)
+        prefix_token = _STRIP_SUBTITLE_PREFIX.set(strip_subtitle_batch_prefix)
+        try:
+            return await self._translate_items_individually(items, mode, options)
+        finally:
+            _STRIP_SUBTITLE_PREFIX.reset(prefix_token)
+            _ACTIVE_TIMING.reset(timing_token)
 
     async def translate_batch(
-        self, items: list[TranslateItem], mode: str, options: OllamaOptionsPayload | None = None
+        self,
+        items: list[TranslateItem],
+        mode: str,
+        options: OllamaOptionsPayload | None = None,
+        *,
+        timing: dict[str, Any] | None = None,
     ) -> dict[str, str]:
-        skipped_translations, translatable_items = split_skippable_items(
-            items, mode, should_skip_translation
-        )
-        if not translatable_items:
-            return skipped_translations
+        total_start = time.perf_counter()
+        stats = _ensure_timing_stats(timing)
+        stats["total_items"] = len(items)
 
-        profile = self.translation_profile(options)
-        cached_results, uncached_items = await self._lookup_batch_cache(translatable_items, mode, profile)
-        if cached_results:
-            logger.info("Batch cache: %d hits, %d misses", len(cached_results), len(uncached_items))
-        if not uncached_items:
-            cached_results.update(skipped_translations)
-            return cached_results
-
-        norm_groups, _norm_key, unique_items = self._deduplicate_items(uncached_items)
-        if mode == "explain" and len(unique_items) == 1:
-            unique_results = await self._translate_items_individually(unique_items, mode, options)
-        else:
-            chunks = self._chunk_items(unique_items, settings.MAX_BATCH_CHARS)
-            logger.info(
-                "Batch split into %d chunk(s) for %d unique uncached items (%d total uncached)",
-                len(chunks), len(unique_items), len(uncached_items),
+        try:
+            t_skip = time.perf_counter()
+            skipped_translations, translatable_items = split_skippable_items(
+                items, mode, should_skip_translation
             )
-            unique_results = {}
-            for chunk in chunks:
-                parsed = await self._generate_and_parse_chunk(chunk, mode, options)
-                if parsed is None:
-                    unique_results.update(await self._translate_items_individually(chunk, mode, options))
-                    continue
-                chunk_results, chunk_cache_entries = self._process_parsed_chunk(chunk, parsed, mode, profile)
-                unique_results.update(chunk_results)
-                await self._cache_batch_entries(chunk_cache_entries)
+            stats["skip_ms"] += (time.perf_counter() - t_skip) * 1000.0
+            stats["skipped_count"] = len(skipped_translations)
+            if not translatable_items:
+                return skipped_translations
 
-            missing_items = [item for item in unique_items if item.id not in unique_results]
-            if missing_items:
-                unique_results.update(await self._translate_items_individually(missing_items, mode, options))
+            profile = self.translation_profile(options)
+            t_cache = time.perf_counter()
+            cached_results, uncached_items = await self._lookup_batch_cache(translatable_items, mode, profile)
+            stats["cache_lookup_ms"] += (time.perf_counter() - t_cache) * 1000.0
+            stats["cache_hits"] = len(cached_results)
+            stats["cache_misses"] = len(uncached_items)
+            if cached_results:
+                logger.info("Batch cache: %d hits, %d misses", len(cached_results), len(uncached_items))
+            if not uncached_items:
+                cached_results.update(skipped_translations)
+                return cached_results
 
-        translated_results = {
-            dup.id: (rep_val if (rep_val := unique_results.get(group[0].id)) is not None else dup.text)
-            for group in norm_groups.values()
-            for dup in group
-        }
-        translated_results.update(cached_results)
-        translated_results.update(skipped_translations)
-        return translated_results
+            t_dedup = time.perf_counter()
+            norm_groups, _norm_key, unique_items = self._deduplicate_items(uncached_items)
+            stats["dedup_ms"] += (time.perf_counter() - t_dedup) * 1000.0
+            stats["unique_uncached"] = len(unique_items)
+
+            if mode in ("explain", "subtitle") and len(unique_items) == 1:
+                unique_results = await self._call_individual(
+                    unique_items,
+                    mode,
+                    options,
+                    timing=stats,
+                    strip_subtitle_batch_prefix=(mode == "subtitle"),
+                )
+            else:
+                chunks = self._chunk_items(unique_items, settings.MAX_BATCH_CHARS)
+                logger.info(
+                    "Batch split into %d chunk(s) for %d unique uncached items (%d total uncached)",
+                    len(chunks), len(unique_items), len(uncached_items),
+                )
+                unique_results = {}
+                parse_failed_ids: set[str] = set()
+                for chunk in chunks:
+                    parsed = await self._generate_and_parse_chunk(
+                        chunk, mode, options, timing=stats
+                    )
+                    if parsed is None:
+                        parse_failed_ids.update(item.id for item in chunk)
+                        t_fb = time.perf_counter()
+                        stats["fallback_items"] += len(chunk)
+                        stats["extra_llm_calls"] += len(chunk)
+                        unique_results.update(
+                            await self._call_individual(chunk, mode, options, timing=stats)
+                        )
+                        stats["fallback_ms"] += (time.perf_counter() - t_fb) * 1000.0
+                        continue
+                    chunk_results, chunk_cache_entries = self._process_parsed_chunk(
+                        chunk, parsed, mode, profile, timing=stats
+                    )
+                    unique_results.update(chunk_results)
+                    await self._cache_batch_entries(chunk_cache_entries, timing=stats)
+
+                missing_items = [item for item in unique_items if item.id not in unique_results]
+                if missing_items:
+                    t_fb = time.perf_counter()
+                    retryable = [item for item in missing_items if item.id not in parse_failed_ids]
+                    if len(retryable) > 1:
+                        unique_results.update(
+                            await self._retry_missing_as_batches(
+                                retryable, mode, profile, options, timing=stats
+                            )
+                        )
+                    still_missing = [item for item in missing_items if item.id not in unique_results]
+                    if still_missing:
+                        stats["fallback_items"] += len(still_missing)
+                        stats["extra_llm_calls"] += len(still_missing)
+                        unique_results.update(
+                            await self._call_individual(
+                                still_missing, mode, options, timing=stats
+                            )
+                        )
+                    stats["fallback_ms"] += (time.perf_counter() - t_fb) * 1000.0
+
+            translated_results = {
+                dup.id: (rep_val if (rep_val := unique_results.get(group[0].id)) is not None else dup.text)
+                for group in norm_groups.values()
+                for dup in group
+            }
+            translated_results.update(cached_results)
+            translated_results.update(skipped_translations)
+            return translated_results
+        finally:
+            self.last_timing = _finalize_timing_stats(stats, total_start)
 
     def _deduplicate_items(self, items: list[TranslateItem]):
         return _deduplicate_items(items)
@@ -222,64 +502,139 @@ class TranslatorService:
         options: OllamaOptionsPayload | None = None,
         *,
         micro_batch_size: int | None = None,
+        timing: dict[str, Any] | None = None,
     ) -> AsyncIterator[list[tuple[str, str, bool]]]:
         """Stream translated items in progressive waves: (item_id, translated_text, is_cached)."""
-        skipped_translations, translatable_items = split_skippable_items(
-            items, mode, should_skip_translation
-        )
-        profile = self.translation_profile(options)
-        cached_results: dict[str, str] = {}
-        uncached_items: list[TranslateItem] = []
-        if translatable_items:
-            cached_results, uncached_items = await self._lookup_batch_cache(translatable_items, mode, profile)
-            if cached_results:
-                logger.info("Batch cache: %d hits, %d misses", len(cached_results), len(uncached_items))
+        total_start = time.perf_counter()
+        stats = _ensure_timing_stats(timing)
+        stats["total_items"] = len(items)
 
-        wave1 = [
-            (item.id, skipped_translations[item.id], False)
-            if item.id in skipped_translations
-            else (item.id, cached_results[item.id], True)
-            for item in items
-            if item.id in skipped_translations or item.id in cached_results
-        ]
-        if wave1:
-            yield wave1
-        if not uncached_items:
-            return
+        try:
+            t_skip = time.perf_counter()
+            skipped_translations, translatable_items = split_skippable_items(
+                items, mode, should_skip_translation
+            )
+            stats["skip_ms"] += (time.perf_counter() - t_skip) * 1000.0
+            stats["skipped_count"] = len(skipped_translations)
 
-        norm_groups, item_norm_key, unique_items = self._deduplicate_items(uncached_items)
-        chunks = self._build_micro_chunks(unique_items, micro_batch_size)
-        logger.info(
-            "Streaming batch split into %d micro-chunk(s) for %d unique uncached items (%d total uncached)",
-            len(chunks), len(unique_items), len(uncached_items),
-        )
+            profile = self.translation_profile(options)
+            cached_results: dict[str, str] = {}
+            uncached_items: list[TranslateItem] = []
+            norm_groups: dict[str, list[TranslateItem]] = {}
+            item_norm_key: dict[str, str] = {}
+            unique_items: list[TranslateItem] = []
 
-        def _expand_wave(chunk_items: list[TranslateItem], resolved: dict[str, str]):
-            return [
-                (dup_item.id, resolved[rep_item.id], False)
-                for rep_item in chunk_items
-                if rep_item.id in resolved
-                for dup_item in norm_groups[item_norm_key[rep_item.id]]
+            if translatable_items:
+                t_dedup = time.perf_counter()
+                norm_groups, item_norm_key, unique_translatable = self._deduplicate_items(
+                    translatable_items
+                )
+                stats["dedup_ms"] += (time.perf_counter() - t_dedup) * 1000.0
+
+                t_cache = time.perf_counter()
+                cached_unique, uncached_unique = await self._lookup_batch_cache(
+                    unique_translatable, mode, profile
+                )
+                stats["cache_lookup_ms"] += (time.perf_counter() - t_cache) * 1000.0
+
+                for rep_item in unique_translatable:
+                    group = norm_groups[item_norm_key[rep_item.id]]
+                    if rep_item.id in cached_unique:
+                        cached_val = cached_unique[rep_item.id]
+                        for dup_item in group:
+                            cached_results[dup_item.id] = cached_val
+                    else:
+                        unique_items.append(rep_item)
+                        uncached_items.extend(group)
+
+                stats["cache_hits"] = len(cached_results)
+                stats["cache_misses"] = len(uncached_items)
+                if cached_results:
+                    logger.info("Batch cache: %d hits, %d misses", len(cached_results), len(uncached_items))
+
+            wave1 = [
+                (item.id, skipped_translations[item.id], False)
+                if item.id in skipped_translations
+                else (item.id, cached_results[item.id], True)
+                for item in items
+                if item.id in skipped_translations or item.id in cached_results
             ]
+            if wave1:
+                yield wave1
+            if not unique_items:
+                return
 
-        for chunk in chunks:
-            if mode == "explain" and len(chunk) == 1:
-                if wave := _expand_wave(chunk, await self._translate_items_individually(chunk, mode, options)):
-                    yield wave
-                continue
-            parsed = await self._generate_and_parse_chunk(chunk, mode, options)
-            if parsed is None:
-                if wave := _expand_wave(chunk, await self._translate_items_individually(chunk, mode, options)):
-                    yield wave
-                continue
-            chunk_results, chunk_cache_entries = self._process_parsed_chunk(chunk, parsed, mode, profile)
-            await self._cache_batch_entries(chunk_cache_entries)
-            if resolved_items := [item for item in chunk if item.id in chunk_results]:
-                if wave := _expand_wave(resolved_items, chunk_results):
-                    yield wave
-            if missing_items := [item for item in chunk if item.id not in chunk_results]:
-                if wave := _expand_wave(missing_items, await self._translate_items_individually(missing_items, mode, options)):
-                    yield wave
+            stats["unique_uncached"] = len(unique_items)
+            chunks = self._build_micro_chunks(unique_items, micro_batch_size)
+            logger.info(
+                "Streaming batch split into %d micro-chunk(s) for %d unique uncached items (%d total uncached)",
+                len(chunks), len(unique_items), len(uncached_items),
+            )
+
+            def _expand_wave(chunk_items: list[TranslateItem], resolved: dict[str, str]):
+                return [
+                    (dup_item.id, resolved[rep_item.id], False)
+                    for rep_item in chunk_items
+                    if rep_item.id in resolved
+                    for dup_item in norm_groups[item_norm_key[rep_item.id]]
+                ]
+
+            for chunk in chunks:
+                if mode in ("explain", "subtitle") and len(chunk) == 1:
+                    resolved = await self._call_individual(
+                        chunk,
+                        mode,
+                        options,
+                        timing=stats,
+                        strip_subtitle_batch_prefix=(mode == "subtitle"),
+                    )
+                    if wave := _expand_wave(chunk, resolved):
+                        yield wave
+                    continue
+                parsed = await self._generate_and_parse_chunk(
+                    chunk, mode, options, timing=stats
+                )
+                if parsed is None:
+                    t_fb = time.perf_counter()
+                    stats["fallback_items"] += len(chunk)
+                    stats["extra_llm_calls"] += len(chunk)
+                    resolved = await self._call_individual(
+                        chunk, mode, options, timing=stats
+                    )
+                    stats["fallback_ms"] += (time.perf_counter() - t_fb) * 1000.0
+                    if wave := _expand_wave(chunk, resolved):
+                        yield wave
+                    continue
+                chunk_results, chunk_cache_entries = self._process_parsed_chunk(
+                    chunk, parsed, mode, profile, timing=stats
+                )
+                await self._cache_batch_entries(chunk_cache_entries, timing=stats)
+                if resolved_items := [item for item in chunk if item.id in chunk_results]:
+                    if wave := _expand_wave(resolved_items, chunk_results):
+                        yield wave
+                if missing_items := [item for item in chunk if item.id not in chunk_results]:
+                    t_fb = time.perf_counter()
+                    fallback_results: dict[str, str] = {}
+                    if len(missing_items) > 1:
+                        fallback_results.update(
+                            await self._retry_missing_as_batches(
+                                missing_items, mode, profile, options, timing=stats
+                            )
+                        )
+                    still_missing = [item for item in missing_items if item.id not in fallback_results]
+                    if still_missing:
+                        stats["fallback_items"] += len(still_missing)
+                        stats["extra_llm_calls"] += len(still_missing)
+                        fallback_results.update(
+                            await self._call_individual(
+                                still_missing, mode, options, timing=stats
+                            )
+                        )
+                    stats["fallback_ms"] += (time.perf_counter() - t_fb) * 1000.0
+                    if wave := _expand_wave(missing_items, fallback_results):
+                        yield wave
+        finally:
+            self.last_timing = _finalize_timing_stats(stats, total_start)
 
     def _chunk_items(self, items: list[TranslateItem], max_chars: int) -> list[list[TranslateItem]]:
         return _chunk_items(items, max_chars)
@@ -328,27 +683,48 @@ class TranslatorService:
         options: OllamaOptionsPayload | None = None,
     ) -> dict[str, str]:
         """Translate items one by one as fallback after cache/skip filtering."""
+        timing = _ACTIVE_TIMING.get()
+        strip_subtitle_batch_prefix = _STRIP_SUBTITLE_PREFIX.get()
         resolved_profile = self.translation_profile(options)
         results: dict[str, str] = {}
         cache_entries: list[tuple[str, str, str, str]] = []
         try:
             for item in items:
                 try:
+                    t_build = time.perf_counter()
                     prompt_text, code_map = (
                         _mask_inline_code(item.text) if mode in ("translate", "subtitle") else (item.text, {})
                     )
-                    result = await self._generate(build_prompt(text=prompt_text, mode=mode), options)
+                    prompt = build_prompt(text=prompt_text, mode=mode)
+                    if timing is not None:
+                        timing["prompt_build_ms"] += (time.perf_counter() - t_build) * 1000.0
+                    result = await self._generate(prompt, options, timing=timing)
+                    if strip_subtitle_batch_prefix:
+                        result = _strip_single_subtitle_batch_prefix(item.text, result)
+                    t_qa = time.perf_counter()
                     unmasked = _unmask_inline_code(result, code_map) or ""
                     sanitized = self._sanitize_model_output(original_text=item.text, translated_text=unmasked)
-                    validated, feedback = self._run_qa_pipeline(
-                        item.text, sanitized, mode=mode, skip_leak_check=True
-                    )
+                    glossary_sink = [0.0]
+                    glossary_token = set_glossary_timing_sink(glossary_sink) if timing is not None else None
+                    try:
+                        validated, feedback = self._run_qa_pipeline(
+                            item.text, sanitized, mode=mode, skip_leak_check=True
+                        )
+                    finally:
+                        if glossary_token is not None:
+                            reset_glossary_timing_sink(glossary_token)
+                    if timing is not None:
+                        total_qa_ms = (time.perf_counter() - t_qa) * 1000.0
+                        timing["glossary_ms"] += glossary_sink[0]
+                        timing["qa_ms"] += max(0.0, total_qa_ms - glossary_sink[0])
                     results[item.id] = validated or item.text
                     if validated is not None:
                         cache_entries.append((item.text, mode, validated, resolved_profile))
                     elif feedback == UNCHANGED_RESULT_FEEDBACK:
+                        _record_qa_reject(timing, feedback)
                         logger.info("Single item unchanged id=%s; keeping the original text.", item.id)
                     elif feedback:
+                        _record_qa_reject(timing, feedback)
                         logger.warning("Single item QA rejected id=%s: %s", item.id, feedback)
                 except OllamaError:
                     raise
@@ -356,5 +732,5 @@ class TranslatorService:
                     logger.warning("Single item translation failed for id=%s: %s", item.id, exc)
                     results[item.id] = item.text
         finally:
-            await self._cache_batch_entries(cache_entries)
+            await self._cache_batch_entries(cache_entries, timing=timing)
         return results

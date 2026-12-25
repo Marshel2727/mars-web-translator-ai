@@ -5,6 +5,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import time
 try:
     import re._parser as _sre_parse
 except ImportError:  # pragma: no cover
@@ -14,6 +15,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 _GLOSSARY_PATH = Path(__file__).resolve().parent.parent / "data" / "glossary.json"
+_STAT_TTL_SECONDS = 1.0
 
 _VALID_CASE_MODES = frozenset({"exact", "match_first", "preserve_allcaps"})
 _INDEX_WORD_RE = re.compile(r"[a-z0-9]+")
@@ -272,6 +274,7 @@ class GlossaryService:
     _loaded_digest: str | None = None
     _cached_stat: tuple[str, int, int] | None = None
     _cached_digest: str | None = None
+    _cached_stat_checked_at: float = 0.0
 
     @classmethod
     def _load(cls) -> list[dict]:
@@ -498,13 +501,24 @@ class GlossaryService:
         cls._loaded_digest = None
         cls._cached_stat = None
         cls._cached_digest = None
+        cls._cached_stat_checked_at = 0.0
         cls._load()
 
     @classmethod
     def digest(cls) -> str:
+        now = time.monotonic()
+        path_str = str(_GLOSSARY_PATH)
+        if (
+            cls._cached_digest is not None
+            and cls._cached_stat is not None
+            and cls._cached_stat[0] == path_str
+            and (now - cls._cached_stat_checked_at) < _STAT_TTL_SECONDS
+        ):
+            return cls._cached_digest
         try:
             st = _GLOSSARY_PATH.stat()
-            stat_key = (str(_GLOSSARY_PATH), st.st_mtime_ns, st.st_size)
+            stat_key = (path_str, st.st_mtime_ns, st.st_size)
+            cls._cached_stat_checked_at = now
             if stat_key == cls._cached_stat and cls._cached_digest is not None:
                 return cls._cached_digest
             content = _GLOSSARY_PATH.read_bytes()
@@ -513,5 +527,6 @@ class GlossaryService:
             return cls._cached_digest
         except OSError:
             cls._cached_stat = None
+            cls._cached_stat_checked_at = 0.0
             cls._cached_digest = hashlib.sha256(b"").hexdigest()
             return cls._cached_digest

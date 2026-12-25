@@ -1,16 +1,17 @@
 import {
-  BACKGROUND_BATCH_SIZE,
   BACKGROUND_TRANSLATE_DELAY_MS,
   MAX_BACKGROUND_NODES_PER_SCAN,
   MAX_BATCH_SIZE,
   MAX_BATCH_TOTAL_CHARS,
   MAX_PRIORITY_NODES_PER_SCAN,
-  PRIORITY_MICRO_BATCH_SIZE,
   PRIORITY_TRANSLATE_DELAY_MS,
 } from '~/utils/constants';
 import type { DomScanner } from '../dom_scanner';
 import type { TextReplacer } from '../text_replacer';
 import type { ContentTranslationState, QueueType } from './types';
+
+const PRIORITY_MAX_WAIT_MS = 500;
+const BACKGROUND_MAX_WAIT_MS = 2500;
 
 function isElementInViewportRect(el: Element): boolean {
   const rect = el.getBoundingClientRect();
@@ -61,6 +62,9 @@ export function createQueueScheduler({
   const visibleElements = new Set<Element>();
   const trackedByObserver = new WeakSet<Element>();
   const ioKnownVisibility = new WeakMap<Element, boolean>();
+  const validatedNodeText = new WeakMap<Text, string>();
+  let priorityFirstScheduleAt: number | null = null;
+  let backgroundFirstScheduleAt: number | null = null;
   let intersectionObserver: IntersectionObserver | null =
     typeof IntersectionObserver === 'function'
       ? new IntersectionObserver(
@@ -143,6 +147,7 @@ export function createQueueScheduler({
       queue.push(node);
       queueSet.add(node);
       state.queuedNodeSet.add(node);
+      validatedNodeText.set(node, (node.nodeValue ?? '').trim());
       queuedCount += 1;
     }
 
@@ -159,11 +164,9 @@ export function createQueueScheduler({
     const configuredBatchSize = Number.isFinite(state.maxBatchSize)
       ? state.maxBatchSize
       : MAX_BATCH_SIZE;
-    const queueCap =
-      queueType === 'priority' ? PRIORITY_MICRO_BATCH_SIZE : BACKGROUND_BATCH_SIZE;
     const batchSize = Math.max(
       1,
-      Math.min(configuredBatchSize, MAX_BATCH_SIZE, queueCap),
+      Math.min(configuredBatchSize, MAX_BATCH_SIZE),
     );
 
     let totalChars = 0;
@@ -172,40 +175,71 @@ export function createQueueScheduler({
       if (!node) continue;
       queueSet.delete(node);
 
-      if (
-        !domScanner.isTranslatableNode(
-          node,
-          {
-            isElementFrozen,
-            visibleElements: intersectionObserver ? visibleElements : undefined,
-          },
-          state.originalTextMap,
-          scanCache,
-        )
-      ) {
-        state.queuedNodeSet.delete(node);
-        continue;
-      }
+      const parentEl = node.parentElement;
+      const nodeText = (node.nodeValue ?? '').trim();
+      const alreadyValidated =
+        Boolean(nodeText) && validatedNodeText.get(node) === nodeText;
 
-      if (queueType === 'priority') {
-        const parentEl = node.parentElement;
-        const inViewport =
-          parentEl && intersectionObserver && ioKnownVisibility.has(parentEl)
-            ? Boolean(ioKnownVisibility.get(parentEl))
-            : parentEl && scanCache.has(parentEl)
-              ? Boolean(scanCache.get(parentEl)?.inViewport)
-              : isParentCurrentlyInViewport(parentEl);
-        if (!inViewport) {
-          if (!state.backgroundNodeSet.has(node)) {
-            state.backgroundQueue.push(node);
-            state.backgroundNodeSet.add(node);
-          }
-          state.queuedNodeSet.add(node);
+      let inViewport = false;
+      if (alreadyValidated) {
+        const connected =
+          parentEl &&
+          (typeof parentEl.isConnected === 'boolean'
+            ? parentEl.isConnected
+            : Boolean(document.body?.contains(parentEl)));
+        if (
+          !parentEl ||
+          !connected ||
+          state.originalTextMap.has(node) ||
+          isElementFrozen?.(parentEl)
+        ) {
+          state.queuedNodeSet.delete(node);
+          validatedNodeText.delete(node);
           continue;
+        }
+        if (queueType === 'priority') {
+          inViewport =
+            intersectionObserver && ioKnownVisibility.has(parentEl)
+              ? Boolean(ioKnownVisibility.get(parentEl))
+              : isParentCurrentlyInViewport(parentEl);
+        }
+      } else {
+        if (
+          !domScanner.isTranslatableNode(
+            node,
+            {
+              isElementFrozen,
+              visibleElements: intersectionObserver ? visibleElements : undefined,
+            },
+            state.originalTextMap,
+            scanCache,
+          )
+        ) {
+          state.queuedNodeSet.delete(node);
+          validatedNodeText.delete(node);
+          continue;
+        }
+        validatedNodeText.set(node, nodeText);
+        if (queueType === 'priority') {
+          inViewport =
+            parentEl && intersectionObserver && ioKnownVisibility.has(parentEl)
+              ? Boolean(ioKnownVisibility.get(parentEl))
+              : parentEl && scanCache.has(parentEl)
+                ? Boolean(scanCache.get(parentEl)?.inViewport)
+                : isParentCurrentlyInViewport(parentEl);
         }
       }
 
-      const nodeCharLen = (node.nodeValue ?? '').trim().length;
+      if (queueType === 'priority' && !inViewport) {
+        if (!state.backgroundNodeSet.has(node)) {
+          state.backgroundQueue.push(node);
+          state.backgroundNodeSet.add(node);
+        }
+        state.queuedNodeSet.add(node);
+        continue;
+      }
+
+      const nodeCharLen = nodeText.length;
       if (batch.length > 0 && totalChars + nodeCharLen > MAX_BATCH_TOTAL_CHARS) {
         queue.unshift(node);
         queueSet.add(node);
@@ -295,6 +329,24 @@ export function createQueueScheduler({
   function scheduleViewportTranslate(delay = PRIORITY_TRANSLATE_DELAY_MS): void {
     if (!state.autoTranslateEnabled || !document.body) return;
 
+    const now = Date.now();
+    let effectiveDelay = delay;
+    if (delay <= 0) {
+      priorityFirstScheduleAt = null;
+    } else {
+      if (priorityFirstScheduleAt === null) {
+        priorityFirstScheduleAt = now;
+      }
+      const remainingMaxWait = Math.max(
+        0,
+        PRIORITY_MAX_WAIT_MS - (now - priorityFirstScheduleAt),
+      );
+      if (state.priorityTimer && remainingMaxWait === 0) {
+        return;
+      }
+      effectiveDelay = Math.min(delay, remainingMaxWait);
+    }
+
     if (state.priorityTimer) {
       clearTimeout(state.priorityTimer);
     }
@@ -303,13 +355,32 @@ export function createQueueScheduler({
 
     state.priorityTimer = setTimeout(() => {
       state.priorityTimer = null;
+      priorityFirstScheduleAt = null;
       enqueueViewportText();
       onScheduleQueueProcessing(0, pageToken);
-    }, delay);
+    }, effectiveDelay);
   }
 
   function scheduleBackgroundTranslate(delay = BACKGROUND_TRANSLATE_DELAY_MS): void {
     if (!state.autoTranslateEnabled || !document.body) return;
+
+    const now = Date.now();
+    let effectiveDelay = delay;
+    if (delay <= 0) {
+      backgroundFirstScheduleAt = null;
+    } else {
+      if (backgroundFirstScheduleAt === null) {
+        backgroundFirstScheduleAt = now;
+      }
+      const remainingMaxWait = Math.max(
+        0,
+        BACKGROUND_MAX_WAIT_MS - (now - backgroundFirstScheduleAt),
+      );
+      if (state.backgroundTimer && remainingMaxWait === 0) {
+        return;
+      }
+      effectiveDelay = Math.min(delay, remainingMaxWait);
+    }
 
     if (state.backgroundTimer) {
       clearTimeout(state.backgroundTimer);
@@ -319,9 +390,10 @@ export function createQueueScheduler({
 
     state.backgroundTimer = setTimeout(() => {
       state.backgroundTimer = null;
+      backgroundFirstScheduleAt = null;
       enqueueBackgroundText();
       onScheduleQueueProcessing(0, pageToken);
-    }, delay);
+    }, effectiveDelay);
   }
 
   function resetQueues(): void {
@@ -330,6 +402,8 @@ export function createQueueScheduler({
     state.queuedNodeSet.clear();
     state.priorityNodeSet.clear();
     state.backgroundNodeSet.clear();
+    priorityFirstScheduleAt = null;
+    backgroundFirstScheduleAt = null;
   }
 
   function clearTimers(): void {
@@ -342,6 +416,9 @@ export function createQueueScheduler({
       clearTimeout(state.backgroundTimer);
       state.backgroundTimer = null;
     }
+
+    priorityFirstScheduleAt = null;
+    backgroundFirstScheduleAt = null;
   }
 
   function dispose(): void {

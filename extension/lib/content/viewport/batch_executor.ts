@@ -20,6 +20,66 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const MAX_BATCH_PERF_SAMPLES = 50;
+
+export interface BatchPerfSample {
+  queueType: QueueType | 'direct';
+  itemCount: number;
+  microBatchSize: number;
+  ttftMs: number | null;
+  totalMs: number;
+  cacheHits: number;
+  appliedCount: number;
+  aborted: boolean;
+}
+
+export interface BatchPerfMetrics {
+  batchCount: number;
+  totalItemsSent: number;
+  totalCacheHits: number;
+  totalAppliedItems: number;
+  recentBatches: BatchPerfSample[];
+}
+
+const batchPerfMetrics: BatchPerfMetrics = {
+  batchCount: 0,
+  totalItemsSent: 0,
+  totalCacheHits: 0,
+  totalAppliedItems: 0,
+  recentBatches: [],
+};
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function recordBatchPerfSample(sample: BatchPerfSample): void {
+  batchPerfMetrics.batchCount += 1;
+  batchPerfMetrics.totalItemsSent += sample.itemCount;
+  batchPerfMetrics.totalCacheHits += sample.cacheHits;
+  batchPerfMetrics.totalAppliedItems += sample.appliedCount;
+  batchPerfMetrics.recentBatches.push(sample);
+  if (batchPerfMetrics.recentBatches.length > MAX_BATCH_PERF_SAMPLES) {
+    batchPerfMetrics.recentBatches.shift();
+  }
+  const g = globalThis as typeof globalThis & {
+    __marsPerfMetrics?: { ws?: unknown; batches?: BatchPerfMetrics };
+  };
+  g.__marsPerfMetrics = { ...(g.__marsPerfMetrics ?? {}), batches: batchPerfMetrics };
+}
+
+/**
+ * Returns a read-only snapshot of lightweight per-batch viewport translation metrics.
+ */
+export function getBatchPerfMetrics(): BatchPerfMetrics {
+  return {
+    ...batchPerfMetrics,
+    recentBatches: batchPerfMetrics.recentBatches.map((sample) => ({ ...sample })),
+  };
+}
+
 function isAbortError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const err = error as { name?: unknown; code?: unknown };
@@ -265,46 +325,129 @@ export function createBatchExecutor({
         (batchNodes.length <= PRIORITY_MICRO_BATCH_SIZE
           ? PRIORITY_MICRO_BATCH_SIZE
           : BACKGROUND_BATCH_SIZE);
+      const startedAt = nowMs();
+      let firstItemAt: number | null = null;
+      let cacheHits = 0;
 
-      const data = await api.translateBatchStream(uniqueItems, {
-        mode: 'translate',
-        microBatchSize,
-        signal,
-        onProfile: (profile, model) => {
-          if (pageToken !== state.activePageToken || signal?.aborted) return;
-          applyTranslationProfile(profile, model);
-        },
-        onItem: (item) => {
-          if (pageToken !== state.activePageToken || signal?.aborted) return;
-          if (item.translation_profile && item.model) {
-            applyTranslationProfile(item.translation_profile, item.model);
-          }
-          translatedCount += applyResultItems([item], false);
-        },
-      });
+      try {
+        const data = await api.translateBatchStream(uniqueItems, {
+          mode: 'translate',
+          microBatchSize,
+          signal,
+          onProfile: (profile, model) => {
+            if (pageToken !== state.activePageToken || signal?.aborted) return;
+            applyTranslationProfile(profile, model);
+          },
+          onItem: (item) => {
+            if (firstItemAt === null) {
+              firstItemAt = nowMs();
+            }
+            if (item.cached) {
+              cacheHits += 1;
+            }
+            if (pageToken !== state.activePageToken || signal?.aborted) return;
+            if (item.translation_profile && item.model) {
+              applyTranslationProfile(item.translation_profile, item.model);
+            }
+            translatedCount += applyResultItems([item], false);
+          },
+        });
+
+        if (pageToken !== state.activePageToken || signal?.aborted) {
+          recordBatchPerfSample({
+            queueType: activeBatchType ?? 'direct',
+            itemCount: uniqueItems.length,
+            microBatchSize,
+            ttftMs: firstItemAt !== null ? Math.round((firstItemAt - startedAt) * 100) / 100 : null,
+            totalMs: Math.round((nowMs() - startedAt) * 100) / 100,
+            cacheHits,
+            appliedCount: translatedCount,
+            aborted: true,
+          });
+          return translatedCount;
+        }
+
+        const dataModel = typeof data?.model === 'string' ? data.model : undefined;
+        applyTranslationProfile(data?.translation_profile, dataModel);
+        translatedCount += applyResultItems(data?.results || [], false);
+        recordBatchPerfSample({
+          queueType: activeBatchType ?? 'direct',
+          itemCount: uniqueItems.length,
+          microBatchSize,
+          ttftMs: firstItemAt !== null ? Math.round((firstItemAt - startedAt) * 100) / 100 : null,
+          totalMs: Math.round((nowMs() - startedAt) * 100) / 100,
+          cacheHits,
+          appliedCount: translatedCount,
+          aborted: false,
+        });
+        return translatedCount;
+      } catch (error) {
+        recordBatchPerfSample({
+          queueType: activeBatchType ?? 'direct',
+          itemCount: uniqueItems.length,
+          microBatchSize,
+          ttftMs: firstItemAt !== null ? Math.round((firstItemAt - startedAt) * 100) / 100 : null,
+          totalMs: Math.round((nowMs() - startedAt) * 100) / 100,
+          cacheHits,
+          appliedCount: translatedCount,
+          aborted: isAbortError(error) || Boolean(signal?.aborted),
+        });
+        throw error;
+      }
+    }
+
+    const startedAt = nowMs();
+    try {
+      const data = signal
+        ? await api.translateBatch(uniqueItems, 'translate', signal)
+        : await api.translateBatch(uniqueItems);
 
       if (pageToken !== state.activePageToken || signal?.aborted) {
-        return translatedCount;
+        recordBatchPerfSample({
+          queueType: activeBatchType ?? 'direct',
+          itemCount: uniqueItems.length,
+          microBatchSize: uniqueItems.length,
+          ttftMs: null,
+          totalMs: Math.round((nowMs() - startedAt) * 100) / 100,
+          cacheHits: 0,
+          appliedCount: 0,
+          aborted: true,
+        });
+        return 0;
       }
 
-      const dataModel = typeof data?.model === 'string' ? data.model : undefined;
-      applyTranslationProfile(data?.translation_profile, dataModel);
-      translatedCount += applyResultItems(data?.results || [], false);
+      const dataModel = typeof data.model === 'string' ? data.model : undefined;
+      applyTranslationProfile(data.translation_profile, dataModel);
+      const cacheHits = (data.results || []).reduce(
+        (acc, item) => acc + (item.cached ? 1 : 0),
+        0,
+      );
+      translatedCount += applyResultItems(data.results || []);
+      const totalMs = Math.round((nowMs() - startedAt) * 100) / 100;
+      recordBatchPerfSample({
+        queueType: activeBatchType ?? 'direct',
+        itemCount: uniqueItems.length,
+        microBatchSize: uniqueItems.length,
+        ttftMs: totalMs,
+        totalMs,
+        cacheHits,
+        appliedCount: translatedCount,
+        aborted: false,
+      });
       return translatedCount;
+    } catch (error) {
+      recordBatchPerfSample({
+        queueType: activeBatchType ?? 'direct',
+        itemCount: uniqueItems.length,
+        microBatchSize: uniqueItems.length,
+        ttftMs: null,
+        totalMs: Math.round((nowMs() - startedAt) * 100) / 100,
+        cacheHits: 0,
+        appliedCount: translatedCount,
+        aborted: isAbortError(error) || Boolean(signal?.aborted),
+      });
+      throw error;
     }
-
-    const data = signal
-      ? await api.translateBatch(uniqueItems, 'translate', signal)
-      : await api.translateBatch(uniqueItems);
-
-    if (pageToken !== state.activePageToken || signal?.aborted) {
-      return 0;
-    }
-
-    const dataModel = typeof data.model === 'string' ? data.model : undefined;
-    applyTranslationProfile(data.translation_profile, dataModel);
-    translatedCount += applyResultItems(data.results || []);
-    return translatedCount;
   }
 
   function scheduleQueueProcessing(

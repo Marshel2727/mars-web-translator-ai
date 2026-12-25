@@ -40,7 +40,7 @@ interface MarsXMLHttpRequest extends XMLHttpRequest {
   _marsLoadListener?: () => void;
 }
 
-type InterceptedSubtitleType = SubtitleFormatType | 'cue';
+type InterceptedSubtitleType = SubtitleFormatType | 'cue' | 'cue-batch';
 
 interface PendingTranslationEntry {
   resolve: (result: { text: string; cacheable: boolean }) => void;
@@ -71,9 +71,48 @@ type MarsTextTrackCueWithState = TextTrackCue & {
 };
 
 const MAX_CACHE_SIZE = 200;
+const ADD_CUE_DEBOUNCE_MS = 80;
 const INACTIVITY_TIMEOUT_BASE_MS = 25000;
 const INACTIVITY_TIMEOUT_PER_CHAR_MS = 25;
 const INACTIVITY_TIMEOUT_MAX_MS = 45000;
+
+interface PendingAddCueEntry {
+  cue: MarsTextTrackCueWithState & { text?: string };
+  originalText: string;
+  startEpoch: number;
+}
+
+interface MarsSubtitleMetrics {
+  addCueCount: number;
+  addCueFlushedBatches: number;
+  addCueCacheHits: number;
+  addCueDedupSaved: number;
+  ttfcMs: number | null;
+  lastSeekToCaptionMs: number | null;
+  seekAborts: number;
+  seekAbortsSkipped: number;
+  dedupSaved: number;
+  cacheHits: number;
+}
+
+function getSubtitleMetrics(): MarsSubtitleMetrics {
+  const g = globalThis as typeof globalThis & { __marsSubtitleMetrics?: MarsSubtitleMetrics };
+  if (!g.__marsSubtitleMetrics) {
+    g.__marsSubtitleMetrics = {
+      addCueCount: 0,
+      addCueFlushedBatches: 0,
+      addCueCacheHits: 0,
+      addCueDedupSaved: 0,
+      ttfcMs: null,
+      lastSeekToCaptionMs: null,
+      seekAborts: 0,
+      seekAbortsSkipped: 0,
+      dedupSaved: 0,
+      cacheHits: 0,
+    };
+  }
+  return g.__marsSubtitleMetrics;
+}
 
 const OVERRIDDEN_XHR_PROPS = [
   'readyState',
@@ -192,6 +231,9 @@ export function installSubtitleInterceptor(): void {
   const replayInFlightUrls = new Set<string>();
   const passiveTimedtextBuffer: PassiveTimedtextEntry[] = [];
   const queuedEarlyRequests: QueuedEarlyRequest[] = [];
+  const pendingAddCues: PendingAddCueEntry[] = [];
+  let addCueDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let addCueBatchSeq = 0;
   let cacheEpoch = 0;
   let passthroughTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -250,6 +292,11 @@ export function installSubtitleInterceptor(): void {
   function clearPendingAndCache(): void {
     cacheEpoch += 1;
     queuedEarlyRequests.length = 0;
+    pendingAddCues.length = 0;
+    if (addCueDebounceTimer) {
+      clearTimeout(addCueDebounceTimer);
+      addCueDebounceTimer = null;
+    }
     streamedUrls.clear();
     replayInFlightUrls.clear();
     const pendingEntries = Array.from(pendingTranslations.values());
@@ -357,12 +404,23 @@ export function installSubtitleInterceptor(): void {
     }
   });
 
+  function getCache(key: string): string | undefined {
+    const val = translationCache.get(key);
+    if (val !== undefined) {
+      translationCache.delete(key);
+      translationCache.set(key, val);
+    }
+    return val;
+  }
+
   function setCache(url: string, content: string): void {
-    if (translationCache.size >= MAX_CACHE_SIZE) {
+    if (translationCache.has(url)) {
+      translationCache.delete(url);
+    }
+    while (translationCache.size >= MAX_CACHE_SIZE) {
       const firstKey = translationCache.keys().next().value;
-      if (firstKey !== undefined) {
-        translationCache.delete(firstKey);
-      }
+      if (firstKey === undefined) break;
+      translationCache.delete(firstKey);
     }
     translationCache.set(url, content);
   }
@@ -380,7 +438,7 @@ export function installSubtitleInterceptor(): void {
     subtitleType: InterceptedSubtitleType,
     loadMethod: 'fetch' | 'xhr' | 'cue' = 'fetch',
   ): Promise<string> {
-    const cached = translationCache.get(url);
+    const cached = getCache(url);
     if (cached !== undefined) {
       return Promise.resolve(cached);
     }
@@ -1051,6 +1109,84 @@ export function installSubtitleInterceptor(): void {
 
   if (typeof window.TextTrack !== 'undefined' && window.TextTrack.prototype.addCue) {
     const originalAddCue = window.TextTrack.prototype.addCue;
+
+    const flushPendingAddCues = (): void => {
+      addCueDebounceTimer = null;
+      if (pendingAddCues.length === 0) return;
+
+      const batch = pendingAddCues.splice(0, pendingAddCues.length);
+      if (!win._marsSubtitleTranslationEnabled || win._marsSubtitlePassthrough) return;
+
+      const activeBatch = batch.filter((entry) => entry.startEpoch === cacheEpoch);
+      if (activeBatch.length === 0) return;
+
+      const metrics = getSubtitleMetrics();
+      const cuesById = new Map<string, PendingAddCueEntry[]>();
+      const idByText = new Map<string, string>();
+      const uniqueItems: Array<{ id: string; text: string }> = [];
+
+      for (const entry of activeBatch) {
+        const cacheKey = `addCue:${entry.originalText}`;
+        const cached = getCache(cacheKey);
+        if (cached !== undefined) {
+          metrics.addCueCacheHits += 1;
+          entry.cue.text = cached;
+          continue;
+        }
+
+        let itemId = idByText.get(entry.originalText);
+        if (!itemId) {
+          itemId = `ac_${uniqueItems.length}`;
+          idByText.set(entry.originalText, itemId);
+          uniqueItems.push({ id: itemId, text: entry.originalText });
+          cuesById.set(itemId, [entry]);
+        } else {
+          metrics.addCueDedupSaved += 1;
+          cuesById.get(itemId)!.push(entry);
+        }
+      }
+
+      if (uniqueItems.length === 0) return;
+      metrics.addCueFlushedBatches += 1;
+
+      const batchEpoch = cacheEpoch;
+      const batchKey = `addCueBatch:${++addCueBatchSeq}`;
+      const payload = JSON.stringify(uniqueItems);
+
+      getOrStartTranslation(batchKey, payload, 'cue-batch', 'cue')
+        .then((translatedPayload) => {
+          if (
+            batchEpoch !== cacheEpoch ||
+            !win._marsSubtitleTranslationEnabled ||
+            win._marsSubtitlePassthrough
+          ) {
+            return;
+          }
+          let translatedMap: Record<string, string> | null = null;
+          try {
+            const parsed = JSON.parse(translatedPayload) as unknown;
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              translatedMap = parsed as Record<string, string>;
+            }
+          } catch {
+            translatedMap = null;
+          }
+          if (!translatedMap) return;
+
+          for (const item of uniqueItems) {
+            const translatedText = translatedMap[item.id];
+            if (typeof translatedText !== 'string' || !translatedText) continue;
+            setCache(`addCue:${item.text}`, translatedText);
+            for (const entry of cuesById.get(item.id) ?? []) {
+              if (entry.startEpoch === cacheEpoch) {
+                entry.cue.text = translatedText;
+              }
+            }
+          }
+        })
+        .catch(() => {});
+    };
+
     window.TextTrack.prototype.addCue = function (cue: TextTrackCue): void {
       const marsCue = cue as MarsTextTrackCueWithState & { text?: string };
       const isAllowedCue =
@@ -1062,21 +1198,24 @@ export function installSubtitleInterceptor(): void {
         const originalText = marsCue.text;
         marsCue._marsTranslated = true;
 
-        const cacheKey = `addCue:${originalText}`;
-        const startEpoch = cacheEpoch;
+        const metrics = getSubtitleMetrics();
+        metrics.addCueCount += 1;
 
-        getOrStartTranslation(cacheKey, originalText, 'cue', 'cue')
-          .then((translatedText) => {
-            if (
-              translatedText &&
-              startEpoch === cacheEpoch &&
-              win._marsSubtitleTranslationEnabled &&
-              !win._marsSubtitlePassthrough
-            ) {
-              marsCue.text = translatedText;
-            }
-          })
-          .catch(() => {});
+        const cached = getCache(`addCue:${originalText}`);
+        if (cached !== undefined) {
+          metrics.addCueCacheHits += 1;
+          marsCue.text = cached;
+        } else {
+          pendingAddCues.push({
+            cue: marsCue,
+            originalText,
+            startEpoch: cacheEpoch,
+          });
+          if (addCueDebounceTimer) {
+            clearTimeout(addCueDebounceTimer);
+          }
+          addCueDebounceTimer = setTimeout(flushPendingAddCues, ADD_CUE_DEBOUNCE_MS);
+        }
       }
       originalAddCue.call(this, cue);
     };

@@ -250,10 +250,19 @@ export function createGenericCaptionObserver({
     }
 
     const direct = captionCache.get(trimmed);
-    if (direct !== undefined) return direct;
+    if (direct !== undefined) {
+      captionCache.delete(trimmed);
+      captionCache.set(trimmed, direct);
+      return direct;
+    }
     const collapsed = collapseWhitespace(trimmed);
     if (collapsed && collapsed !== trimmed) {
-      return captionCache.get(collapsed);
+      const collapsedHit = captionCache.get(collapsed);
+      if (collapsedHit !== undefined) {
+        captionCache.delete(collapsed);
+        captionCache.set(collapsed, collapsedHit);
+        return collapsedHit;
+      }
     }
     return undefined;
   }
@@ -328,6 +337,11 @@ export function createGenericCaptionObserver({
     }
     if (Date.now() < backoffUntil) {
       pendingTexts.clear();
+      return;
+    }
+
+    // Single-flight guard: avoid overlapping/orphaned requests on live caption updates.
+    if (activeFetchController) {
       return;
     }
 

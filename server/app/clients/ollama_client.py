@@ -1,6 +1,8 @@
 import asyncio
+import contextvars
 import logging
 import time
+import weakref
 from typing import Any
 
 import httpx
@@ -69,13 +71,39 @@ def _to_nonneg_int(value: Any) -> int:
     return max(0, parsed)
 
 
+_last_generate_stats_var: contextvars.ContextVar[dict[str, Any] | None] = (
+    contextvars.ContextVar("ollama_last_generate_stats", default=None)
+)
+_last_retry_count_var: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "ollama_last_retry_count", default=0
+)
+
+
 class OllamaClient:
     _client: httpx.AsyncClient | None = None
+    _semaphores: weakref.WeakKeyDictionary[
+        asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]
+    ] = weakref.WeakKeyDictionary()
 
     def __init__(self, model: str | None = None):
         self.base_url = settings.OLLAMA_BASE_URL.rstrip("/")
         self.model = model or settings.OLLAMA_MODEL
         self.last_generate_stats: dict[str, Any] | None = None
+
+    @staticmethod
+    def current_generate_stats() -> dict[str, Any] | None:
+        return _last_generate_stats_var.get()
+
+    @classmethod
+    def _get_semaphore(cls) -> asyncio.Semaphore:
+        limit = max(1, int(settings.OLLAMA_MAX_CONCURRENCY))
+        loop = asyncio.get_running_loop()
+        cached = cls._semaphores.get(loop)
+        if cached is None or cached[0] != limit:
+            sem = asyncio.Semaphore(limit)
+            cls._semaphores[loop] = (limit, sem)
+            return sem
+        return cached[1]
 
     @classmethod
     def client(cls) -> httpx.AsyncClient:
@@ -100,12 +128,15 @@ class OllamaClient:
         if cls._client is not None:
             await cls._client.aclose()
             cls._client = None
+        cls._semaphores.clear()
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         url = f"{self.base_url}{path}"
         last_error: Exception | None = None
+        _last_retry_count_var.set(0)
 
         for attempt in range(_MAX_ATTEMPTS):
+            _last_retry_count_var.set(attempt)
             try:
                 response = await self.client().request(method, url, **kwargs)
                 if response.status_code >= 400:
@@ -241,7 +272,15 @@ class OllamaClient:
             "num_predict": settings.DEFAULT_NUM_PREDICT,
         }
         if options:
-            for key in {"num_ctx", "num_predict", "temperature", "top_p"}:
+            for key in {
+                "num_ctx",
+                "num_predict",
+                "temperature",
+                "top_p",
+                "repeat_penalty",
+                "top_k",
+                "stop",
+            }:
                 if options.get(key) is not None:
                     base_options[key] = options[key]
 
@@ -257,32 +296,62 @@ class OllamaClient:
             payload["format"] = response_format
 
         started = time.perf_counter()
-        response = await self._request("POST", "/api/generate", json=payload)
+        retry_token = _last_retry_count_var.set(0)
+        try:
+            semaphore = self._get_semaphore()
+            async with semaphore:
+                queue_wait_ms = (time.perf_counter() - started) * 1000.0
+                http_started = time.perf_counter()
+                response = await self._request("POST", "/api/generate", json=payload)
+                http_elapsed_ms = (time.perf_counter() - http_started) * 1000.0
+                retry_count = _last_retry_count_var.get()
+        finally:
+            _last_retry_count_var.reset(retry_token)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         data = _parse_json_object(response)
         eval_count = data.get("eval_count")
         eval_duration = data.get("eval_duration")
         prompt_eval_count = data.get("prompt_eval_count")
+        prompt_eval_duration = data.get("prompt_eval_duration")
+        load_duration = data.get("load_duration")
+        total_duration = data.get("total_duration")
+        done_reason = data.get("done_reason")
         tok_per_sec = (
             round(eval_count / (eval_duration / 1_000_000_000), 1)
             if _is_int(eval_count) and _is_int(eval_duration) and eval_duration > 0
             else None
         )
         logger.info(
-            "Ollama generate model=%s elapsed_ms=%.1f prompt_tokens=%s eval_tokens=%s tok_per_sec=%s",
+            "Ollama generate model=%s elapsed_ms=%.1f queue_wait_ms=%.1f http_elapsed_ms=%.1f "
+            "retries=%d prompt_tokens=%s eval_tokens=%s tok_per_sec=%s done_reason=%s",
             target_model,
             elapsed_ms,
+            queue_wait_ms,
+            http_elapsed_ms,
+            retry_count,
             prompt_eval_count,
             eval_count,
             tok_per_sec,
+            done_reason,
         )
-        self.last_generate_stats = {
+        stats: dict[str, Any] = {
             "model": target_model,
             "elapsed_ms": round(elapsed_ms, 2),
+            "queue_wait_ms": round(queue_wait_ms, 2),
+            "http_elapsed_ms": round(http_elapsed_ms, 2),
+            "retry_count": retry_count,
             "prompt_eval_count": prompt_eval_count if _is_int(prompt_eval_count) else None,
             "eval_count": eval_count if _is_int(eval_count) else None,
             "eval_duration_ns": eval_duration if _is_int(eval_duration) else None,
+            "load_duration_ns": load_duration if _is_int(load_duration) else None,
+            "prompt_eval_duration_ns": (
+                prompt_eval_duration if _is_int(prompt_eval_duration) else None
+            ),
+            "total_duration_ns": total_duration if _is_int(total_duration) else None,
+            "done_reason": done_reason if isinstance(done_reason, str) else None,
             "tok_per_sec": tok_per_sec,
         }
+        _last_generate_stats_var.set(stats)
+        self.last_generate_stats = stats
         raw_response = data.get("response")
         return raw_response.strip() if isinstance(raw_response, str) else ""

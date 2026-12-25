@@ -43,6 +43,7 @@ export function createObserverAndSpa({
   let lastScrollScheduleAt = 0;
 
   const SCROLL_THROTTLE_MS = 150;
+  const SCROLL_VIEWPORT_DELAY_MS = 50;
   const MAX_IMMEDIATE_MUTATION_NODES = 200;
   const SKIP_IMMEDIATE_TAGS = new Set([
     'SCRIPT',
@@ -256,13 +257,13 @@ export function createObserverAndSpa({
           clearTimeout(scrollThrottleTimer);
           scrollThrottleTimer = null;
         }
-        viewportTranslator.scheduleViewportTranslate();
+        viewportTranslator.scheduleViewportTranslate(SCROLL_VIEWPORT_DELAY_MS);
       } else if (!scrollThrottleTimer) {
         scrollThrottleTimer = setTimeout(() => {
           scrollThrottleTimer = null;
           lastScrollScheduleAt = Date.now();
           if (!isCurrentPageBlocked()) {
-            viewportTranslator.scheduleViewportTranslate();
+            viewportTranslator.scheduleViewportTranslate(SCROLL_VIEWPORT_DELAY_MS);
           }
         }, SCROLL_THROTTLE_MS - elapsed);
       }

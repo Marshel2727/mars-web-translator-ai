@@ -12,6 +12,17 @@ from app.schemas.translate import TranslateItem
 logger = logging.getLogger(__name__)
 
 BATCH_LINE_RE = re.compile(r"^\s*\[(\d+)\]\s*(.*)")
+_ITEM_WRAPPER_OVERHEAD = len('<item index="10"></item>\n')
+_SECOND_ITEM_RE = re.compile(r"^\s*\[2\](?:\s|$)", re.MULTILINE)
+
+
+def _xml_escaped_len(text: str) -> int:
+    return (
+        len(text)
+        + text.count("&") * 4
+        + text.count("<") * 3
+        + text.count(">") * 3
+    )
 
 
 def split_skippable_items(
@@ -108,12 +119,13 @@ def _chunk_items(
     current_chunk: list[TranslateItem] = []
     current_len = 0
     for item in items:
-        if current_chunk and current_len + len(item.text) > max_chars:
+        item_len = _ITEM_WRAPPER_OVERHEAD + _xml_escaped_len(item.text)
+        if current_chunk and current_len + item_len > max_chars:
             chunks.append(current_chunk)
             current_chunk = []
             current_len = 0
         current_chunk.append(item)
-        current_len += len(item.text)
+        current_len += item_len
     if current_chunk:
         chunks.append(current_chunk)
     return chunks
@@ -154,7 +166,19 @@ def _parse_batch_result(
         if text:
             results[current_idx] = text
 
-    for line in raw_result.strip().split("\n"):
+    stripped_raw = raw_result.lstrip()
+    if (
+        expected_count >= 2
+        and stripped_raw
+        and not stripped_raw.startswith("[")
+        and _SECOND_ITEM_RE.search(stripped_raw)
+    ):
+        # Rescue outputs where the model continued directly after prompt prefill `OUTPUT:\n[1]`.
+        raw_to_parse = f"[1] {stripped_raw}"
+    else:
+        raw_to_parse = raw_result.strip()
+
+    for line in raw_to_parse.strip().split("\n"):
         match = BATCH_LINE_RE.match(line)
         if match:
             flush_current()

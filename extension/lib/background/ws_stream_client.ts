@@ -19,6 +19,75 @@ import { serializeError } from './native_and_badge';
 import { buildOptionsFingerprint, cacheTranslatedItemInSession } from './session_cache';
 
 const WS_AUTH_TIMEOUT_MS = 5000;
+const WS_LOOPBACK_AUTH_TIMEOUT_MS = 2000;
+const WS_REQUEST_IDLE_TIMEOUT_MS = 30000;
+const MAX_PERF_SAMPLES = 50;
+
+export interface WsPerfSample {
+  requestId: string;
+  transport: 'ws' | 'http';
+  ttftMs: number | null;
+  totalMs: number;
+  itemCount: number;
+  cachedCount: number;
+  status: 'done' | 'cancelled' | 'error' | 'timeout';
+}
+
+export interface WsPerfMetrics {
+  wsConnectCount: number;
+  lastWsHandshakeMs: number | null;
+  totalWsHandshakeMs: number;
+  wsRequestCount: number;
+  httpFallbackCount: number;
+  wsIdleTimeoutCount: number;
+  recentSamples: WsPerfSample[];
+}
+
+const wsPerfMetrics: WsPerfMetrics = {
+  wsConnectCount: 0,
+  lastWsHandshakeMs: null,
+  totalWsHandshakeMs: 0,
+  wsRequestCount: 0,
+  httpFallbackCount: 0,
+  wsIdleTimeoutCount: 0,
+  recentSamples: [],
+};
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function recordWsPerfSample(sample: WsPerfSample): void {
+  wsPerfMetrics.recentSamples.push(sample);
+  if (wsPerfMetrics.recentSamples.length > MAX_PERF_SAMPLES) {
+    wsPerfMetrics.recentSamples.shift();
+  }
+  const g = globalThis as typeof globalThis & {
+    __marsPerfMetrics?: { ws?: WsPerfMetrics; batches?: unknown };
+  };
+  g.__marsPerfMetrics = { ...(g.__marsPerfMetrics ?? {}), ws: wsPerfMetrics };
+}
+
+/**
+ * Returns a read-only snapshot of lightweight WebSocket/HTTP transport timing metrics.
+ */
+export function getWsPerfMetrics(): WsPerfMetrics {
+  return {
+    ...wsPerfMetrics,
+    recentSamples: wsPerfMetrics.recentSamples.map((sample) => ({ ...sample })),
+  };
+}
+
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const { hostname } = new URL(rawUrl);
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]';
+  } catch {
+    return false;
+  }
+}
 
 export interface PortLike {
   name: string;
@@ -76,6 +145,52 @@ interface PendingWsRequest {
   onError: (err: WorkerApiError) => void;
   onCancelled: () => void;
   receivedAnyItem: boolean;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  startedAt: number;
+  firstItemAt: number | null;
+  itemCount: number;
+  cachedCount: number;
+  expectedCount: number;
+}
+
+function clearPendingIdleTimer(pending: PendingWsRequest): void {
+  if (pending.idleTimer !== null) {
+    clearTimeout(pending.idleTimer);
+    pending.idleTimer = null;
+  }
+}
+
+function armPendingIdleTimer(requestId: string, pending: PendingWsRequest): void {
+  clearPendingIdleTimer(pending);
+  pending.idleTimer = setTimeout(() => {
+    pending.idleTimer = null;
+    if (pendingWsRequests.get(requestId) !== pending) return;
+    pendingWsRequests.delete(requestId);
+    wsPerfMetrics.wsIdleTimeoutCount += 1;
+    recordWsPerfSample({
+      requestId,
+      transport: 'ws',
+      ttftMs: pending.firstItemAt !== null ? Math.round((pending.firstItemAt - pending.startedAt) * 100) / 100 : null,
+      totalMs: Math.round((nowMs() - pending.startedAt) * 100) / 100,
+      itemCount: pending.itemCount,
+      cachedCount: pending.cachedCount,
+      status: 'timeout',
+    });
+    if (wsSocket && wsAuthenticated && wsSocket.readyState === 1) {
+      try {
+        wsSocket.send(JSON.stringify({ action: 'cancel', request_id: requestId }));
+      } catch {
+        // Abaikan jika socket sudah terputus.
+      }
+    }
+    pending.onError(
+      new WorkerApiError(
+        'WS_REQUEST_TIMEOUT',
+        `Permintaan WebSocket melewati batas idle ${Math.round(WS_REQUEST_IDLE_TIMEOUT_MS / 1000)} detik.`,
+        504,
+      ),
+    );
+  }, WS_REQUEST_IDLE_TIMEOUT_MS);
 }
 
 let wsSocket: WebSocket | null = null;
@@ -120,8 +235,18 @@ function resetWsConnection(closeReason = 'Reset WebSocket', rejectPending = true
  */
 export function resetWsStateForTests(): void {
   resetWsConnection('Test reset', false);
+  for (const pending of pendingWsRequests.values()) {
+    clearPendingIdleTimer(pending);
+  }
   pendingWsRequests.clear();
   knownStreamRequestIds.clear();
+  wsPerfMetrics.wsConnectCount = 0;
+  wsPerfMetrics.lastWsHandshakeMs = null;
+  wsPerfMetrics.totalWsHandshakeMs = 0;
+  wsPerfMetrics.wsRequestCount = 0;
+  wsPerfMetrics.httpFallbackCount = 0;
+  wsPerfMetrics.wsIdleTimeoutCount = 0;
+  wsPerfMetrics.recentSamples = [];
 }
 
 function handleWsMessage(rawData: unknown): void {
@@ -139,7 +264,15 @@ function handleWsMessage(rawData: unknown): void {
   if (event === 'translated_item') {
     const pending = reqId ? pendingWsRequests.get(reqId) : undefined;
     if (pending) {
-      pending.receivedAnyItem = true;
+      if (!pending.receivedAnyItem) {
+        pending.receivedAnyItem = true;
+        pending.firstItemAt = nowMs();
+      }
+      pending.itemCount += 1;
+      if (frame.cached) {
+        pending.cachedCount += 1;
+      }
+      armPendingIdleTimer(reqId, pending);
       pending.onItem(frame as WsTranslatedItemFrame);
     }
     return;
@@ -149,6 +282,16 @@ function handleWsMessage(rawData: unknown): void {
     const pending = reqId ? pendingWsRequests.get(reqId) : undefined;
     if (pending) {
       pendingWsRequests.delete(reqId);
+      clearPendingIdleTimer(pending);
+      recordWsPerfSample({
+        requestId: reqId,
+        transport: 'ws',
+        ttftMs: pending.firstItemAt !== null ? Math.round((pending.firstItemAt - pending.startedAt) * 100) / 100 : null,
+        totalMs: Math.round((nowMs() - pending.startedAt) * 100) / 100,
+        itemCount: pending.itemCount,
+        cachedCount: pending.cachedCount,
+        status: 'done',
+      });
       pending.onDone(frame as WsBatchDoneFrame);
     }
     return;
@@ -158,6 +301,16 @@ function handleWsMessage(rawData: unknown): void {
     const pending = reqId ? pendingWsRequests.get(reqId) : undefined;
     if (pending) {
       pendingWsRequests.delete(reqId);
+      clearPendingIdleTimer(pending);
+      recordWsPerfSample({
+        requestId: reqId,
+        transport: 'ws',
+        ttftMs: pending.firstItemAt !== null ? Math.round((pending.firstItemAt - pending.startedAt) * 100) / 100 : null,
+        totalMs: Math.round((nowMs() - pending.startedAt) * 100) / 100,
+        itemCount: pending.itemCount,
+        cachedCount: pending.cachedCount,
+        status: 'cancelled',
+      });
       pending.onCancelled();
     }
     return;
@@ -174,12 +327,23 @@ function handleWsMessage(rawData: unknown): void {
       const pending = pendingWsRequests.get(reqId);
       if (pending) {
         pendingWsRequests.delete(reqId);
+        clearPendingIdleTimer(pending);
+        recordWsPerfSample({
+          requestId: reqId,
+          transport: 'ws',
+          ttftMs: pending.firstItemAt !== null ? Math.round((pending.firstItemAt - pending.startedAt) * 100) / 100 : null,
+          totalMs: Math.round((nowMs() - pending.startedAt) * 100) / 100,
+          itemCount: pending.itemCount,
+          cachedCount: pending.cachedCount,
+          status: 'error',
+        });
         pending.onError(err);
       }
     } else {
       const entries = Array.from(pendingWsRequests.values());
       pendingWsRequests.clear();
       for (const pending of entries) {
+        clearPendingIdleTimer(pending);
         pending.onError(err);
       }
     }
@@ -191,6 +355,7 @@ function rejectAllPendingWsRequests(error: WorkerApiError): void {
   const entries = Array.from(pendingWsRequests.values());
   pendingWsRequests.clear();
   for (const pending of entries) {
+    clearPendingIdleTimer(pending);
     pending.onError(error);
   }
 }
@@ -223,6 +388,8 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
   }
 
   const wsUrl = `${baseUrl.replace(/^http(s?):\/\//i, 'ws$1://')}/api/v1/ws/translate`;
+  const authTimeoutMs = isLoopbackUrl(baseUrl) ? WS_LOOPBACK_AUTH_TIMEOUT_MS : WS_AUTH_TIMEOUT_MS;
+  const handshakeStartedAt = nowMs();
   const generation = ++wsConnectionGeneration;
   wsBaseUrl = baseUrl;
   wsToken = token;
@@ -259,7 +426,7 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
       resetWsConnection('WS auth timeout', false);
       reject(new WorkerApiError('WS_AUTH_TIMEOUT', 'Autentikasi WebSocket timeout.', 504));
       rejectAllPendingWsRequests(new WorkerApiError('WS_AUTH_TIMEOUT', 'Autentikasi WebSocket timeout.', 504));
-    }, WS_AUTH_TIMEOUT_MS);
+    }, authTimeoutMs);
 
     const failConnect = (error: WorkerApiError): void => {
       if (settled) return;
@@ -297,6 +464,11 @@ async function ensureAuthenticatedWs(): Promise<WebSocket> {
         if (authFrame.event === 'authenticated') {
           settled = true;
           clearTimeout(authTimer);
+          const handshakeMs = Math.round((nowMs() - handshakeStartedAt) * 100) / 100;
+          wsPerfMetrics.wsConnectCount += 1;
+          wsPerfMetrics.lastWsHandshakeMs = handshakeMs;
+          wsPerfMetrics.totalWsHandshakeMs =
+            Math.round((wsPerfMetrics.totalWsHandshakeMs + handshakeMs) * 100) / 100;
           wsAuthenticated = true;
           wsConnectPromise = null;
           wsRejectPendingConnect = null;
@@ -370,6 +542,16 @@ export function cancelActiveRequest(requestId: string): void {
 
   if (pendingWs) {
     pendingWsRequests.delete(requestId);
+    clearPendingIdleTimer(pendingWs);
+    recordWsPerfSample({
+      requestId,
+      transport: 'ws',
+      ttftMs: pendingWs.firstItemAt !== null ? Math.round((pendingWs.firstItemAt - pendingWs.startedAt) * 100) / 100 : null,
+      totalMs: Math.round((nowMs() - pendingWs.startedAt) * 100) / 100,
+      itemCount: pendingWs.itemCount,
+      cachedCount: pendingWs.cachedCount,
+      status: 'cancelled',
+    });
     if (wsSocket && wsAuthenticated && wsSocket.readyState === 1) {
       try {
         wsSocket.send(JSON.stringify({ action: 'cancel', request_id: requestId }));
@@ -451,6 +633,8 @@ export function handleStreamPort(port: PortLike): void {
 
       const abortController = new AbortController();
       trackActiveHttpRequest(requestId, abortController);
+      const httpStartedAt = nowMs();
+      wsPerfMetrics.httpFallbackCount += 1;
 
       try {
         const body: {
@@ -472,10 +656,22 @@ export function handleStreamPort(port: PortLike): void {
           if (!portDisconnected) {
             safePost({ event: 'cancelled', request_id: requestId });
           }
+          recordWsPerfSample({
+            requestId,
+            transport: 'http',
+            ttftMs: null,
+            totalMs: Math.round((nowMs() - httpStartedAt) * 100) / 100,
+            itemCount: 0,
+            cachedCount: 0,
+            status: 'cancelled',
+          });
           return;
         }
 
+        let cachedCount = 0;
         for (const result of response.results ?? []) {
+          const isCached = Boolean(result.cached);
+          if (isCached) cachedCount += 1;
           const originalText = itemsById.get(result.id) ?? '';
           const itemFrame: WsTranslatedItemFrame = {
             event: 'translated_item',
@@ -483,13 +679,24 @@ export function handleStreamPort(port: PortLike): void {
             id: result.id,
             original_text: originalText,
             translated_text: result.translated_text,
-            cached: Boolean(result.cached),
+            cached: isCached,
             model: response.model,
             translation_profile: response.translation_profile,
           };
           maybeCacheItem(itemFrame);
           safePost(itemFrame);
         }
+
+        const totalMs = Math.round((nowMs() - httpStartedAt) * 100) / 100;
+        recordWsPerfSample({
+          requestId,
+          transport: 'http',
+          ttftMs: totalMs,
+          totalMs,
+          itemCount: (response.results ?? []).length,
+          cachedCount,
+          status: 'done',
+        });
 
         safePost({
           event: 'batch_done',
@@ -499,10 +706,19 @@ export function handleStreamPort(port: PortLike): void {
           count: items.length,
         });
       } catch (error) {
-        if (
+        const isCancelled =
           (error instanceof WorkerApiError && error.code === 'ABORTED') ||
-          isRequestCancelled(requestId)
-        ) {
+          isRequestCancelled(requestId);
+        recordWsPerfSample({
+          requestId,
+          transport: 'http',
+          ttftMs: null,
+          totalMs: Math.round((nowMs() - httpStartedAt) * 100) / 100,
+          itemCount: 0,
+          cachedCount: 0,
+          status: isCancelled ? 'cancelled' : 'error',
+        });
+        if (isCancelled) {
           safePost({ event: 'cancelled', request_id: requestId });
         } else {
           safePost({
@@ -547,6 +763,12 @@ export function handleStreamPort(port: PortLike): void {
     const pendingEntry: PendingWsRequest = {
       port,
       receivedAnyItem: false,
+      idleTimer: null,
+      startedAt: nowMs(),
+      firstItemAt: null,
+      itemCount: 0,
+      cachedCount: 0,
+      expectedCount: items.length,
       onItem: (data) => {
         maybeCacheItem(data);
         safePost(data);
@@ -560,6 +782,7 @@ export function handleStreamPort(port: PortLike): void {
         cleanupRequest(requestId);
       },
       onError: (err) => {
+        clearPendingIdleTimer(pendingEntry);
         const canFallback =
           !pendingEntry.receivedAnyItem &&
           !isRequestCancelled(requestId) &&
@@ -579,6 +802,8 @@ export function handleStreamPort(port: PortLike): void {
     };
 
     pendingWsRequests.set(requestId, pendingEntry);
+    armPendingIdleTimer(requestId, pendingEntry);
+    wsPerfMetrics.wsRequestCount += 1;
 
     try {
       const wsFrame: Record<string, unknown> = {
@@ -596,6 +821,7 @@ export function handleStreamPort(port: PortLike): void {
       socket.send(JSON.stringify(wsFrame));
     } catch {
       pendingWsRequests.delete(requestId);
+      clearPendingIdleTimer(pendingEntry);
       await runHttpFallback();
     }
   };

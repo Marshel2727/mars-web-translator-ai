@@ -27,6 +27,7 @@ import { detectYouTubeDomCaptions, extractYouTubeVideoId } from './youtube_capti
 
 export interface TranslateSubtitleChunksOptions {
   onItemTranslated?: (item: TranslateItem, translatedText: string) => void;
+  onChunkStart?: (chunk: TimedSubtitleItem[]) => void;
   microBatchSize?: number;
   progressOffset?: number;
   progressTotal?: number;
@@ -101,20 +102,31 @@ function matchVttItemsToLiveCues(
   const normalizedCueTexts = cueList.map((cue) =>
     typeof cue?.text === 'string' ? normalizeCueMatchText(cue.text) : '',
   );
+  const cueIndicesByNormText = new Map<string, number[]>();
+  for (let i = 0; i < normalizedCueTexts.length; i += 1) {
+    const norm = normalizedCueTexts[i]!;
+    if (!norm) continue;
+    const bucket = cueIndicesByNormText.get(norm);
+    if (bucket) {
+      bucket.push(i);
+    } else {
+      cueIndicesByNormText.set(norm, [i]);
+    }
+  }
 
   items.forEach((item, idx) => {
     const targetNorm = normalizeCueMatchText(item.text);
     if (!targetNorm) return;
 
     let matchIdx = -1;
+    const candidates = cueIndicesByNormText.get(targetNorm);
 
     // Pass 1: exact normalized text + matching start time (within 250ms).
-    if (typeof item.startMs === 'number') {
-      for (let i = 0; i < cueList.length; i += 1) {
+    if (candidates && typeof item.startMs === 'number') {
+      for (const i of candidates) {
         if (usedCueIndices.has(i)) continue;
         const cue = cueList[i];
         if (
-          normalizedCueTexts[i] === targetNorm &&
           typeof cue?.startTime === 'number' &&
           Math.abs(cue.startTime * 1000 - item.startMs) <= 250
         ) {
@@ -125,13 +137,11 @@ function matchVttItemsToLiveCues(
     }
 
     // Pass 2: exact normalized text in cue order.
-    if (matchIdx === -1) {
-      for (let i = 0; i < cueList.length; i += 1) {
+    if (matchIdx === -1 && candidates) {
+      for (const i of candidates) {
         if (usedCueIndices.has(i)) continue;
-        if (normalizedCueTexts[i] === targetNorm) {
-          matchIdx = i;
-          break;
-        }
+        matchIdx = i;
+        break;
       }
     }
 
@@ -211,13 +221,77 @@ export async function translateSubtitleChunks(
   let completed = 0;
   let consecutiveErrors = 0;
   const translatableItems: TimedSubtitleItem[] = [];
+  const leaderByNormText = new Map<string, string>();
+  const duplicatesByLeaderId = new Map<string, TimedSubtitleItem[]>();
+  const preResolvedItems: Array<{ item: TimedSubtitleItem; translated: string }> = [];
+  const metricsHost = globalThis as typeof globalThis & {
+    __marsSubtitleMetrics?: { dedupSaved?: number; cacheHits?: number };
+  };
+
   for (const item of items) {
     if (!item.text || item.text.length > MAX_TRANSLATE_ITEM_CHARS) {
       translatedMap[item.id] = item.text;
-    } else {
-      translatableItems.push(item);
+      continue;
     }
+    const trimmed = item.text.trim();
+    if (!trimmed || shouldSkipTranslation(trimmed)) {
+      translatedMap[item.id] = item.text;
+      continue;
+    }
+    const localHit = lookupLocalSubtitleCache(item.text, callbacks);
+    if (localHit) {
+      translatedMap[item.id] = localHit;
+      preResolvedItems.push({ item, translated: localHit });
+      if (metricsHost.__marsSubtitleMetrics) {
+        metricsHost.__marsSubtitleMetrics.cacheHits =
+          (metricsHost.__marsSubtitleMetrics.cacheHits ?? 0) + 1;
+      }
+      continue;
+    }
+    const normKey = normalizeCueMatchText(item.text);
+    const existingLeaderId = normKey ? leaderByNormText.get(normKey) : undefined;
+    if (existingLeaderId) {
+      const dups = duplicatesByLeaderId.get(existingLeaderId);
+      if (dups) {
+        dups.push(item);
+      } else {
+        duplicatesByLeaderId.set(existingLeaderId, [item]);
+      }
+      if (metricsHost.__marsSubtitleMetrics) {
+        metricsHost.__marsSubtitleMetrics.dedupSaved =
+          (metricsHost.__marsSubtitleMetrics.dedupSaved ?? 0) + 1;
+      }
+      continue;
+    }
+    if (normKey) {
+      leaderByNormText.set(normKey, item.id);
+    }
+    translatableItems.push(item);
   }
+
+  for (const entry of preResolvedItems) {
+    options.onItemTranslated?.(entry.item, entry.translated);
+  }
+
+  const fanOutLeaderTranslation = (
+    leaderItem: TimedSubtitleItem,
+    translatedText: string,
+    notifyCallback: boolean,
+  ): void => {
+    translatedMap[leaderItem.id] = translatedText;
+    if (notifyCallback && translatedText) {
+      options.onItemTranslated?.(leaderItem, translatedText);
+    }
+    const dups = duplicatesByLeaderId.get(leaderItem.id);
+    if (dups) {
+      for (const dup of dups) {
+        translatedMap[dup.id] = translatedText;
+        if (notifyCallback && translatedText) {
+          options.onItemTranslated?.(dup, translatedText);
+        }
+      }
+    }
+  };
 
   const progressOffset = Math.max(0, options.progressOffset ?? 0);
   const progressTotal = Math.max(
@@ -234,6 +308,14 @@ export async function translateSubtitleChunks(
     translatableItems.slice(fromIndex).forEach((item) => {
       if (!(item.id in translatedMap)) {
         translatedMap[item.id] = item.text;
+      }
+      const dups = duplicatesByLeaderId.get(item.id);
+      if (dups) {
+        for (const dup of dups) {
+          if (!(dup.id in translatedMap)) {
+            translatedMap[dup.id] = dup.text;
+          }
+        }
       }
     });
   };
@@ -267,6 +349,17 @@ export async function translateSubtitleChunks(
     }));
     const chunkById = new Map<string, TimedSubtitleItem>(chunk.map((item) => [item.id, item]));
     const seenChunkIds = new Set<string>();
+    if (options.onChunkStart) {
+      const coveredChunk: TimedSubtitleItem[] = [];
+      for (const item of chunk) {
+        coveredChunk.push(item);
+        const dups = duplicatesByLeaderId.get(item.id);
+        if (dups) {
+          for (const dup of dups) coveredChunk.push(dup);
+        }
+      }
+      options.onChunkStart(coveredChunk);
+    }
 
     showSubtitleStatus(statusLabel, computeProgressPct());
     onChunkProgress?.();
@@ -288,7 +381,7 @@ export async function translateSubtitleChunks(
             const originalItem = chunkById.get(ev.id);
             if (!originalItem) return;
             const translatedText = ev.translated_text ?? '';
-            translatedMap[ev.id] = translatedText;
+            fanOutLeaderTranslation(originalItem, translatedText, false);
             if (!seenChunkIds.has(ev.id)) {
               seenChunkIds.add(ev.id);
               completed += 1;
@@ -296,6 +389,12 @@ export async function translateSubtitleChunks(
               onChunkProgress?.();
               if (translatedText) {
                 options.onItemTranslated?.(originalItem, translatedText);
+                const dups = duplicatesByLeaderId.get(originalItem.id);
+                if (dups) {
+                  for (const dup of dups) {
+                    options.onItemTranslated?.(dup, translatedText);
+                  }
+                }
               }
             }
           },
@@ -320,10 +419,7 @@ export async function translateSubtitleChunks(
             if (!originalItem) continue;
             seenChunkIds.add(res.id);
             completed += 1;
-            translatedMap[res.id] = res.translated_text;
-            if (res.translated_text) {
-              options.onItemTranslated?.(originalItem, res.translated_text);
-            }
+            fanOutLeaderTranslation(originalItem, res.translated_text, true);
           }
 
           // Respons parsial tidak boleh menghapus cue yang tidak dikembalikan backend.
@@ -332,7 +428,7 @@ export async function translateSubtitleChunks(
               seenChunkIds.add(item.id);
               completed += 1;
               if (!(item.id in translatedMap)) {
-                translatedMap[item.id] = item.text;
+                fanOutLeaderTranslation(item, item.text, false);
               }
             }
           }
@@ -343,7 +439,7 @@ export async function translateSubtitleChunks(
               seenChunkIds.add(item.id);
               completed += 1;
               if (!(item.id in translatedMap)) {
-                translatedMap[item.id] = item.text;
+                fanOutLeaderTranslation(item, item.text, false);
               }
             }
           }
@@ -351,7 +447,7 @@ export async function translateSubtitleChunks(
         } else {
           for (const item of chunk) {
             if (!(item.id in translatedMap)) {
-              translatedMap[item.id] = item.text;
+              fanOutLeaderTranslation(item, item.text, false);
             }
           }
           completed += chunk.length - seenChunkIds.size;
@@ -374,23 +470,24 @@ export async function translateSubtitleChunks(
             callbacks.onTranslationProfile?.(response.translation_profile, response.model);
           }
           response.results.forEach((res) => {
-            translatedMap[res.id] = res.translated_text;
             const originalItem = chunkById.get(res.id);
-            if (originalItem && res.translated_text) {
-              options.onItemTranslated?.(originalItem, res.translated_text);
+            if (originalItem) {
+              fanOutLeaderTranslation(originalItem, res.translated_text, true);
+            } else {
+              translatedMap[res.id] = res.translated_text;
             }
           });
 
           // Respons parsial tidak boleh menghapus cue yang tidak dikembalikan backend.
           chunk.forEach((item) => {
             if (!(item.id in translatedMap)) {
-              translatedMap[item.id] = item.text;
+              fanOutLeaderTranslation(item, item.text, false);
             }
           });
           consecutiveErrors = 0;
         } else {
           chunk.forEach((item) => {
-            translatedMap[item.id] = item.text;
+            fanOutLeaderTranslation(item, item.text, false);
           });
           consecutiveErrors += 1;
         }
@@ -726,13 +823,6 @@ export async function processTrackElement(
   }
 
   const video = track.closest?.('video') || document.querySelector?.('video') || null;
-  let wasPlaying = false;
-
-  // Only pause playback when live VTTCue mutation isn't available and we must swap Blob src.
-  if (!hasLiveCues && video && !video.paused) {
-    wasPlaying = true;
-    video.pause();
-  }
 
   const win = getMarsWindow();
   win.marsSubtitleDetected = true;
@@ -880,7 +970,6 @@ export async function processTrackElement(
     if (signal?.aborted) {
       track.setAttribute('data-mars-translated', 'restored');
       win.marsVideoInfo.subtitleStatus = 'idle';
-      if (wasPlaying && video) video.play().catch(() => {});
       return;
     }
 
@@ -888,7 +977,6 @@ export async function processTrackElement(
     if (parsed.items.length === 0) {
       track.setAttribute('data-mars-translated', 'empty');
       showSubtitleStatus('Subtitle kosong', null, false, true);
-      if (wasPlaying && video) video.play().catch(() => {});
       return;
     }
 
@@ -961,10 +1049,6 @@ export async function processTrackElement(
     track.setAttribute('data-mars-translated', 'error');
     win.marsVideoInfo.subtitleStatus = 'error';
     showSubtitleStatus('Gagal menerjemahkan subtitle', null, false, true);
-  }
-
-  if (wasPlaying && video) {
-    video.play().catch(() => {});
   }
 }
 

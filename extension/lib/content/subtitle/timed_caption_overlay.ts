@@ -155,14 +155,23 @@ export function createTimedCaptionOverlay(): TimedCaptionOverlayController {
   let syncIntervalId: ReturnType<typeof setInterval> | null = null;
   let ccObserver: MutationObserver | null = null;
   let observedCcButton: Element | null = null;
+  let cachedCcTurnedOff = false;
+
+  function readCcTurnedOff(ccBtn: Element | null): boolean {
+    return Boolean(ccBtn && ccBtn.getAttribute?.('aria-pressed') === 'false');
+  }
 
   function isCcTurnedOff(): boolean {
+    if (observedCcButton && observedCcButton.isConnected !== false) {
+      return cachedCcTurnedOff;
+    }
     if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
       return false;
     }
     try {
       const ccBtn = document.querySelector(CC_BUTTON_SELECTOR);
-      return Boolean(ccBtn && ccBtn.getAttribute?.('aria-pressed') === 'false');
+      cachedCcTurnedOff = readCcTurnedOff(ccBtn);
+      return cachedCcTurnedOff;
     } catch {
       return false;
     }
@@ -327,6 +336,9 @@ export function createTimedCaptionOverlay(): TimedCaptionOverlayController {
   }
 
   function ensureVideoListeners(): HTMLVideoElement | null {
+    if (boundVideo && boundVideo.isConnected !== false) {
+      return boundVideo;
+    }
     const video = getActiveVideoElement();
     if (boundVideo === video) return video;
     detachVideoListeners();
@@ -345,6 +357,7 @@ export function createTimedCaptionOverlay(): TimedCaptionOverlayController {
     ccObserver?.disconnect();
     ccObserver = null;
     observedCcButton = null;
+    cachedCcTurnedOff = false;
   }
 
   function ensureCcObserver(): void {
@@ -359,6 +372,9 @@ export function createTimedCaptionOverlay(): TimedCaptionOverlayController {
       detachCcObserver();
       return;
     }
+    if (ccObserver && observedCcButton && observedCcButton.isConnected !== false) {
+      return;
+    }
     let ccBtn: Element | null = null;
     try {
       ccBtn = document.querySelector(CC_BUTTON_SELECTOR);
@@ -369,10 +385,15 @@ export function createTimedCaptionOverlay(): TimedCaptionOverlayController {
       detachCcObserver();
       return;
     }
-    if (ccObserver && observedCcButton === ccBtn) return;
+    if (ccObserver && observedCcButton === ccBtn) {
+      cachedCcTurnedOff = readCcTurnedOff(ccBtn);
+      return;
+    }
     detachCcObserver();
     observedCcButton = ccBtn;
+    cachedCcTurnedOff = readCcTurnedOff(ccBtn);
     ccObserver = new MutationObserver(() => {
+      cachedCcTurnedOff = readCcTurnedOff(observedCcButton);
       syncNow();
     });
     ccObserver.observe(ccBtn, {
@@ -505,7 +526,9 @@ export function createTimedCaptionOverlay(): TimedCaptionOverlayController {
 
     if (!enabled) return;
     const cue = cueById.get(id)!;
-    const currentTimeMs = getCurrentTimeMs(boundVideo ?? getActiveVideoElement());
+    const currentTimeMs = getCurrentTimeMs(
+      boundVideo && boundVideo.isConnected !== false ? boundVideo : getActiveVideoElement(),
+    );
     if (
       (cue.startMs <= currentTimeMs && currentTimeMs < cue.endMs) ||
       Math.abs(cue.startMs - currentTimeMs) <= 1500

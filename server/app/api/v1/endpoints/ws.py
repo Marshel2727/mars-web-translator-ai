@@ -182,6 +182,7 @@ async def websocket_translate(websocket: WebSocket):
         active: str,
         micro_batch_size: int | None,
         task_state: dict[str, bool] | None = None,
+        include_timing: bool = False,
     ) -> None:
         try:
             service = TranslatorService(model=active)
@@ -206,16 +207,28 @@ async def websocket_translate(websocket: WebSocket):
                     if req_id:
                         frame["request_id"] = req_id
                     await _safe_send(frame)
-            if req_id:
-                await _safe_send(
-                    {
-                        "event": "batch_done",
-                        "request_id": req_id,
-                        "model": active,
-                        "translation_profile": profile,
-                        "count": len(payload.items),
-                    }
+            if service.last_timing is not None:
+                logger.info(
+                    "WS translate done req_id=%s mode=%s items=%d hits=%d chunks=%d llm_ms=%.2f total_ms=%.2f",
+                    req_id or "-",
+                    payload.mode,
+                    service.last_timing.get("total_items", len(payload.items)),
+                    service.last_timing.get("cache_hits", 0),
+                    service.last_timing.get("chunks_count", 0),
+                    service.last_timing.get("llm_ms", 0.0),
+                    service.last_timing.get("total_ms", 0.0),
                 )
+            if req_id:
+                done_frame: dict[str, Any] = {
+                    "event": "batch_done",
+                    "request_id": req_id,
+                    "model": active,
+                    "translation_profile": profile,
+                    "count": len(payload.items),
+                }
+                if include_timing and service.last_timing is not None:
+                    done_frame["timing"] = service.last_timing
+                await _safe_send(done_frame)
                 if task_state is not None:
                     task_state["terminal_sent"] = True
         except asyncio.CancelledError:
@@ -315,6 +328,8 @@ async def websocket_translate(websocket: WebSocket):
                         404, "MODEL_NOT_ACTIVE", f"Model aktif adalah '{active}'."
                     )
 
+                include_timing = bool(data.get("include_timing", False))
+
                 if req_id:
                     existing_entry = active_tasks.pop(req_id, None)
                     if existing_entry is not None:
@@ -332,7 +347,12 @@ async def websocket_translate(websocket: WebSocket):
                     task_state = {"terminal_sent": False}
                     task = asyncio.create_task(
                         _stream_translate(
-                            req_id, payload, active, micro_batch_size, task_state
+                            req_id,
+                            payload,
+                            active,
+                            micro_batch_size,
+                            task_state,
+                            include_timing,
                         )
                     )
                     active_tasks[req_id] = (task, task_state)
@@ -346,7 +366,13 @@ async def websocket_translate(websocket: WebSocket):
 
                     task.add_done_callback(_cleanup_task)
                 else:
-                    await _stream_translate(None, payload, active, micro_batch_size)
+                    await _stream_translate(
+                        None,
+                        payload,
+                        active,
+                        micro_batch_size,
+                        include_timing=include_timing,
+                    )
             except WebSocketDisconnect:
                 raise
             except asyncio.TimeoutError:
