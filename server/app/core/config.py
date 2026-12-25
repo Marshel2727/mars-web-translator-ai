@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "mars-translator-gemma4-text:latest"
     OLLAMA_CONNECT_TIMEOUT: float = 2.0
     OLLAMA_MAX_CONCURRENCY: int = 2
+    OLLAMA_STREAM_ENABLED: bool = True
     
     REQUEST_TIMEOUT: int = 120  # seconds
     MAX_BATCH_ITEMS: int = 20

@@ -12,6 +12,7 @@ from app.schemas.translate import TranslateItem
 logger = logging.getLogger(__name__)
 
 BATCH_LINE_RE = re.compile(r"^\s*\[(\d+)\]\s*(.*)")
+_STREAM_BATCH_LINE_RE = re.compile(r"^\s*\[(\d+)\](?:\s+(.*)|\s*$)")
 _ITEM_WRAPPER_OVERHEAD = len('<item index="10"></item>\n')
 _SECOND_ITEM_RE = re.compile(r"^\s*\[2\](?:\s|$)", re.MULTILINE)
 
@@ -204,3 +205,101 @@ def _parse_batch_result(
         raise ValueError("Model tidak mengembalikan format yang valid.")
 
     return results
+
+
+class IncrementalBatchParser:
+    """Incrementally parse streamed `[n]` batch deltas into `(zero_based_idx, raw_text)` pairs."""
+
+    def __init__(self, expected_count: int) -> None:
+        self.expected_count = expected_count
+        self._line_buf: str = ""
+        self._current_idx: int | None = None
+        self._current_lines: list[str] = []
+        self._emitted_indices: set[int] = set()
+        self._pending_leading_lines: list[str] = []
+        self._saw_any_marker: bool = False
+
+    @property
+    def saw_any_marker(self) -> bool:
+        return self._saw_any_marker
+
+    @property
+    def emitted_count(self) -> int:
+        return len(self._emitted_indices)
+
+    def _flush_current(self) -> list[tuple[int, str]]:
+        if self._current_idx is None:
+            return []
+        idx = self._current_idx
+        text = "\n".join(self._current_lines).strip()
+        self._current_idx = None
+        self._current_lines = []
+        if text:
+            self._emitted_indices.add(idx)
+            return [(idx, text)]
+        return []
+
+    def _consume_line(self, line: str) -> list[tuple[int, str]]:
+        match = _STREAM_BATCH_LINE_RE.match(line)
+        if match:
+            idx = int(match.group(1)) - 1
+            if (
+                0 <= idx < self.expected_count
+                and idx not in self._emitted_indices
+                and (self._current_idx is None or idx > self._current_idx)
+            ):
+                self._saw_any_marker = True
+                ready: list[tuple[int, str]] = []
+                if self._current_idx is not None:
+                    ready.extend(self._flush_current())
+                elif idx == 1 and self._pending_leading_lines:
+                    # Rescue outputs where the model continued directly after `OUTPUT:\n[1]`.
+                    lead_text = "\n".join(self._pending_leading_lines).strip()
+                    self._pending_leading_lines.clear()
+                    if lead_text:
+                        self._emitted_indices.add(0)
+                        ready.append((0, lead_text))
+                elif idx == 0:
+                    self._pending_leading_lines.clear()
+                rest = match.group(2)
+                self._current_idx = idx
+                self._current_lines = [rest.strip()] if rest else []
+                return ready
+
+        if self._current_idx is not None:
+            self._current_lines.append(line.rstrip())
+        elif line.strip():
+            self._pending_leading_lines.append(line.rstrip())
+        return []
+
+    def feed(self, delta: str) -> list[tuple[int, str]]:
+        if not delta:
+            return []
+        self._line_buf += delta
+        ready: list[tuple[int, str]] = []
+        while "\n" in self._line_buf:
+            line, self._line_buf = self._line_buf.split("\n", 1)
+            ready.extend(self._consume_line(line.rstrip("\r")))
+        return ready
+
+    def finish(self) -> list[tuple[int, str]]:
+        ready: list[tuple[int, str]] = []
+        if self._line_buf:
+            tail = self._line_buf.rstrip("\r")
+            self._line_buf = ""
+            ready.extend(self._consume_line(tail))
+        ready.extend(self._flush_current())
+
+        if not self._saw_any_marker:
+            if self.expected_count == 1 and self._pending_leading_lines:
+                lead_text = "\n".join(self._pending_leading_lines).strip()
+                self._pending_leading_lines.clear()
+                if lead_text:
+                    self._emitted_indices.add(0)
+                    return [(0, lead_text)]
+            raise ValueError("Model tidak mengembalikan format yang valid.")
+
+        if self.emitted_count == 0:
+            raise ValueError("Model tidak mengembalikan format yang valid.")
+
+        return ready

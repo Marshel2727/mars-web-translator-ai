@@ -209,7 +209,7 @@ async def websocket_translate(websocket: WebSocket):
                     await _safe_send(frame)
             if service.last_timing is not None:
                 logger.info(
-                    "WS translate done req_id=%s mode=%s items=%d hits=%d chunks=%d llm_ms=%.2f total_ms=%.2f",
+                    "WS translate done req_id=%s mode=%s items=%d hits=%d chunks=%d llm_ms=%.2f total_ms=%.2f ttft_ms=%s first_item_ms=%s",
                     req_id or "-",
                     payload.mode,
                     service.last_timing.get("total_items", len(payload.items)),
@@ -217,6 +217,8 @@ async def websocket_translate(websocket: WebSocket):
                     service.last_timing.get("chunks_count", 0),
                     service.last_timing.get("llm_ms", 0.0),
                     service.last_timing.get("total_ms", 0.0),
+                    service.last_timing.get("ttft_ms"),
+                    service.last_timing.get("first_item_ms"),
                 )
             if req_id:
                 done_frame: dict[str, Any] = {
